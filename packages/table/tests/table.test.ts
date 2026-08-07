@@ -6,6 +6,7 @@ import {
   toJSON,
   fromJSON,
   getViewFor,
+  verifyDeal,
 } from '../src/index.js'
 import type { TableConfig, TableState, PlayerAction } from '../src/index.js'
 
@@ -584,5 +585,47 @@ describe('Chip conservation invariant — full hand', () => {
     }
 
     expect(steps).toBeGreaterThan(0)
+  })
+})
+
+describe('Commit-reveal fairness', () => {
+  it('verifyDeal passes for a completed hand', () => {
+    // play through to showdown
+    let state = createTable(makeConfig(2), 0)
+    let t = 1
+    while (state.status === 'running' && state.street !== 'finished') {
+      if (!state.actingUserId) break
+      const actor = state.players.find(p => p.userId === state.actingUserId)!
+      if (actor.status !== 'active') break
+      const callAmt = state.currentBet - actor.currentBet
+      const r = applyAction(state, { userId: state.actingUserId, action: callAmt > 0 ? 'call' : 'check' }, t++)
+      if (r.ok) state = r.state
+      else break
+    }
+    const result = verifyDeal(state.events)
+    expect(result.ok).toBe(true)
+  })
+
+  it('verifyDeal fails when seed commitment is tampered', () => {
+    let state = createTable(makeConfig(2), 0)
+    let t = 1
+    while (state.status === 'running') {
+      if (!state.actingUserId) break
+      const actor = state.players.find(p => p.userId === state.actingUserId)!
+      if (actor.status !== 'active') break
+      const callAmt = state.currentBet - actor.currentBet
+      const r = applyAction(state, { userId: state.actingUserId, action: callAmt > 0 ? 'call' : 'check' }, t++)
+      if (r.ok) state = r.state
+      else break
+    }
+    // Tamper with the commitment in the hand_start event
+    const tamperedEvents = state.events.map(e =>
+      e.type === 'hand_start'
+        ? { ...e, payload: { ...e.payload, seedCommitment: 'deadbeef'.repeat(8) } }
+        : e
+    )
+    const result = verifyDeal(tamperedEvents)
+    expect(result.ok).toBe(false)
+    expect(result.reason).toContain('mismatch')
   })
 })

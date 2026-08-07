@@ -11,7 +11,7 @@ import type {
   Pot,
   Card,
 } from './types.js'
-import { freshDeck, shuffle, deal } from './deck.js'
+import { freshDeck, shuffle, deal, commitSeed } from './deck.js'
 import { buildPots, awardPots } from './pots.js'
 
 // ---------------------------------------------------------------------------
@@ -202,6 +202,10 @@ function resolveShowdown(state: TableState, now: number): TableState {
     communityCards: state.communityCards,
   }, now)
 
+  // Reveal the shuffle seed so players can verify the deal was fair.
+  // They already have sha256(seed) from the hand_start event.
+  events = addEvent(events, 'seed_reveal', { seed: state.shuffleSeed }, now)
+
   // Award pots
   const buttonSeat = state.buttonSeat
   const winnings = awardPots(state.pots, state.players, state.communityCards, buttonSeat)
@@ -317,6 +321,7 @@ function startNextHand(state: TableState, now: number): TableState {
     handNumber: newHandNumber,
     buttonSeat: newButtonSeat,
     blindLevel: state.blindLevel,
+    seedCommitment: commitSeed(seed),
   }, now)
 
   // Reset player states
@@ -506,6 +511,7 @@ export function createTable(
     handNumber: 1,
     buttonSeat: config.buttonSeat,
     blindLevel: 0,
+    seedCommitment: shuffleSeed === 'replay' ? null : commitSeed(shuffleSeed),
   }, now)
 
   // Create initial player states
