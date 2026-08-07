@@ -589,11 +589,11 @@ describe('Chip conservation invariant — full hand', () => {
 })
 
 describe('Commit-reveal fairness', () => {
-  it('verifyDeal passes for a completed hand', () => {
-    // play through to showdown
-    let state = createTable(makeConfig(2), 0)
+  // Helper: play until the first seed_reveal (one hand completed, any ending)
+  function playOneHand(startingChips = 1000): TableState {
+    let state = createTable(makeConfig(2, startingChips), 0)
     let t = 1
-    while (state.status === 'running' && state.street !== 'finished') {
+    while (!state.events.some(e => e.type === 'seed_reveal')) {
       if (!state.actingUserId) break
       const actor = state.players.find(p => p.userId === state.actingUserId)!
       if (actor.status !== 'active') break
@@ -602,23 +602,29 @@ describe('Commit-reveal fairness', () => {
       if (r.ok) state = r.state
       else break
     }
+    return state
+  }
+
+  it('verifyDeal passes for a completed hand (showdown)', () => {
+    const state = playOneHand()
+    const result = verifyDeal(state.events)
+    expect(result.ok).toBe(true)
+  })
+
+  it('verifyDeal passes when hand ends by fold (no showdown)', () => {
+    let state = createTable(makeConfig(2), 0)
+    let t = 1
+    // First actor folds immediately — no showdown
+    const r = applyAction(state, { userId: state.actingUserId!, action: 'fold' }, t++)
+    expect(r.ok).toBe(true)
+    state = (r as { ok: true; state: TableState }).state
+    expect(state.events.some(e => e.type === 'seed_reveal')).toBe(true)
     const result = verifyDeal(state.events)
     expect(result.ok).toBe(true)
   })
 
   it('verifyDeal fails when seed commitment is tampered', () => {
-    let state = createTable(makeConfig(2), 0)
-    let t = 1
-    while (state.status === 'running') {
-      if (!state.actingUserId) break
-      const actor = state.players.find(p => p.userId === state.actingUserId)!
-      if (actor.status !== 'active') break
-      const callAmt = state.currentBet - actor.currentBet
-      const r = applyAction(state, { userId: state.actingUserId, action: callAmt > 0 ? 'call' : 'check' }, t++)
-      if (r.ok) state = r.state
-      else break
-    }
-    // Tamper with the commitment in the hand_start event
+    const state = playOneHand()
     const tamperedEvents = state.events.map(e =>
       e.type === 'hand_start'
         ? { ...e, payload: { ...e.payload, seedCommitment: 'deadbeef'.repeat(8) } }

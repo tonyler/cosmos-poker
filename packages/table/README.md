@@ -34,8 +34,8 @@ node --import tsx/esm src/verify-deal.ts hand-123-events.json
 
 ### What this proves
 
-If `sha256(seed) === commitment`, the server committed to the deck order before seeing any player actions. Combined with the event log (which is the full dispute record), this gives players a cryptographic basis to verify the game was fair without trusting the server's logs alone.
+If `sha256(seed) === commitment`, the server committed to the deck order **before the hand began** and could not have changed the deal after seeing player actions. The seed is revealed at hand-end regardless of how the hand ended (showdown or all-but-one folded), so every hand is verifiable.
 
 ### What this does not prove
 
-This scheme does not prove the server generated the seed randomly (a malicious server could pre-search for a favorable seed). A VRF or third-party randomness beacon would address that. Not planned — the player pool is small and losses are visible to everyone in the group, which is a stronger social deterrent than cryptography alone.
+The server still chooses the seed unilaterally. A motivated operator could grind candidate seeds before committing — repeatedly generating seeds, checking which deals are favourable, and publishing the commitment for a chosen seed. Defending against this requires player-contributed entropy: each player submits a seed, the final seed is `hash(server_seed || player1_seed || ... || playerN_seed)`. Not implemented. For a small group game where the operator is a known participant and all losses are visible in the chat, the social deterrent is a stronger constraint than the cryptography. The scheme here prevents the server from *reacting to actions during a hand*; it does not prevent the server from *selecting a favourable pre-committed deal*.

@@ -933,7 +933,9 @@ function awardUncontestedPot(state: TableState, now: number): TableState {
   const { players: resetPlayers, pots } = finalizeStreetBets(state.players)
   const totalPot = pots.reduce((s, p) => s + p.amount, 0)
 
-  let events = addEvent(state.events, 'pot_awarded', { amount: totalPot, potIndex: 0 }, now, winner.userId)
+  // Reveal seed at hand-end regardless of how the hand ended, so every hand is verifiable.
+  let events = addEvent(state.events, 'seed_reveal', { seed: state.shuffleSeed }, now)
+  events = addEvent(events, 'pot_awarded', { amount: totalPot, potIndex: 0 }, now, winner.userId)
 
   // Award all chips to winner
   let players = resetPlayers.map(p =>
