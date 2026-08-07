@@ -1,0 +1,25 @@
+{
+  "name": "@poker/ledger",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "migrate": "node-pg-migrate up --migrations-dir migrations"
+  },
+  "dependencies": {
+    "node-pg-migrate": "^7.7.0",
+    "pg": "^8.12.0"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "^10.13.0",
+    "@types/pg": "^8.11.6",
+    "testcontainers": "^10.13.0",
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "hash": "AAAA000000000000000000000000000000000000000000000000000000000003",
+  "code": 0,
+  "height": 102,
+  "memo": "CAROL9",
+  "messages": [
+    {
+      "typeUrl": "/cosmos.bank.v1beta1.MsgMultiSend",
+      "inputs": [
+        {
+          "address": "cosmos1sender000000000000000000000000000000",
+          "coins": [{ "denom": "uatom", "amount": "3000000" }]
+        }
+      ],
+      "outputs": [
+        {
+          "address": "cosmos1other000000000000000000000000000000",
+          "coins": [{ "denom": "uatom", "amount": "1000000" }]
+        },
+        {
+          "address": "cosmos1deposit000000000000000000000000000000",
+          "coins": [{ "denom": "uatom", "amount": "2000000" }]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir": "dist",
+    "declaration": true,
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "paths": {
+      "@poker/ledger": ["../ledger/src/index.ts"],
+      "@poker/auth": ["../auth/src/index.ts"]
+    }
+  },
+  "include": ["src"]
+}

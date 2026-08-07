@@ -1,0 +1,14 @@
+{
+  "hash": "AAAA000000000000000000000000000000000000000000000000000000000001",
+  "code": 0,
+  "height": 100,
+  "memo": "ALICE1",
+  "messages": [
+    {
+      "typeUrl": "/cosmos.bank.v1beta1.MsgSend",
+      "fromAddress": "cosmos1sender000000000000000000000000000000",
+      "toAddress": "cosmos1deposit000000000000000000000000000000",
+      "amount": [{ "denom": "uatom", "amount": "1000000" }]
+    }
+  ]
+}

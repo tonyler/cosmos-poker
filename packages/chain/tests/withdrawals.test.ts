@@ -1,0 +1,158 @@
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
+import { inject } from 'vitest'
+import pg from 'pg'
+import { toBech32, fromHex } from '@cosmjs/encoding'
+import * as ledger from '@poker/ledger'
+import { requestWithdrawal, WithdrawalError } from '../src/withdrawals.js'
+
+pg.types.setTypeParser(20, BigInt)
+
+// Valid bech32 addresses (correct checksums computed from real bytes)
+const TEST_BYTES = fromHex('b0a17d29e19b84bf1d17e3b2b34f09c7c0bbdbb4')
+const VALID_ADDR = toBech32('cosmos', TEST_BYTES)
+const OSMO_ADDR = toBech32('osmo', TEST_BYTES)
+
+const DEFAULT_CONFIG = {
+  minWithdrawalUatom: 1_000_000,
+  withdrawalFeeUatom: 2_500,
+  maxPendingPerUser: 3,
+}
+
+let pool: pg.Pool
+
+beforeAll(async () => {
+  const databaseUrl = inject('databaseUrl')
+  pool = new pg.Pool({ connectionString: databaseUrl })
+  ledger.init({ connectionString: databaseUrl })
+})
+
+afterAll(async () => {
+  await pool.end()
+  await ledger.close()
+})
+
+beforeEach(async () => {
+  await pool.query(`DELETE FROM withdrawals`)
+  await pool.query(`DELETE FROM ledger_entries`)
+  await pool.query(`DELETE FROM users WHERE telegram_id != 0`)
+  // unmatched_deposits also references users
+  await pool.query(`DELETE FROM unmatched_deposits`)
+})
+
+async function createFundedUser(uatom: bigint) {
+  const user = await ledger.createUser(BigInt(Math.floor(Math.random() * 1e15)))
+  const houseId = await ledger.getHouseUserId()
+  await ledger.post([
+    { user_id: user.id, amount_uatom: uatom, reason: 'deposit', ref_type: null, ref_id: null, idempotency_key: `test:fund:${user.id}` },
+    { user_id: houseId, amount_uatom: -uatom, reason: 'deposit', ref_type: null, ref_id: null, idempotency_key: `test:fund:${user.id}:house` },
+  ])
+  return user
+}
+
+describe('requestWithdrawal — validation', () => {
+  it('rejects invalid bech32 address', async () => {
+    const user = await createFundedUser(5_000_000n)
+    await expect(
+      requestWithdrawal(pool, user.id, 1_000_000n, 'not-an-address', DEFAULT_CONFIG),
+    ).rejects.toThrow(WithdrawalError)
+    await expect(
+      requestWithdrawal(pool, user.id, 1_000_000n, 'not-an-address', DEFAULT_CONFIG),
+    ).rejects.toMatchObject({ code: 'INVALID_ADDRESS' })
+  })
+
+  it('rejects non-cosmos prefix (wrong chain)', async () => {
+    const user = await createFundedUser(5_000_000n)
+    await expect(
+      requestWithdrawal(pool, user.id, 1_000_000n, OSMO_ADDR, DEFAULT_CONFIG),
+    ).rejects.toMatchObject({ code: 'WRONG_PREFIX' })
+  })
+
+  it('rejects amount below minimum', async () => {
+    const user = await createFundedUser(5_000_000n)
+    await expect(
+      requestWithdrawal(pool, user.id, 999_999n, VALID_ADDR, DEFAULT_CONFIG),
+    ).rejects.toMatchObject({ code: 'BELOW_MIN' })
+  })
+
+  it('rejects when fee >= amount', async () => {
+    const user = await createFundedUser(5_000_000n)
+    const badConfig = { ...DEFAULT_CONFIG, minWithdrawalUatom: 1, withdrawalFeeUatom: 2_000_000 }
+    await expect(
+      requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, badConfig),
+    ).rejects.toMatchObject({ code: 'FEE_EXCEEDS_AMOUNT' })
+  })
+})
+
+describe('requestWithdrawal — DB checks', () => {
+  it('rejects when balance is insufficient — no row and no ledger entries created', async () => {
+    const user = await createFundedUser(500_000n) // less than min
+
+    await expect(
+      requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_CONFIG),
+    ).rejects.toMatchObject({ code: 'INSUFFICIENT_BALANCE' })
+
+    const { rows: wRows } = await pool.query(`SELECT * FROM withdrawals WHERE user_id = $1`, [user.id])
+    expect(wRows).toHaveLength(0)
+    // Balance unchanged
+    expect(await ledger.getBalance(user.id)).toBe(500_000n)
+  })
+
+  it('rejects when user has too many pending withdrawals', async () => {
+    const user = await createFundedUser(20_000_000n)
+    const cfg = { ...DEFAULT_CONFIG, maxPendingPerUser: 2 }
+
+    await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, cfg)
+    await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, cfg)
+
+    await expect(
+      requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, cfg),
+    ).rejects.toMatchObject({ code: 'TOO_MANY_PENDING' })
+  })
+})
+
+describe('requestWithdrawal — happy path', () => {
+  it('creates the withdrawal row and exactly two ledger entries, reducing balance by gross amount', async () => {
+    const initialBalance = 5_000_000n
+    const user = await createFundedUser(initialBalance)
+
+    const w = await requestWithdrawal(pool, user.id, 2_000_000n, VALID_ADDR, DEFAULT_CONFIG)
+
+    expect(w.status).toBe('requested')
+    expect(w.amount_uatom).toBe(2_000_000n)
+    expect(w.fee_uatom).toBe(2_500n)
+    expect(w.net_uatom).toBe(1_997_500n)
+    expect(w.to_address).toBe(VALID_ADDR)
+
+    // Balance drops by gross amount (fee credited to house, net goes to user later)
+    const balance = await ledger.getBalance(user.id)
+    expect(balance).toBe(initialBalance - 2_000_000n)
+
+    // Exactly two ledger entries for this withdrawal
+    const { rows: entries } = await pool.query(
+      `SELECT * FROM ledger_entries WHERE ref_type = 'withdrawal_id' AND ref_id = $1`,
+      [w.id],
+    )
+    expect(entries).toHaveLength(2)
+    const userEntry = entries.find((e: any) => e.user_id === user.id)
+    expect(userEntry).toBeDefined()
+    expect(BigInt(userEntry.amount_uatom)).toBe(-2_000_000n)
+    expect(userEntry.reason).toBe('withdrawal')
+  })
+})
+
+describe('withdrawal', () => {
+  it('is idempotent — the idempotency_key prevents double-debit on ledger replay', async () => {
+    const user = await createFundedUser(5_000_000n)
+    const w = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_CONFIG)
+
+    // Simulate replaying the ledger post by calling ledger.post with same keys
+    const houseId = await ledger.getHouseUserId()
+    const result = await ledger.post([
+      { user_id: user.id, amount_uatom: -1_000_000n, reason: 'withdrawal', ref_type: 'withdrawal_id', ref_id: w.id, idempotency_key: `withdrawal:${w.id}` },
+      { user_id: houseId, amount_uatom: 2_500n, reason: 'withdrawal_gas', ref_type: 'withdrawal_id', ref_id: w.id, idempotency_key: `withdrawal_gas:${w.id}` },
+    ])
+    // Returns existing entries, balance unchanged
+    expect(result).toHaveLength(2)
+    expect(await ledger.getBalance(user.id)).toBe(4_000_000n) // not 3_000_000n
+  })
+})

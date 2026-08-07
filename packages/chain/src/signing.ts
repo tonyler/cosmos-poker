@@ -1,0 +1,114 @@
+import { sha256 } from '@cosmjs/crypto'
+import { toHex } from '@cosmjs/encoding'
+import { DirectSecp256k1HdWallet } from '@cosmjs/proto-signing'
+import { SigningStargateClient, StargateClient } from '@cosmjs/stargate'
+import { TxRaw } from 'cosmjs-types/cosmos/tx/v1beta1/tx.js'
+
+export interface SignerData {
+  accountNumber: number
+  sequence: number
+  chainId: string
+}
+
+/**
+ * Signing adapter injected into the withdrawal worker.
+ * Production: createCosmosSigningAdapter(); Tests: mock.
+ */
+export interface SigningAdapter {
+  /** The hot-wallet address funds are sent FROM. */
+  readonly fromAddress: string
+  /** Fetch current account info from chain. Call fresh for every withdrawal. */
+  getAccountInfo(): Promise<SignerData>
+  /** Sign the withdrawal tx and return raw bytes (does NOT broadcast). */
+  buildTxBytes(
+    to: string,
+    amountUatom: bigint,
+    feeUatom: bigint,
+    signerData: SignerData,
+  ): Promise<Uint8Array>
+  /**
+   * Broadcast to mempool only (broadcast_tx_sync).
+   * Throws on network error or mempool rejection.
+   * A throw after the tx may or may not have landed — treat as ambiguous.
+   */
+  broadcastSync(txBytes: Uint8Array): Promise<void>
+  /** Look up a confirmed tx by hash. Returns null if not yet included. */
+  getTx(hash: string): Promise<{ code: number } | null>
+}
+
+/** Compute the Tendermint tx hash from signed tx bytes (deterministic). */
+export function txHashFromBytes(txBytes: Uint8Array): string {
+  return toHex(sha256(txBytes)).toUpperCase()
+}
+
+/** Production signing adapter backed by CosmJS + JSON-RPC. */
+export async function createCosmosSigningAdapter(
+  rpcUrl: string,
+  mnemonic: string,
+): Promise<SigningAdapter> {
+  const wallet = await DirectSecp256k1HdWallet.fromMnemonic(mnemonic, { prefix: 'cosmos' })
+  const [account] = await wallet.getAccounts()
+  const fromAddress = account.address
+
+  const signingClient = await SigningStargateClient.connectWithSigner(rpcUrl, wallet)
+  const queryClient = await StargateClient.connect(rpcUrl)
+
+  return {
+    fromAddress,
+
+    async getAccountInfo() {
+      const acc = await queryClient.getAccount(fromAddress)
+      if (!acc) throw new Error(`Account ${fromAddress} not found on chain`)
+      const chainId = await queryClient.getChainId()
+      return { accountNumber: acc.accountNumber, sequence: acc.sequence, chainId }
+    },
+
+    async buildTxBytes(to, amountUatom, feeUatom, signerData) {
+      const msg = {
+        typeUrl: '/cosmos.bank.v1beta1.MsgSend',
+        value: {
+          fromAddress,
+          toAddress: to,
+          amount: [{ denom: 'uatom', amount: String(amountUatom) }],
+        },
+      }
+      const fee = {
+        amount: [{ denom: 'uatom', amount: String(feeUatom) }],
+        gas: '100000', // ponytail: fixed gas for MsgSend; parameterise when gas estimation needed
+      }
+      const txRaw = await signingClient.sign(fromAddress, [msg], fee, '', signerData)
+      return TxRaw.encode(txRaw).finish()
+    },
+
+    async broadcastSync(txBytes) {
+      // Use broadcast_tx_sync via raw JSON-RPC so we get the hash back immediately
+      // without waiting for block inclusion.
+      const b64 = Buffer.from(txBytes).toString('base64')
+      const res = await fetch(rpcUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'broadcast_tx_sync',
+          params: { tx: b64 },
+        }),
+      })
+      if (!res.ok) throw new Error(`RPC HTTP ${res.status}: ${await res.text()}`)
+      const json = (await res.json()) as {
+        result?: { code?: number; log?: string; hash?: string }
+        error?: unknown
+      }
+      if (json.error) throw new Error(`RPC error: ${JSON.stringify(json.error)}`)
+      if ((json.result?.code ?? 0) !== 0) {
+        throw new Error(`Mempool rejected (code ${json.result?.code}): ${json.result?.log ?? ''}`)
+      }
+    },
+
+    async getTx(hash) {
+      const tx = await queryClient.getTx(hash)
+      if (!tx) return null
+      return { code: tx.code }
+    },
+  }
+}

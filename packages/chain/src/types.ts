@@ -1,0 +1,105 @@
+// ─── Shared interfaces used across the chain package ─────────────────────────
+
+export interface Coin {
+  denom: string
+  amount: string
+}
+
+export interface TxMessage {
+  typeUrl: string
+  // MsgSend
+  fromAddress?: string
+  toAddress?: string
+  amount?: Coin[]
+  // MsgMultiSend
+  inputs?: { address: string; coins: Coin[] }[]
+  outputs?: { address: string; coins: Coin[] }[]
+}
+
+/** Normalised tx representation — produced by src/rpc.ts, consumed by decoder/watcher. */
+export interface TxData {
+  hash: string
+  code: number
+  height: number
+  memo: string
+  messages: TxMessage[]
+}
+
+/** A single uatom credit destined for our deposit address. */
+export interface Deposit {
+  txhash: string
+  msgIndex: number
+  /** For MsgSend always 0; for MsgMultiSend = index of the matching output. */
+  subIndex: number
+  fromAddress: string
+  amount: bigint
+  memo: string
+}
+
+/** Minimal structured logger interface (pino-compatible). */
+export interface Logger {
+  info(obj: object | string, msg?: string): void
+  warn(obj: object | string, msg?: string): void
+  error(obj: object | string, msg?: string): void
+}
+
+export const silentLogger: Logger = {
+  info: () => {},
+  warn: () => {},
+  error: () => {},
+}
+
+/** RPC adapter — injected into the watcher, mocked in tests. */
+export interface RpcAdapter {
+  getHeight(): Promise<number>
+  getTxsAtHeight(height: number): Promise<TxData[]>
+}
+
+/** Minimal on-chain balance query — separate from RpcAdapter so deposit watcher mocks stay simple. */
+export interface BalanceAdapter {
+  getBalance(address: string): Promise<bigint>
+}
+
+/** Withdrawal row as returned by Postgres. */
+export type WithdrawalStatus =
+  | 'requested'
+  | 'signing'
+  | 'broadcast'
+  | 'confirmed'
+  | 'failed'
+  | 'needs_review'
+
+export interface WithdrawalRow {
+  id: string
+  user_id: string
+  amount_uatom: bigint
+  fee_uatom: bigint
+  net_uatom: bigint
+  to_address: string
+  status: WithdrawalStatus
+  txhash: string | null
+  sequence: bigint | null
+  failure_reason: string | null
+  created_at: Date
+  updated_at: Date
+}
+
+/** Redis-style lock injected into the watcher. */
+export interface Lock {
+  acquire(): Promise<boolean>
+  renew(): Promise<void>
+  release(): Promise<void>
+}
+
+export const noOpLock: Lock = {
+  acquire: async () => true,
+  renew: async () => {},
+  release: async () => {},
+}
+
+export interface WatcherConfig {
+  depositAddress: string
+  pollIntervalMs: number
+  batchSize: number
+  batchDelayMs: number
+}
