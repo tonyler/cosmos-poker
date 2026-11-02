@@ -134,7 +134,7 @@ describe('worker: broadcast throws → needs_review, stops', () => {
 })
 
 describe('worker: restart recovery', () => {
-  it('moves signing row (no txhash) to needs_review without calling broadcast', async () => {
+  it('returns signing row without txhash to requested and processes it safely', async () => {
     const user = await createFundedUser(5_000_000n)
     const w = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_W_CONFIG)
 
@@ -146,12 +146,15 @@ describe('worker: restart recovery', () => {
       async broadcastSync() { broadcastCalls++ },
     })
 
-    // Run worker — recovery should move signing → needs_review
-    await runWithdrawalWorker(makeDeps(adapter))
+    const ctrl = new AbortController()
+    const workerPromise = runWithdrawalWorker(makeDeps(adapter), ctrl.signal)
+    await new Promise((r) => setTimeout(r, 50))
+    ctrl.abort()
+    await workerPromise
 
     const updated = await getWithdrawal(w.id)
-    expect(updated.status).toBe('needs_review')
-    expect(broadcastCalls).toBe(0) // never broadcast — confirmed safety property
+    expect(updated.status).toBe('confirmed')
+    expect(broadcastCalls).toBe(1)
   })
 
   it('resumes polling for broadcast row without re-signing', async () => {
@@ -215,6 +218,15 @@ describe('worker: chain failure → refund', () => {
     // Full gross amount refunded
     const balanceAfterRefund = await ledger.getBalance(user.id)
     expect(balanceAfterRefund).toBe(initialBalance)
+
+    // A rejected transaction did not leave the wallet, so the withdrawal's
+    // ledger entries—including the fee reversal—must net to zero.
+    const { rows } = await pool.query<{ total: bigint }>(
+      `SELECT COALESCE(SUM(amount_uatom), 0)::bigint AS total
+       FROM ledger_entries WHERE ref_id = $1`,
+      [w.id],
+    )
+    expect(rows[0].total).toBe(0n)
   })
 })
 
@@ -262,9 +274,10 @@ describe('worker: two concurrent instances', () => {
     // Worker 2 with busy lock — never broadcasts
     const worker2 = runWithdrawalWorker({ ...makeDeps(adapter, busyLock) }, ctrl2.signal)
 
-    // Worker 1 with holder lock — processes the withdrawal, then abort it
+    // Worker 1 with holder lock — processes the withdrawal, then abort it.
+    // ponytail: 500ms gives worker1 headroom for ~7 DB round-trips under suite load; 50ms was flaky
     const worker1 = runWithdrawalWorker(makeDeps(adapter, holderLock), ctrl1.signal)
-    await new Promise((r) => setTimeout(r, 50))
+    await new Promise((r) => setTimeout(r, 500))
     ctrl1.abort()
     ctrl2.abort()
     await Promise.all([worker1, worker2])

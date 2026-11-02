@@ -11,7 +11,9 @@
     "paths": {
       "@poker/auth": ["../auth/src/index.ts"],
       "@poker/ledger": ["../ledger/src/index.ts"],
-      "@poker/table": ["../table/src/index.ts"]
+      "@poker/table": ["../table/src/index.ts"],
+      "@poker/sng": ["../sng/src/index.ts"],
+      "@poker/tournament": ["../tournament/src/index.ts"]
     }
   },
   "include": ["src"]

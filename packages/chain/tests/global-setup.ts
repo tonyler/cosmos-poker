@@ -28,8 +28,10 @@ export async function setup({ provide }: GlobalSetupContext) {
     })
 
   console.log('[global-setup] Running migrations…')
-  // ledger schema (users, ledger_entries) then chain schema (chain_cursor, unmatched_deposits)
+  // Withdrawal balance checks include funds reserved by open SNG registrations,
+  // so this test database needs the ledger and SNG schemas before chain tables.
   await runMigrations(path.resolve(__dirname, '../../ledger/migrations'))
+  await runMigrations(path.resolve(__dirname, '../../sng/migrations'))
   await runMigrations(path.resolve(__dirname, '../migrations'))
 
   provide('databaseUrl', databaseUrl)

@@ -1,7 +1,9 @@
 import type { Pool } from 'pg'
 import * as ledger from '@poker/ledger'
+import { notify } from '@poker/ledger'
 import { txHashFromBytes } from './signing.js'
 import { transition } from './withdrawals.js'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { Lock, Logger, WithdrawalRow } from './types.js'
 import type { SigningAdapter } from './signing.js'
 
@@ -18,11 +20,9 @@ export interface WithdrawalWorkerDeps {
   log: Logger
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
 /**
  * Main worker loop. Returns when:
- *   - a needs_review situation arises (human intervention required), OR
+ *   - an ambiguous broadcast outcome arises (human intervention required), OR
  *   - the optional AbortSignal is aborted (for graceful shutdown / tests).
  *
  * SINGLE INSTANCE ONLY — enforced by the Redis lock.
@@ -72,24 +72,34 @@ export async function runWithdrawalWorker(deps: WithdrawalWorkerDeps, signal?: A
 /**
  * Called once on startup. Handles rows left in unstable states by a crash.
  *
- * 'signing' (with or without txhash): we cannot know whether a tx was broadcast.
- *   → needs_review. NEVER auto-retry.
+ * 'signing' without a txhash: broadcast has not been attempted, so retry.
+ * 'signing' with a txhash: broadcast may have happened, so needs_review.
  *
  * 'broadcast' (txhash present by invariant): the tx was broadcast and we just
  *   missed the confirmation. Resume polling.
  *
- * Returns true if any signing rows were found (caller should stop the worker).
+ * Returns true if any potentially-broadcast signing rows were found.
  */
 async function recoverStuckRows(deps: WithdrawalWorkerDeps): Promise<boolean> {
   const { pool, log } = deps
 
-  // All signing rows → needs_review (conservative: we don't know if broadcast happened)
+  // A signing row with no hash cannot have reached broadcast: the hash is
+  // durably stored first. Return it to the queue instead of blocking every
+  // later withdrawal after a harmless worker crash.
+  await pool.query(
+    `UPDATE withdrawals
+     SET status = 'requested', failure_reason = 'retry after worker restart', updated_at = now()
+     WHERE status = 'signing' AND txhash IS NULL`,
+  )
+
+  // A signing row with a hash may have been broadcast before the process died.
+  // Do not re-sign it: that could duplicate a payment or consume the sequence.
   const { rows: signing } = await pool.query<WithdrawalRow>(
     `UPDATE withdrawals
      SET status = 'needs_review',
          failure_reason = 'orphaned signing row on worker restart',
          updated_at = now()
-     WHERE status = 'signing'
+     WHERE status = 'signing' AND txhash IS NOT NULL
      RETURNING *`,
   )
   for (const row of signing) {
@@ -97,6 +107,7 @@ async function recoverStuckRows(deps: WithdrawalWorkerDeps): Promise<boolean> {
       { withdrawalId: row.id, txhash: row.txhash },
       'Withdrawal worker: signing row moved to needs_review on startup — manual review required',
     )
+    await notify({ withdrawalId: row.id, reason: 'orphaned signing row on worker restart' })
   }
 
   // Broadcast rows: txhash was saved and broadcastSync succeeded — just resume polling
@@ -121,6 +132,17 @@ async function recoverStuckRows(deps: WithdrawalWorkerDeps): Promise<boolean> {
  * Returns false if the worker should stop (needs_review).
  */
 async function processOne(deps: WithdrawalWorkerDeps): Promise<boolean> {
+  // Do not sign another transaction while a previous one is still awaiting
+  // confirmation. Account sequence queries commonly exclude mempool txs, so
+  // signing the next request here can create a sequence collision.
+  const { rows: broadcasts } = await deps.pool.query<WithdrawalRow>(
+    `SELECT * FROM withdrawals WHERE status = 'broadcast' ORDER BY created_at ASC LIMIT 1`,
+  )
+  if (broadcasts[0]) {
+    await pollForConfirmation(broadcasts[0], deps)
+    return true
+  }
+
   const row = await claimOne(deps.pool)
   if (!row) return true // nothing to do
 
@@ -178,8 +200,10 @@ async function processWithdrawal(row: WithdrawalRow, deps: WithdrawalWorkerDeps)
   try {
     signerData = await signing.getAccountInfo()
   } catch (e: any) {
-    await markNeedsReview(pool, row.id, `getAccountInfo failed: ${e.message}`, log)
-    return false
+    // No transaction was created or broadcast, so a retry is safe.
+    await transition(pool, row.id, 'signing', 'requested', { failure_reason: `getAccountInfo failed: ${e.message}` })
+    log.warn({ withdrawalId: row.id, err: e }, 'Could not read account; withdrawal returned to queue')
+    return true
   }
 
   // Step 2: sign
@@ -187,8 +211,11 @@ async function processWithdrawal(row: WithdrawalRow, deps: WithdrawalWorkerDeps)
   try {
     txBytes = await signing.buildTxBytes(row.to_address, row.net_uatom, row.fee_uatom, signerData)
   } catch (e: any) {
-    await markNeedsReview(pool, row.id, `sign failed: ${e.message}`, log)
-    return false
+    // Signing failed before any broadcast. Persist the failure and refund in
+    // one database transaction so an outage cannot leave a failed, unrefunded row.
+    await refundAndFail(row, 'signing', `sign failed: ${e.message}`, deps)
+    log.error({ withdrawalId: row.id, err: e }, 'Signing failed; withdrawal refunded')
+    return true
   }
 
   // Step 3: compute hash and persist it BEFORE broadcast.
@@ -235,9 +262,8 @@ async function pollForConfirmation(row: WithdrawalRow, deps: WithdrawalWorkerDep
       await transition(pool, row.id, 'broadcast', 'confirmed')
       log.info({ withdrawalId: row.id, txhash: hash }, 'Withdrawal confirmed')
     } else {
-      await transition(pool, row.id, 'broadcast', 'failed', { failure_reason: `chain code ${tx.code}` })
+      await refundAndFail(row, 'broadcast', `chain code ${tx.code}`, deps)
       log.warn({ withdrawalId: row.id, txhash: hash, code: tx.code }, 'Withdrawal failed on chain — refunding')
-      await postRefund(row, deps)
     }
     return
   }
@@ -246,27 +272,43 @@ async function pollForConfirmation(row: WithdrawalRow, deps: WithdrawalWorkerDep
   log.warn({ withdrawalId: row.id, txhash: hash }, 'Polling timed out; will resume on next restart')
 }
 
-async function postRefund(row: WithdrawalRow, deps: WithdrawalWorkerDeps): Promise<void> {
+/** Atomically mark a non-broadcasting withdrawal failed and reverse its debit. */
+async function refundAndFail(
+  row: WithdrawalRow,
+  from: 'signing' | 'broadcast',
+  failureReason: string,
+  deps: WithdrawalWorkerDeps,
+): Promise<void> {
   const houseId = await ledger.getHouseUserId()
-  // Refund the full gross amount. Fee is waived since the tx failed on chain (gas burned).
-  await ledger.post([
-    {
-      user_id: row.user_id,
-      amount_uatom: row.amount_uatom,
-      reason: 'adjustment',
-      ref_type: 'withdrawal_id',
-      ref_id: row.id,
-      idempotency_key: `withdrawal_refund:${row.id}`,
-    },
-    {
-      user_id: houseId,
-      amount_uatom: -row.amount_uatom,
-      reason: 'adjustment',
-      ref_type: 'withdrawal_id',
-      ref_id: row.id,
-      idempotency_key: `withdrawal_refund:${row.id}:house`,
-    },
-  ])
+  const client = await deps.pool.connect()
+  try {
+    await client.query('BEGIN')
+    const { rowCount } = await client.query(
+      `UPDATE withdrawals
+       SET status = 'failed', failure_reason = $3, updated_at = now()
+       WHERE id = $1 AND status = $2`,
+      [row.id, from, failureReason],
+    )
+    if (rowCount !== 1) throw new Error(`Cannot refund withdrawal ${row.id}: expected ${from}`)
+    // Refund the full gross amount. The fee is waived when no transfer settles.
+    await client.query(
+      `INSERT INTO ledger_entries
+         (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
+       VALUES ($1, $2, 'adjustment', 'withdrawal_id', $3, $4),
+              ($5, $6, 'adjustment', 'withdrawal_id', $3, $7)
+       ON CONFLICT (idempotency_key) DO NOTHING`,
+      [
+        row.user_id, String(row.amount_uatom), row.id, `withdrawal_refund:${row.id}`,
+        houseId, String(row.fee_uatom), `withdrawal_refund:${row.id}:house`,
+      ],
+    )
+    await client.query('COMMIT')
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {})
+    throw error
+  } finally {
+    client.release()
+  }
   deps.log.info({ withdrawalId: row.id, amount: String(row.amount_uatom) }, 'Refund posted')
 }
 
@@ -283,4 +325,5 @@ async function markNeedsReview(
     [id, reason],
   )
   log.error({ withdrawalId: id, reason }, 'Withdrawal moved to needs_review — STOP and inspect manually')
+  await notify({ withdrawalId: id, reason })
 }

@@ -1,27 +1,120 @@
-import type { TableState, ClientView, ClientPlayerView, LegalAction, Card } from './types.js'
+// @ts-ignore - pokersolver has no great types
+import pokersolver from 'pokersolver'
+// @ts-ignore
+const { Hand } = pokersolver
+
+import type { TableState, ClientView, ClientPlayerView, LegalAction, Card, RevealedHand, ActionType } from './types.js'
 
 export function getViewFor(state: TableState, userId: string): ClientView {
   const player = state.players.find(p => p.userId === userId)
 
-  // Build revealed hands for showdown
-  let revealedHands: { userId: string; cards: Card[] }[] | undefined
-  if (state.street === 'showdown' || state.street === 'finished') {
-    revealedHands = state.players
-      .filter(p => p.status !== 'folded' && p.status !== 'eliminated' && p.holeCards.length > 0)
-      .map(p => ({ userId: p.userId, cards: p.holeCards }))
+  // Determine SB/BB from the most recent blinds_posted event in this hand
+  let sbUserId: string | null = null
+  let bbUserId: string | null = null
+  for (let i = state.events.length - 1; i >= 0; i--) {
+    const e = state.events[i]!
+    if (e.type === 'blinds_posted') {
+      sbUserId = (e.payload.sb as { userId: string }).userId
+      bbUserId = (e.payload.bb as { userId: string }).userId
+      break
+    }
   }
 
-  const players: ClientPlayerView[] = state.players.map(p => ({
-    userId: p.userId,
-    seatIndex: p.seatIndex,
-    stack: p.stack,
-    currentBet: p.currentBet,
-    status: p.status,
-    isActing: state.actingUserId === p.userId,
-    finishPlace: p.finishPlace,
-  }))
+  // Find where the current street starts in the event log
+  let streetStartSeq = 0
+  for (let i = state.events.length - 1; i >= 0; i--) {
+    const e = state.events[i]!
+    if (e.type === 'street_start' || e.type === 'blinds_posted') {
+      streetStartSeq = e.seq
+      break
+    }
+  }
+
+  // Build map of each player's last action in the current street
+  const lastActionMap = new Map<string, { type: ActionType; amount?: number }>()
+  for (const e of state.events) {
+    if (e.seq < streetStartSeq) continue
+    if (e.type === 'action' && e.userId) {
+      lastActionMap.set(e.userId, {
+        type: (e.payload as { action: ActionType }).action,
+        amount: (e.payload as { amount?: number }).amount,
+      })
+    }
+  }
+
+  // Build player views with role
+  const players: ClientPlayerView[] = state.players.map(p => {
+    let role: 'btn' | 'sb' | 'bb' | null = null
+    if (p.seatIndex === state.buttonSeat) {
+      role = 'btn'
+    } else if (p.userId === sbUserId) {
+      role = 'sb'
+    } else if (p.userId === bbUserId) {
+      role = 'bb'
+    }
+    return {
+      userId: p.userId,
+      seatIndex: p.seatIndex,
+      stack: p.stack,
+      currentBet: p.currentBet,
+      status: p.status,
+      isActing: state.actingUserId === p.userId,
+      finishPlace: p.finishPlace,
+      role,
+      lastAction: lastActionMap.get(p.userId) ?? null,
+    }
+  })
+
+  // Build revealed hands when the game ends.
+  // 'showdown' is a transient engine state never stored; 'finished' is the stable terminal state.
+  // Eliminated players retain their cards from the hand in which they busted.
+  // Only score players dealt into *this* hand: mixing an old eliminated hand
+  // with the current board can produce duplicate cards and crash pokersolver.
+  let revealedHands: RevealedHand[] | undefined
+  if (state.street === 'showdown' || state.street === 'finished') {
+    const lastHandStart = state.events.map(e => e.type).lastIndexOf('hand_start')
+    const currentHandPlayers = new Set(
+      state.events
+        .slice(lastHandStart + 1)
+        .filter(e => e.type === 'cards_dealt' && e.userId)
+        .map(e => e.userId!),
+    )
+    revealedHands = state.players
+      .filter(p => currentHandPlayers.has(p.userId) && p.status !== 'folded' && p.holeCards.length > 0)
+      .flatMap(p => {
+        const allCards = [...p.holeCards, ...state.communityCards]
+        // A damaged legacy snapshot must not let presentation-only hand
+        // scoring take down the gateway. The engine itself never deals a
+        // duplicate card; omit only the unsafe reveal if recovery encounters
+        // corrupt historic state.
+        if (new Set(allCards).size !== allCards.length) return []
+        try {
+          const hand = Hand.solve(allCards)
+          const bestFive: Card[] = (hand.cards as any[]).map((c: any) => `${c.value}${c.suit}` as Card)
+          return [{
+            userId: p.userId,
+            cards: p.holeCards,
+            handName: hand.descr as string,
+            bestFive,
+          }]
+        } catch {
+          return []
+        }
+      })
+  }
 
   const currentBlindLevel = state.blindStructure[Math.min(state.blindLevel, state.blindStructure.length - 1)]
+  const levelEndsAt = state.levelStartedAt + currentBlindLevel.durationMs
+  const lastHandStart = state.events.map(e => e.type).lastIndexOf('hand_start')
+  const roundAwards = state.events
+    .slice(lastHandStart + 1)
+    .filter(e => e.type === 'pot_awarded' && e.userId)
+    .map(e => ({
+      userId: e.userId!,
+      amount: e.payload.amount as number,
+      handName: e.payload.handName as string | undefined,
+      reason: e.payload.reason as string | undefined,
+    }))
 
   return {
     sngId: state.sngId,
@@ -31,15 +124,25 @@ export function getViewFor(state: TableState, userId: string): ClientView {
     communityCards: state.communityCards,
     players,
     pots: state.pots,
+    // `currentBet` intentionally excludes antes. Use totalInvested so clients
+    // can display the real pot without accidentally treating antes as calls.
+    potTotal: state.players.reduce((total, p) => total + p.totalInvested, 0),
     currentBet: state.currentBet,
     actingUserId: state.actingUserId,
     actingDeadline: state.actingDeadline,
+    transitionEndsAt: state.transition?.deadline ?? null,
     street: state.street,
     legalActions: getLegalActions(state, userId),
     minRaise: state.minRaise,
     blindLevel: currentBlindLevel,
+    buttonSeat: state.buttonSeat,
+    levelEndsAt,
+    turnTimeoutMs: state.turnTimeoutMs,
     status: state.status,
     finishPlacements: state.finishPlacements,
+    // A snapshot needs enough information to render the same completed-round
+    // result as a live pot_awarded event, but never exposes it mid-hand.
+    roundAwards: roundAwards.length > 0 ? roundAwards : undefined,
     revealedHands,
   }
   // CRITICAL: deck and shuffleSeed are NOT included
@@ -55,7 +158,7 @@ function getLegalActions(state: TableState, userId: string): LegalAction[] {
   const callAmount = state.currentBet - player.currentBet
   const bigBlind = state.blindStructure[state.blindLevel]?.bigBlind ?? 1
 
-  // fold always available
+  // A personal all-in cannot receive this view as an acting player.
   actions.push({ action: 'fold' })
 
   // check: if no bet to call

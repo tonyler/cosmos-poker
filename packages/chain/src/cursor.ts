@@ -1,5 +1,6 @@
 import type { Pool } from 'pg'
 
+/** Read the durable deposit cursor. Kept small so tests and recovery tools use the same SQL. */
 export async function getLastHeight(pool: Pool): Promise<number> {
   const { rows } = await pool.query<{ last_height: string }>(
     'SELECT last_height FROM chain_cursor WHERE id = 1',

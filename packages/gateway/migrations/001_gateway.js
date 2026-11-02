@@ -15,7 +15,7 @@ export function up(pgm) {
   pgm.createTable('room_registry', {
     table_id: { type: 'text', primaryKey: true },
     sng_id: { type: 'text', notNull: true },
-    status: { type: 'text', notNull: true, default: "'running'" },
+    status: { type: 'text', notNull: true, default: pgm.func("'running'") },
     table_config: { type: 'jsonb', notNull: true },
     created_at: { type: 'timestamptz', notNull: true, default: pgm.func('now()') },
     updated_at: { type: 'timestamptz', notNull: true, default: pgm.func('now()') },

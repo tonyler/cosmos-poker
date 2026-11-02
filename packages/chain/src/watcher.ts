@@ -1,9 +1,9 @@
 import type { Pool } from 'pg'
 import * as ledger from '@poker/ledger'
 import { extractDeposits, depositIdempotencyKey } from './decoder.js'
-import { getLastHeight, advanceCursor } from './cursor.js'
 import { insertUnmatched } from './unmatched.js'
 import { updateStatus } from './status.js'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { Deposit, Lock, Logger, RpcAdapter, WatcherConfig } from './types.js'
 
 export interface WatcherDeps {
@@ -13,8 +13,6 @@ export interface WatcherDeps {
   config: WatcherConfig
   log: Logger
 }
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /**
  * Infinite poll loop. Never resolves. Designed to run for the process lifetime.
@@ -49,7 +47,11 @@ export async function pollOnce(deps: WatcherDeps): Promise<number> {
   let processed = 0
   try {
     const chainHeight = await rpc.getHeight()
-    const lastHeight = await getLastHeight(pool)
+    const { rows: cursorRows } = await pool.query<{ last_height: string }>(
+      'SELECT last_height FROM chain_cursor WHERE id = 1',
+    )
+    if (!cursorRows[0]) throw new Error('chain_cursor not initialised — run migrations')
+    const lastHeight = Number(cursorRows[0].last_height)
 
     updateStatus({
       lastHeight,
@@ -60,19 +62,24 @@ export async function pollOnce(deps: WatcherDeps): Promise<number> {
 
     if (lastHeight >= chainHeight) return 0
 
-    let from = lastHeight + 1
-    while (from <= chainHeight) {
-      const to = Math.min(from + config.batchSize - 1, chainHeight)
-
-      for (let h = from; h <= to; h++) {
-        await processHeight(h, deps)
-        await lock.renew() // keep the lock alive during backfill
-        processed++
-      }
-
-      from = to + 1
-      if (from <= chainHeight) await sleep(config.batchDelayMs)
+    // Fast path: ask the transaction index only for transfers addressed to the
+    // custody wallet, bounded by our durable cursor. This replaces one RPC
+    // search per block while preserving the same crash-safe cursor contract.
+    // If the indexer is unavailable, this throws and the cursor is not moved.
+    const txs = await rpc.getIncomingTxs(lastHeight, chainHeight, config.depositAddress)
+    for (const tx of txs) {
+      const deposits = extractDeposits(tx, config.depositAddress, log, config.denom)
+      for (const deposit of deposits) await processDeposit(deposit, tx.height, pool, log)
     }
+    await lock.renew()
+    // Advance only after every matching credit/unmatched record is committed.
+    // Replaying this interval after a crash is harmless: all inserts use
+    // deterministic idempotency keys.
+    await pool.query(
+      'UPDATE chain_cursor SET last_height = $1, updated_at = now() WHERE id = 1',
+      [chainHeight],
+    )
+    processed = chainHeight - lastHeight
   } finally {
     await lock.release()
   }
@@ -81,22 +88,6 @@ export async function pollOnce(deps: WatcherDeps): Promise<number> {
 }
 
 // ─── Internal ────────────────────────────────────────────────────────────────
-
-async function processHeight(height: number, deps: WatcherDeps): Promise<void> {
-  const { rpc, pool, config, log } = deps
-  const txs = await rpc.getTxsAtHeight(height)
-
-  for (const tx of txs) {
-    const deposits = extractDeposits(tx, config.depositAddress, log)
-    for (const deposit of deposits) {
-      await processDeposit(deposit, height, pool, log)
-    }
-  }
-
-  // Cursor advances ONLY after all deposits at this height are committed.
-  // A crash before this point is safe: idempotency makes the replay harmless.
-  await advanceCursor(pool, height)
-}
 
 async function processDeposit(
   deposit: Deposit,

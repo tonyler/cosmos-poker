@@ -45,8 +45,12 @@ export function txHashFromBytes(txBytes: Uint8Array): string {
 export async function createCosmosSigningAdapter(
   rpcUrl: string,
   mnemonic: string,
+  opts: { prefix?: string; denom?: string; gasLimit?: number } = {},
 ): Promise<SigningAdapter> {
-  const wallet = await DirectSecp256k1HdWallet.fromMnemonic(mnemonic, { prefix: 'cosmos' })
+  const prefix = opts.prefix ?? 'cosmos'
+  const denom = opts.denom ?? 'uatom'
+  const gasLimit = String(opts.gasLimit ?? 100_000)
+  const wallet = await DirectSecp256k1HdWallet.fromMnemonic(mnemonic, { prefix })
   const [account] = await wallet.getAccounts()
   const fromAddress = account.address
 
@@ -69,12 +73,12 @@ export async function createCosmosSigningAdapter(
         value: {
           fromAddress,
           toAddress: to,
-          amount: [{ denom: 'uatom', amount: String(amountUatom) }],
+          amount: [{ denom, amount: String(amountUatom) }],
         },
       }
       const fee = {
-        amount: [{ denom: 'uatom', amount: String(feeUatom) }],
-        gas: '100000', // ponytail: fixed gas for MsgSend; parameterise when gas estimation needed
+        amount: [{ denom, amount: String(feeUatom) }],
+        gas: gasLimit,
       }
       const txRaw = await signingClient.sign(fromAddress, [msg], fee, '', signerData)
       return TxRaw.encode(txRaw).finish()

@@ -132,6 +132,13 @@ describe('verifyInitData', () => {
       const result = verifyInitData(initData, BOT_TOKEN, { maxAgeSeconds: 3600 })
       expect(result.ok).toBe(true)
     })
+
+    it('rejects a future auth_date beyond allowed clock skew', () => {
+      const futureTs = Math.floor(Date.now() / 1000) + 61
+      const initData = signInitData(freshFields({ auth_date: String(futureTs) }))
+      const result = verifyInitData(initData, BOT_TOKEN)
+      expect(result).toEqual({ ok: false, reason: 'expired' })
+    })
   })
 
   describe('malformed / missing fields', () => {

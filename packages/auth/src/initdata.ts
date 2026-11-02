@@ -7,6 +7,7 @@ export interface TelegramUser {
   username?: string
   languageCode?: string
   isPremium?: boolean
+  photoUrl?: string
 }
 
 export type VerifyResult =
@@ -72,9 +73,12 @@ export function verifyInitData(
   if (!authDateRaw) return { ok: false, reason: 'malformed' }
 
   const authDateTs = Number(authDateRaw)
-  if (!Number.isInteger(authDateTs)) return { ok: false, reason: 'malformed' }
+  if (!Number.isSafeInteger(authDateTs) || authDateTs <= 0) return { ok: false, reason: 'malformed' }
 
-  if (Math.floor(Date.now() / 1000) - authDateTs > maxAge) {
+  const now = Math.floor(Date.now() / 1000)
+  // Telegram signs auth_date, but do not allow a future-dated payload to extend
+  // its own validity indefinitely if a client/device clock is badly wrong.
+  if (authDateTs > now + 60 || now - authDateTs > maxAge) {
     return { ok: false, reason: 'expired' }
   }
 
@@ -87,21 +91,25 @@ export function verifyInitData(
   let user: TelegramUser
   try {
     const parsed: unknown = JSON.parse(userRaw)
+    const p = typeof parsed === 'object' && parsed !== null
+      ? parsed as Record<string, unknown>
+      : null
     if (
-      typeof parsed !== 'object' ||
-      parsed === null ||
-      typeof (parsed as Record<string, unknown>).id !== 'number'
+      !p ||
+      typeof p.id !== 'number' ||
+      !Number.isSafeInteger(p.id) ||
+      p.id <= 0
     ) {
       return { ok: false, reason: 'no_user' }
     }
-    const p = parsed as Record<string, unknown>
     user = {
-      id: p.id as number,
+      id: p.id,
       ...(typeof p.first_name === 'string' && { firstName: p.first_name }),
       ...(typeof p.last_name === 'string' && { lastName: p.last_name }),
       ...(typeof p.username === 'string' && { username: p.username }),
       ...(typeof p.language_code === 'string' && { languageCode: p.language_code }),
       ...(typeof p.is_premium === 'boolean' && { isPremium: p.is_premium }),
+      ...(typeof p.photo_url === 'string' && { photoUrl: p.photo_url }),
     }
   } catch {
     return { ok: false, reason: 'malformed' }

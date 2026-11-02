@@ -5,11 +5,11 @@ const MSG_MULTI_SEND = '/cosmos.bank.v1beta1.MsgMultiSend'
 const UATOM = 'uatom'
 
 /**
- * Extract uatom deposits destined for `depositAddress` from a single tx.
+ * Extract deposits of the configured denom destined for `depositAddress` from a single tx.
  *
  * Rules:
  *   - tx.code !== 0  → skip entirely (failed tx)
- *   - Non-uatom coins → log and ignore
+ *   - Wrong denom coins → log and ignore
  *   - Sends to other addresses → ignore
  *   - subIndex distinguishes multiple outputs in one MsgMultiSend
  */
@@ -17,6 +17,7 @@ export function extractDeposits(
   tx: TxData,
   depositAddress: string,
   log?: Logger,
+  denom = UATOM,
 ): Deposit[] {
   if (tx.code !== 0) return []
 
@@ -30,8 +31,8 @@ export function extractDeposits(
 
       let sub = 0
       for (const coin of msg.amount ?? []) {
-        if (coin.denom !== UATOM) {
-          log?.warn({ txhash: tx.hash, denom: coin.denom }, 'Ignoring non-uatom denom in MsgSend')
+        if (coin.denom !== denom) {
+          log?.warn({ txhash: tx.hash, denom: coin.denom }, `Ignoring non-${denom} denom in MsgSend`)
           continue
         }
         deposits.push({
@@ -49,10 +50,10 @@ export function extractDeposits(
         if (output.address !== depositAddress) continue
 
         for (const coin of output.coins) {
-          if (coin.denom !== UATOM) {
+          if (coin.denom !== denom) {
             log?.warn(
               { txhash: tx.hash, denom: coin.denom },
-              'Ignoring non-uatom denom in MsgMultiSend output',
+              `Ignoring non-${denom} denom in MsgMultiSend output`,
             )
             continue
           }

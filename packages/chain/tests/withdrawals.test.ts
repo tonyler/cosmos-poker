@@ -141,6 +141,22 @@ describe('requestWithdrawal — happy path', () => {
 })
 
 describe('withdrawal', () => {
+  it('returns the original request for a repeated idempotency key without another debit', async () => {
+    const user = await createFundedUser(5_000_000n)
+    const key = '93ef03ef-8d50-4d8a-b7a9-22c8a6cc1d18'
+
+    const first = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_CONFIG, key)
+    const retry = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_CONFIG, key)
+
+    expect(retry.id).toBe(first.id)
+    expect(await ledger.getBalance(user.id)).toBe(4_000_000n)
+    const { rows } = await pool.query(
+      `SELECT id FROM withdrawals WHERE user_id = $1 AND idempotency_key = $2`,
+      [user.id, key],
+    )
+    expect(rows).toHaveLength(1)
+  })
+
   it('is idempotent — the idempotency_key prevents double-debit on ledger replay', async () => {
     const user = await createFundedUser(5_000_000n)
     const w = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_CONFIG)

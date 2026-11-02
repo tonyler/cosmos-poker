@@ -9,6 +9,8 @@ import {
   verifyDeal,
 } from '../src/index.js'
 import type { TableConfig, TableState, PlayerAction } from '../src/index.js'
+import { buildPots, awardPots } from '../src/pots.js'
+import type { PlayerState } from '../src/types.js'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -30,9 +32,11 @@ function makeConfig(playerCount: number, startingChips = 1000): TableConfig {
 
 function totalChips(state: TableState): number {
   const stacks = state.players.reduce((s, p) => s + p.stack, 0)
-  const pots = state.pots.reduce((s, p) => s + p.amount, 0)
-  const bets = state.players.reduce((s, p) => s + p.currentBet, 0)
-  return stacks + pots + bets
+  // Pots are a derived view of totalInvested, and antes intentionally are not
+  // in currentBet. Counting investments directly catches every committed chip
+  // without double-counting finalized side pots.
+  const invested = state.players.reduce((s, p) => s + p.totalInvested, 0)
+  return stacks + invested
 }
 
 function assertChipsConserved(state: TableState, expected: number, msg = '') {
@@ -150,6 +154,50 @@ describe('Fold wins pot', () => {
     // Verify by checking winner has more than starting if we subtract next hand blinds
     // Simplest: verify the game state is valid
     expect(state.status === 'running' || state.status === 'finished').toBe(true)
+  })
+})
+
+describe('Server-owned transition phases', () => {
+  it('does not start the next hand timer until the showdown pause ends', () => {
+    const config = {
+      ...makeConfig(2),
+      showdownTransitionMs: 2_500,
+    }
+    let state = createTable(config, 0)
+
+    state = applyOk(state, { userId: state.actingUserId!, action: 'fold' }, 1_000)
+    expect(state.actingUserId).toBeNull()
+    expect(state.actingDeadline).toBeNull()
+    expect(state.transition).toEqual({ kind: 'next_hand', deadline: 3_500 })
+
+    expect(tick(state, 3_499)).toBe(state)
+    state = tick(state, 3_500)
+    expect(state.transition).toBeNull()
+    expect(state.handNumber).toBe(2)
+    expect(state.actingUserId).not.toBeNull()
+    expect(state.actingDeadline).toBe(33_500)
+  })
+
+  it('pauses after a new street is dealt before assigning its first actor', () => {
+    const config = {
+      ...makeConfig(2),
+      streetTransitionMs: 1_000,
+    }
+    let state = createTable(config, 0)
+
+    state = applyOk(state, { userId: state.actingUserId!, action: 'call' }, 100)
+    state = applyOk(state, { userId: state.actingUserId!, action: 'check' }, 200)
+
+    expect(state.street).toBe('flop')
+    expect(state.communityCards).toHaveLength(3)
+    expect(state.actingUserId).toBeNull()
+    expect(state.actingDeadline).toBeNull()
+    expect(state.transition).toEqual({ kind: 'street', deadline: 1_200 })
+
+    state = tick(state, 1_200)
+    expect(state.transition).toBeNull()
+    expect(state.actingUserId).not.toBeNull()
+    expect(state.actingDeadline).toBe(31_200)
   })
 })
 
@@ -271,6 +319,92 @@ describe('Side pots', () => {
 
     assertChipsConserved(state, totalStart, 'folded player scenario')
   })
+
+  it('awards each side pot to its eligible best hand and returns an uncalled layer', () => {
+    const players: PlayerState[] = [
+      { userId: 'a', seatIndex: 0, stack: 0, holeCards: ['As', 'Ad'], status: 'allin', currentBet: 0, totalInvested: 100 },
+      { userId: 'b', seatIndex: 1, stack: 0, holeCards: ['Ks', 'Kd'], status: 'allin', currentBet: 0, totalInvested: 200 },
+      { userId: 'c', seatIndex: 2, stack: 0, holeCards: ['Qs', 'Qd'], status: 'allin', currentBet: 0, totalInvested: 300 },
+    ]
+    const pots = buildPots(players)
+    expect(pots).toEqual([
+      { amount: 300, eligiblePlayers: ['a', 'b', 'c'] },
+      { amount: 200, eligiblePlayers: ['b', 'c'] },
+      { amount: 100, eligiblePlayers: ['c'] },
+    ])
+
+    const winnings = awardPots(pots, players, ['2c', '3d', '7h', '9s', 'Jc'], 0)
+    expect(Object.fromEntries(winnings)).toEqual({ a: 300, b: 200, c: 100 })
+  })
+})
+
+describe('Antes and forced all-ins', () => {
+  it('keeps antes out of the live preflop bet so callers pay the full blind', () => {
+    const config = makeConfig(3)
+    config.blindStructure[0] = { level: 0, smallBlind: 10, bigBlind: 20, ante: 5, durationMs: 600_000 }
+    let state = createTable(config, 0)
+
+    const p0 = state.players.find(p => p.userId === 'player0')!
+    const sb = state.players.find(p => p.userId === 'player1')!
+    const bb = state.players.find(p => p.userId === 'player2')!
+    expect([p0.currentBet, sb.currentBet, bb.currentBet]).toEqual([0, 10, 20])
+    expect([p0.totalInvested, sb.totalInvested, bb.totalInvested]).toEqual([5, 15, 25])
+
+    state = applyOk(state, { userId: 'player0', action: 'call' }, 1)
+    state = applyOk(state, { userId: 'player1', action: 'call' }, 2)
+    state = applyOk(state, { userId: 'player2', action: 'check' }, 3)
+    expect(state.street).toBe('flop')
+    assertChipsConserved(state, 3000, 'after ante preflop round')
+  })
+
+  it('runs out and settles a hand when antes/blinds leave no actionable player', () => {
+    const config: TableConfig = {
+      sngId: 'test',
+      seats: [
+        { seatIndex: 0, userId: 'p0', startingChips: 1 },
+        { seatIndex: 1, userId: 'p1', startingChips: 1 },
+      ],
+      blindStructure: [{ level: 0, smallBlind: 1, bigBlind: 2, ante: 1, durationMs: 600_000 }],
+      buttonSeat: 0,
+      turnTimeoutMs: 30_000,
+    }
+
+    const initial = createTable(config, 0)
+    expect(initial.status).toBe('running')
+    expect(initial.transition).toEqual({ kind: 'forced_runout', deadline: 0 })
+
+    const state = tick(initial, 0)
+    expect(state.status).toBe('finished')
+    expect(state.actingUserId).toBeNull()
+    expect(state.finishPlacements).toHaveLength(2)
+    assertChipsConserved(state, 2, 'after forced all-in showdown')
+  })
+
+  it('keeps an ante-all-in blind in position and uses the largest live blind', () => {
+    const config: TableConfig = {
+      sngId: 'test',
+      seats: [
+        { seatIndex: 0, userId: 'utg', startingChips: 100 },
+        // Pays ante 20 then is all-in after posting the 10 SB.
+        { seatIndex: 1, userId: 'sb', startingChips: 30 },
+        // Pays its entire stack as ante, so posts zero of the BB.
+        { seatIndex: 2, userId: 'bb', startingChips: 20 },
+      ],
+      blindStructure: [{ level: 0, smallBlind: 10, bigBlind: 20, ante: 20, durationMs: 600_000 }],
+      buttonSeat: 0,
+      turnTimeoutMs: 30_000,
+    }
+
+    const state = createTable(config, 0)
+    expect(state.players.find(p => p.userId === 'sb')?.status).toBe('allin')
+    expect(state.players.find(p => p.userId === 'bb')?.status).toBe('allin')
+    expect(state.currentBet).toBe(10)
+    expect(state.actingUserId).toBe('utg')
+
+    const result = applyAction(state, { userId: 'utg', action: 'call' }, 1)
+    expect(result.ok).toBe(true)
+    if (result.ok) assertChipsConserved(result.state, 150, 'after ante-all-in blind call')
+  })
 })
 
 describe('Split pot with odd chip', () => {
@@ -357,6 +491,42 @@ describe('Eliminated player action rejected', () => {
 })
 
 describe('Timer auto-fold and auto-check', () => {
+  it('does not queue a big blind who is already all-in after posting', () => {
+    const config: TableConfig = {
+      sngId: 'test',
+      seats: [
+        { seatIndex: 0, userId: 'p0', startingChips: 1000 },
+        { seatIndex: 1, userId: 'p1', startingChips: 1000 },
+        // 10 ante + 11 of a 50 BB leaves this player all-in.
+        { seatIndex: 2, userId: 'p2', startingChips: 21 },
+      ],
+      blindStructure: [{ level: 0, smallBlind: 25, bigBlind: 50, ante: 10, durationMs: 600_000 }],
+      buttonSeat: 0,
+      turnTimeoutMs: 30_000,
+    }
+    const state = createTable(config, 0)
+
+    expect(state.players.find(p => p.userId === 'p2')?.status).toBe('allin')
+    expect(state.actingQueue).not.toContain('p2')
+    expect(state.actingUserId).not.toBe('p2')
+  })
+
+  it('repairs an old snapshot whose actor is already all-in', () => {
+    const state = createTable(makeConfig(3), 0)
+    const badState: TableState = {
+      ...state,
+      players: state.players.map(p => p.userId === 'player2' ? { ...p, status: 'allin', stack: 0 } : p),
+      actingUserId: 'player2',
+      actingQueue: [],
+      actingDeadline: 0,
+    }
+
+    const repaired = tick(badState, 1)
+
+    expect(repaired.actingUserId).not.toBe('player2')
+    expect(repaired.street).toBe('flop')
+  })
+
   it('tick auto-folds when there is a bet and deadline passed', () => {
     const config = makeConfig(3)
     let state = createTable(config, 0)

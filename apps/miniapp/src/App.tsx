@@ -1,0 +1,202 @@
+import { useEffect, useState } from 'react'
+import { useStore } from './store/index.js'
+import { api } from './lib/api.js'
+import { resolveStartParam } from './lib/startParam.js'
+import { Lobby } from './screens/Lobby.js'
+import { WaitingRoom } from './screens/WaitingRoom.js'
+import { Wallet } from './screens/Wallet.js'
+import { TableScreen } from './screens/TableScreen.js'
+import { Result } from './screens/Result.js'
+import { Toast } from './components/ui/Toast.js'
+import { MOCK_ME, MOCK_VIEW, MOCK_VIEW_SHOWDOWN } from './lib/fixtures.js'
+
+const IS_DEV = import.meta.env.DEV
+
+export function App() {
+  const screen = useStore((s) => s.screen)
+  const token = useStore((s) => s.token)
+  const setToken = useStore((s) => s.setToken)
+  const setMe = useStore((s) => s.setMe)
+  const setScreen = useStore((s) => s.setScreen)
+  const replaceView = useStore((s) => s.replaceView)
+  const showToast = useStore((s) => s.showToast)
+
+  const [ready, setReady] = useState(IS_DEV)
+  const [initError, setInitError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (IS_DEV) {
+      // Dev mode: use mock token and mock user
+      setToken('dev-token')
+      setMe(MOCK_ME)
+      setReady(true)
+      return
+    }
+
+    // Production: initialize Telegram SDK
+    ;(async () => {
+      try {
+        const { retrieveLaunchParams, retrieveRawInitData } = await import('@telegram-apps/sdk-react')
+        // retrieveRawInitData() returns the raw URL-encoded initData string before SDK parsing
+        const initDataRaw = retrieveRawInitData()
+        if (!initDataRaw) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const lp = retrieveLaunchParams() as any
+          throw new Error(`No initData from Telegram SDK (keys: ${Object.keys(lp).join(', ')})`)
+        }
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const lp = retrieveLaunchParams() as any
+        const startParam: string | null = lp.tgWebAppStartParam ?? lp.startParam ?? null
+        const { token } = await api.session(initDataRaw)
+        setToken(token)
+        const me = await api.me(token)
+        setMe(me)
+
+        // Auto-navigate to active game if the user is already seated
+        if (!startParam && me.activeGameId) {
+          setScreen('table', { sngId: me.activeGameId, tableId: me.activeGameId })
+          setReady(true)
+          return
+        }
+
+        if (startParam) {
+          const sng = await api.sng(token, startParam).catch(() => null)
+          const { screen: target, opts, toast } = resolveStartParam(sng)
+          if (toast) showToast(toast)
+          setScreen(target, opts)
+        }
+        setReady(true)
+      } catch (err) {
+        setInitError(err instanceof Error ? err.message : 'Failed to initialize')
+      }
+    })()
+  }, [setToken, setMe, showToast])
+
+  // Deposits are credited asynchronously by the chain watcher. Keep the
+  // displayed balance current even while the miniapp stays open on one screen.
+  useEffect(() => {
+    if (IS_DEV || !token) return
+    let active = true
+    const refresh = () => {
+      api.me(token).then((me) => { if (active) setMe(me) }).catch(() => {})
+    }
+    refresh()
+    const timer = setInterval(refresh, 15_000)
+    return () => { active = false; clearInterval(timer) }
+  }, [token, setMe])
+
+  if (!ready) {
+    return (
+      <div
+        style={{
+          height: '100%',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: '#0d0b1e',
+          color: initError ? '#f87171' : '#6b7280',
+          fontFamily: 'Syne, sans-serif',
+          fontSize: 13,
+          padding: 24,
+          textAlign: 'center',
+        }}
+      >
+        {initError ?? 'Loading...'}
+      </div>
+    )
+  }
+
+  return (
+    <div
+      style={{
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        background: '#0d0b1e',
+        overflow: 'hidden',
+      }}
+    >
+      {/* Dev panel */}
+      {IS_DEV && (
+        <div
+          style={{
+            display: 'flex',
+            gap: 4,
+            padding: '4px 8px',
+            background: 'rgba(124,58,237,0.2)',
+            borderBottom: '1px solid rgba(124,58,237,0.3)',
+            flexShrink: 0,
+            flexWrap: 'wrap',
+          }}
+        >
+          <span
+            style={{
+              fontFamily: 'DM Mono, monospace',
+              fontSize: 10,
+              color: '#a78bfa',
+              alignSelf: 'center',
+              marginRight: 4,
+            }}
+          >
+            DEV
+          </span>
+          {(
+            [
+              { label: 'Lobby', fn: () => setScreen('lobby') },
+              {
+                label: 'Table',
+                fn: () => {
+                  replaceView(MOCK_VIEW, 1)
+                  setScreen('table', { sngId: 'sng_open_1', tableId: 'tbl_001' })
+                },
+              },
+              {
+                label: 'Showdown',
+                fn: () => {
+                  replaceView(MOCK_VIEW_SHOWDOWN, 2)
+                  setScreen('table', { sngId: 'sng_open_1', tableId: 'tbl_001' })
+                },
+              },
+              {
+                label: 'Result',
+                fn: () => {
+                  replaceView(MOCK_VIEW_SHOWDOWN, 3)
+                  setScreen('result', { sngId: 'sng_open_1' })
+                },
+              },
+            ] as { label: string; fn: () => void }[]
+          ).map(({ label, fn }) => (
+            <button
+              key={label}
+              onClick={fn}
+              style={{
+                background: 'rgba(124,58,237,0.4)',
+                border: '1px solid rgba(124,58,237,0.5)',
+                color: '#fff',
+                fontFamily: 'Syne, sans-serif',
+                fontSize: 10,
+                fontWeight: 700,
+                padding: '2px 8px',
+                borderRadius: 6,
+                cursor: 'pointer',
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Screen content */}
+      <div style={{ flex: 1, overflow: 'hidden' }}>
+        {screen === 'lobby' && <Lobby />}
+        {screen === 'waiting' && <WaitingRoom />}
+        {screen === 'wallet' && <Wallet />}
+        {screen === 'table' && <TableScreen />}
+        {screen === 'result' && <Result />}
+      </div>
+
+      <Toast />
+    </div>
+  )
+}

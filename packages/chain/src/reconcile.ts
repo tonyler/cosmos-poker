@@ -44,8 +44,8 @@ export async function reconcileSolvency(
     balance.getBalance(depositAddress),
   ])
 
-  const userLedgerSum = ledgerRows[0].total
-  const inFlightUatom = inflightRows[0].total
+  const userLedgerSum = BigInt(ledgerRows[0].total)
+  const inFlightUatom = BigInt(inflightRows[0].total)
   const drift = chainBalance - userLedgerSum - inFlightUatom
 
   return { userLedgerSum, chainBalance, inFlightUatom, drift }

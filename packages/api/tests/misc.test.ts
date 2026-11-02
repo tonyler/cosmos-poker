@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { inject } from 'vitest'
+import pg from 'pg'
 import type { FastifyInstance } from 'fastify'
-import { buildTestApp, makeInitData } from './helpers.js'
+import { buildTestApp, makeInitData, login } from './helpers.js'
 
 // ─── Health routes ────────────────────────────────────────────────────────────
 
@@ -13,8 +14,16 @@ describe('Health routes', () => {
   })
   afterAll(() => app.close())
 
-  it('GET /health returns ok without auth', async () => {
+  it('GET /health returns readiness without auth', async () => {
     const res = await app.inject({ method: 'GET', url: '/health' })
+    expect(res.statusCode).toBe(200)
+    const body = JSON.parse(res.payload)
+    expect(body.ok).toBe(true)
+    expect(body.checks.every((c: { ok: boolean }) => c.ok)).toBe(true)
+  })
+
+  it('GET /health/live returns process liveness without auth', async () => {
+    const res = await app.inject({ method: 'GET', url: '/health/live' })
     expect(res.statusCode).toBe(200)
     expect(JSON.parse(res.payload)).toEqual({ ok: true })
   })
@@ -25,6 +34,69 @@ describe('Health routes', () => {
     const body = JSON.parse(res.payload)
     expect(body.ok).toBe(true)
     expect(body.checks.every((c: { ok: boolean }) => c.ok)).toBe(true)
+    // solvency is null when RPC_URL is not configured (test env)
+    expect('solvency' in body).toBe(true)
+  })
+})
+
+// ─── BigInt serialization sweep ───────────────────────────────────────────────
+
+describe('BigInt serialization — SNG routes', () => {
+  let app: FastifyInstance
+  let pool: pg.Pool
+
+  beforeAll(async () => {
+    const databaseUrl = inject('databaseUrl')
+    app = await buildTestApp(databaseUrl, inject('redisUrl'))
+    pool = new pg.Pool({ connectionString: databaseUrl })
+
+    // Seed a template + SNG so bigint fields appear in responses
+    await pool.query(`
+      INSERT INTO sng_templates (id, name, buyin_uatom, fee_uatom, max_players, starting_chips, blind_structure, payout_structure)
+      VALUES ('00000000-0000-0000-0000-000000000001', 'Test SNG', 1000000, 5000, 2, 1000, '[]', '[]')
+      ON CONFLICT DO NOTHING
+    `)
+    await pool.query(`
+      INSERT INTO sngs (id, template_id, prize_pool_uatom, tournament_type)
+      VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 9999999999999, 'sng')
+      ON CONFLICT DO NOTHING
+    `)
+  })
+
+  afterAll(async () => {
+    await pool.end()
+    await app.close()
+  })
+
+  it('GET /api/sngs returns valid JSON with string bigint fields', async () => {
+    const token = await login(app, 42000001)
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/sngs',
+      headers: { authorization: `Bearer ${token}` },
+    })
+    expect(res.statusCode).toBe(200)
+    // Must parse without throwing
+    const body = JSON.parse(res.payload)
+    expect(Array.isArray(body)).toBe(true)
+    // prize_pool_uatom must be a string, not a number (bigint safety)
+    for (const s of body) {
+      expect(typeof s.prize_pool_uatom).toBe('string')
+    }
+  })
+
+  it('GET /api/sngs/:id returns valid JSON with string bigint fields', async () => {
+    const token = await login(app, 42000002)
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/sngs/00000000-0000-0000-0000-000000000002',
+      headers: { authorization: `Bearer ${token}` },
+    })
+    expect(res.statusCode).toBe(200)
+    const body = JSON.parse(res.payload)
+    expect(typeof body.prize_pool_uatom).toBe('string')
+    expect(typeof body.template.buyin_uatom).toBe('string')
+    expect(typeof body.template.fee_uatom).toBe('string')
   })
 })
 

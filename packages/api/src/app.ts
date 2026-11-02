@@ -2,15 +2,49 @@ import Fastify, { type FastifyInstance } from 'fastify'
 import cors from '@fastify/cors'
 import rateLimit from '@fastify/rate-limit'
 import { ZodError } from 'zod'
+import pg from 'pg'
+import { Redis } from 'ioredis'
 import * as ledger from '@poker/ledger'
+import { initNotifier, consoleNotifierSink, telegramNotifierSink } from '@poker/ledger'
 import { initRedis, closeRedis } from '@poker/auth'
+import { createRpcAdapter } from '@poker/chain'
+import { runSolvencyCheck, startSolvencyCron } from './solvency-cron.js'
 import { healthRoutes } from './routes/health.js'
 import { sessionRoutes } from './routes/session.js'
 import { meRoutes } from './routes/me.js'
 import { ledgerRoutes } from './routes/ledger.js'
+import { sngRoutes } from './routes/sng.js'
+import type { OnSngStarted } from './routes/sng.js'
+import * as sng from '@poker/sng'
+
+function buildGatewayCallback(mgmtUrl: string): OnSngStarted | undefined {
+  if (!mgmtUrl) return undefined
+  return async (tableId, sngId, config) => {
+    const res = await fetch(`${mgmtUrl}/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tableId, sngId, config }),
+    })
+    if (!res.ok) {
+      const text = await res.text().catch(() => '')
+      throw new Error(`Gateway /rooms returned ${res.status}: ${text}`)
+    }
+  }
+}
+
+import { withdrawalRoutes } from './routes/withdrawals.js'
 import type { Config } from './config.js'
 
-export async function buildApp(config: Config): Promise<FastifyInstance> {
+export interface AppExtras {
+  /** Called by the gateway integration when an SNG fills and needs a live room. */
+  onSngStarted?: OnSngStarted
+  /** Turn timeout (ms) forwarded to the table engine. Default: 30 000. */
+  turnTimeoutMs?: number
+  streetTransitionMs?: number
+  showdownTransitionMs?: number
+}
+
+export async function buildApp(config: Config, extras?: AppExtras): Promise<FastifyInstance> {
   const fastify = Fastify({
     logger: {
       level: config.LOG_LEVEL,
@@ -30,6 +64,18 @@ export async function buildApp(config: Config): Promise<FastifyInstance> {
   // Boot connections
   ledger.init({ connectionString: config.DATABASE_URL, max: 10 })
   initRedis(config.REDIS_URL)
+  const pubRedis = new Redis(config.REDIS_URL)
+  const publishEvent = (channel: string, data: object) => {
+    pubRedis.publish(channel, JSON.stringify(data)).catch(() => {})
+  }
+
+  // Wire the needs_review notifier based on environment
+  if (config.TELEGRAM_ALERT_CHAT_ID) {
+    initNotifier(telegramNotifierSink(config.TELEGRAM_BOT_TOKEN, config.TELEGRAM_ALERT_CHAT_ID))
+  } else if (config.NODE_ENV !== 'test') {
+    initNotifier(consoleNotifierSink())
+  }
+  const sngPool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 10 })
 
   // ── Plugins ──────────────────────────────────────────────────────────────
   await fastify.register(cors, { origin: config.NODE_ENV !== 'production' })
@@ -42,6 +88,10 @@ export async function buildApp(config: Config): Promise<FastifyInstance> {
     if (error instanceof ZodError) {
       return reply.status(400).send({ error: 'Validation failed', issues: error.flatten() })
     }
+    if (error instanceof sng.SngError) {
+      request.log.warn({ code: error.code, message: error.message }, 'Tournament request rejected')
+      return reply.status(400).send({ error: error.message, code: error.code })
+    }
     // Fastify wraps validation errors with statusCode
     const status = (error as { statusCode?: number }).statusCode ?? 500
     if (status < 500) return reply.status(status).send({ error: (error as Error).message })
@@ -53,12 +103,70 @@ export async function buildApp(config: Config): Promise<FastifyInstance> {
   // ── Routes ────────────────────────────────────────────────────────────────
   await fastify.register(healthRoutes)
   await fastify.register(sessionRoutes, { appConfig: config })
-  await fastify.register(meRoutes, { appConfig: config })
+  await fastify.register(meRoutes, { appConfig: config, pool: sngPool })
   await fastify.register(ledgerRoutes)
+  // If no in-process callback supplied (separate-process deploy), call the
+  // gateway management HTTP API instead.
+  const onSngStarted = extras?.onSngStarted ?? buildGatewayCallback(config.GATEWAY_MGMT_URL)
+
+  await fastify.register(sngRoutes, {
+    pool: sngPool,
+    onSngStarted,
+    turnTimeoutMs: extras?.turnTimeoutMs ?? config.TURN_TIMEOUT_MS,
+    streetTransitionMs: extras?.streetTransitionMs ?? config.STREET_TRANSITION_MS,
+    showdownTransitionMs: extras?.showdownTransitionMs ?? config.SHOWDOWN_TRANSITION_MS,
+    publishEvent: config.NODE_ENV !== 'test' ? publishEvent : undefined,
+    adminTelegramId: config.ADMIN_TELEGRAM_ID,
+    freePlay: config.FREE_PLAY,
+  })
+  await fastify.register(withdrawalRoutes, {
+    pool: sngPool,
+    bech32Prefix: config.BECH32_PREFIX,
+    minWithdrawalUatom: config.MIN_WITHDRAWAL_UATOM,
+    withdrawalFeeUatom: config.WITHDRAWAL_FEE_UATOM,
+    maxPendingPerUser: config.MAX_PENDING_PER_USER,
+    enabled: config.WITHDRAWALS_ENABLED,
+    maxSolvencyAgeMs: config.SOLVENCY_INTERVAL_MS * 2,
+  })
+
+  // Public lobbies must never accumulate empty 0/N tables. This also covers
+  // tables created outside the normal create-and-auto-register API flow.
+  const cleanupEmptyTables = () => {
+    sng.cancelEmptySngs(sngPool)
+      .then(ids => {
+        if (ids.length > 0) fastify.log.info({ sngIds: ids }, 'cancelled empty tables')
+      })
+      .catch(err => fastify.log.error({ err }, 'empty table cleanup failed'))
+  }
+  cleanupEmptyTables()
+  const emptyTableCleanupTimer = setInterval(cleanupEmptyTables, 30_000)
+
+  // ── Solvency cron (only when RPC_URL is configured) ──────────────────────
+  let solvencyTimer: NodeJS.Timeout | undefined
+  if (config.RPC_URL) {
+    const rpc = await createRpcAdapter(config.RPC_URL)
+    // Do not start accepting custody withdrawals until the first independent
+    // reconciliation succeeds. The route remains fail-closed if it does not.
+    await runSolvencyCheck(
+      sngPool, rpc, config.DEPOSIT_ADDRESS,
+      BigInt(config.SOLVENCY_DRIFT_THRESHOLD), fastify.log,
+    )
+    solvencyTimer = startSolvencyCron(
+      sngPool,
+      rpc,
+      config.DEPOSIT_ADDRESS,
+      config.SOLVENCY_INTERVAL_MS,
+      BigInt(config.SOLVENCY_DRIFT_THRESHOLD),
+      fastify.log, false,
+    )
+  }
 
   // ── Cleanup ───────────────────────────────────────────────────────────────
   fastify.addHook('onClose', async () => {
-    await Promise.all([ledger.close(), closeRedis()])
+    clearInterval(emptyTableCleanupTimer)
+    if (solvencyTimer) clearInterval(solvencyTimer)
+    await Promise.all([ledger.close(), closeRedis(), sngPool.end()])
+    pubRedis.disconnect()
   })
 
   return fastify

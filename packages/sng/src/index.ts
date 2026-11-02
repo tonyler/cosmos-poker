@@ -1,0 +1,41 @@
+import type { Pool } from 'pg'
+import { recordResults, cancelSng as _cancelSng, completeRoom, failRoom, markEliminated as _markEliminated } from './sng.js'
+
+// ponytail: inline the SngService shape to break the sng↔gateway circular dep
+export function createSngService(pool: Pool): {
+  markEliminated(sngId: string, userId: string, place: number): Promise<void>
+  recordResults(sngId: string, placements: { userId: string; place: number }[]): Promise<void>
+  cancelSng(sngId: string, reason: string): Promise<void>
+  completeRoom(tableId: string): Promise<void>
+  failRoom(tableId: string): Promise<void>
+} {
+  return {
+    markEliminated: (sngId, userId, place) => _markEliminated(pool, sngId, userId, place),
+    recordResults: (sngId, placements) => recordResults(pool, sngId, placements),
+    cancelSng: (sngId, reason) => _cancelSng(pool, sngId, reason, true),
+    completeRoom: (tableId) => completeRoom(pool, tableId),
+    failRoom: (tableId) => failRoom(pool, tableId),
+  }
+}
+
+export {
+  createTemplate,
+  createSng,
+  markEliminated,
+  createSngWithBuyIn,
+  createScheduledTournament,
+  checkIn,
+  processScheduledTournaments,
+  register,
+  unregister,
+  cancelSng,
+  assignSeats,
+  recordResults,
+  registerRoom,
+  completeRoom,
+  failRoom,
+  cancelEmptySngs,
+  listOpenSngs,
+  getSng,
+} from './sng.js'
+export * from './types.js'

@@ -73,8 +73,8 @@ async function playToFinish(
 
   // Kick off the game by sending a resume to both players so they get a fresh state
   // with actingUserId set — the drivePlayer handlers will then respond
-  try { ws0.send(JSON.stringify({ type: 'resume', tableId, lastSeq: 0 })) } catch { /* ok */ }
-  try { ws1.send(JSON.stringify({ type: 'resume', tableId, lastSeq: 0 })) } catch { /* ok */ }
+  try { ws0.send(JSON.stringify({ type: 'resume', tableId })) } catch { /* ok */ }
+  try { ws1.send(JSON.stringify({ type: 'resume', tableId })) } catch { /* ok */ }
 
   const [f0, f1] = await Promise.all([finished0, finished1])
   cleanup0?.()
@@ -118,13 +118,24 @@ async function connect(url: string, token: string): Promise<{ ws: WebSocket; rea
   })
 }
 
-function makeSngService(): SngService & { recordResultsCalls: Array<{ sngId: string; placements: { userId: string; place: number }[] }> } {
+function makeSngService(): SngService & {
+  recordResultsCalls: Array<{ sngId: string; placements: { userId: string; place: number }[] }>
+  cancelSngCalls: string[]
+} {
   const recordResultsCalls: Array<{ sngId: string; placements: { userId: string; place: number }[] }> = []
+  const cancelSngCalls: string[] = []
   return {
     recordResultsCalls,
+    cancelSngCalls,
     async recordResults(sngId: string, placements: { userId: string; place: number }[]) {
       recordResultsCalls.push({ sngId, placements })
     },
+    async cancelSng(sngId: string) {
+      cancelSngCalls.push(sngId)
+    },
+    async markEliminated() {},
+    async completeRoom() {},
+    async failRoom() {},
   }
 }
 
@@ -228,6 +239,17 @@ describe('Gateway', () => {
     expect(code).toBeGreaterThanOrEqual(4001)
   })
 
+  it('closes an authenticated socket once its session is revoked', async () => {
+    const user = await createTestUser()
+    const { ws } = await connect(gatewayUrl, user.token)
+
+    await auth.revokeSession(user.token)
+    const closePromise = waitForClose(ws, 3000)
+    ws.send(JSON.stringify({ type: 'ping' }))
+
+    await expect(closePromise).resolves.toMatchObject({ code: 4004 })
+  })
+
   it('action for table user is not seated at is silently ignored', async () => {
     const { tableId } = await createRoomWithUsers(gateway)
     const outsider = await createTestUser()
@@ -274,7 +296,7 @@ describe('Gateway', () => {
     actingWs.send(JSON.stringify({
       type: 'action',
       tableId,
-      seq: 0,
+      seq: room.getSeq(), // use correct seq so the action isn't rejected as stale
       action: 'fold',
       // extra userId field — zod ActionMsg schema doesn't have userId, so it'll be stripped
     }))
@@ -391,7 +413,7 @@ describe('Gateway', () => {
     const room = gateway.getRoom(tableId)!
     const state = (room as any).state
     if (state.actingUserId === user1.user.id) {
-      ws1.send(JSON.stringify({ type: 'action', tableId, seq: 0, action: 'check' }))
+      ws1.send(JSON.stringify({ type: 'action', tableId, seq: room.getSeq(), action: 'check' }))
       await new Promise(r => setTimeout(r, 100))
     }
 
@@ -403,7 +425,7 @@ describe('Gateway', () => {
 
     // Send resume
     const statePromise = waitForMsg(ws0b, 'state', 3000)
-    ws0b.send(JSON.stringify({ type: 'resume', tableId, lastSeq: 0 }))
+    ws0b.send(JSON.stringify({ type: 'resume', tableId }))
 
     const stateMsg = await statePromise
     expect(stateMsg.type).toBe('state')
@@ -473,7 +495,7 @@ describe('Gateway', () => {
     const state = (room as any).state
     if (state.actingUserId === user1.user.id) {
       const statePromise = waitForMsg(ws1, 'state', 2000)
-      ws1.send(JSON.stringify({ type: 'action', tableId, seq: 0, action: 'check' }))
+      ws1.send(JSON.stringify({ type: 'action', tableId, seq: room.getSeq(), action: 'check' }))
       // Either a state or rejected is fine — room is still alive
       const msg = await statePromise.catch(() => null)
       // Room should still be operational (no crash)
@@ -552,6 +574,237 @@ describe('Gateway', () => {
     const recoveredPlacements = freshSngService.recordResultsCalls[0].placements
     const originalPlacements = histRows[0].placements as { userId: string; place: number }[]
     expect(recoveredPlacements).toHaveLength(originalPlacements.length)
+
+    ws0.close()
+    ws1.close()
+  })
+
+  it('crash recovery: no hand history or snapshot → SNG force-cancelled and refunded', async () => {
+    // Simulate crash mid-tournament: room_registry says 'running' but no hand was ever
+    // completed so there is no hand_history and no Redis snapshot.
+    // recoverRooms must force-cancel the SNG (refunding players) instead of leaving it stuck.
+    const { tableId, sngId } = await createRoomWithUsers(gateway)
+
+    // Destroy the in-memory room without touching room_registry (simulates kill -9)
+    const room = gateway.getRoom(tableId)!
+    room.destroy()
+    ;(gateway as any).rooms.delete(tableId)
+
+    // Sanity: no hand history and no snapshot
+    const { rows: hist } = await pool.query(
+      `SELECT * FROM hand_histories WHERE table_id = $1`,
+      [tableId],
+    )
+    expect(hist).toHaveLength(0)
+    await redis.del(`room:snapshot:${tableId}`)
+
+    const freshSngService = makeSngService()
+    await recoverRooms(pool, redis, freshSngService, silentLogger)
+
+    // No placements to recover → recordResults must NOT be called
+    expect(freshSngService.recordResultsCalls).toHaveLength(0)
+
+    // cancelSng must have been called to refund players
+    expect(freshSngService.cancelSngCalls).toContain(sngId)
+
+    // room_registry must be cancelled
+    const { rows: reg } = await pool.query(
+      `SELECT status FROM room_registry WHERE table_id = $1`,
+      [tableId],
+    )
+    expect(reg[0].status).toBe('cancelled')
+  })
+
+  it('stale seq is rejected with {type:"rejected",reason:"stale"}', async () => {
+    const { tableId, user0, user1 } = await createRoomWithUsers(gateway)
+
+    const { ws: ws0 } = await connect(gatewayUrl, user0.token)
+    const { ws: ws1 } = await connect(gatewayUrl, user1.token)
+    await new Promise(r => setTimeout(r, 100))
+
+    const room = gateway.getRoom(tableId)!
+    const correctSeq = room.getSeq()
+
+    // Send with a stale seq (one behind)
+    const rejectedPromise = waitForMsg(ws0, 'rejected', 2000)
+    ws0.send(JSON.stringify({ type: 'action', tableId, seq: correctSeq - 1, action: 'fold' }))
+    const msg = await rejectedPromise
+
+    expect(msg.type).toBe('rejected')
+    expect(msg.reason).toBe('stale')
+
+    ws0.close()
+    ws1.close()
+  })
+
+  it('event channel: no player receives another player\'s hole cards or live seed', async () => {
+    const { tableId, user0, user1 } = await createRoomWithUsers(gateway)
+
+    const messages0: string[] = []
+    const messages1: string[] = []
+
+    const ws0 = new WebSocket(gatewayUrl)
+    const ws1 = new WebSocket(gatewayUrl)
+
+    ws0.on('message', raw => messages0.push(raw.toString()))
+    ws1.on('message', raw => messages1.push(raw.toString()))
+
+    await Promise.all([
+      new Promise<void>(r => ws0.once('open', r)),
+      new Promise<void>(r => ws1.once('open', r)),
+    ])
+
+    const ready0 = waitForMsg(ws0, 'ready', 5000)
+    const ready1 = waitForMsg(ws1, 'ready', 5000)
+
+    ws0.send(JSON.stringify({ type: 'auth', token: user0.token }))
+    ws1.send(JSON.stringify({ type: 'auth', token: user1.token }))
+
+    await Promise.all([ready0, ready1])
+
+    // Drive game to completion across ≥2 hands:
+    //   Hand 1 — first player to act folds, keeping both players alive.
+    //             This exercises the cross-hand aliasing path: a card from
+    //             hand 1 may legitimately reappear in hand 2 for the other player.
+    //   Hand 2+ — go all-in to finish the game.
+    function drivePlayer(ws: WebSocket, userId: string) {
+      const handler = (raw: Buffer | string) => {
+        try {
+          const msg = JSON.parse(raw.toString())
+          if (msg.type !== 'state') return
+          if (msg.view?.actingUserId !== userId) return
+          if (msg.view?.status !== 'running') return
+          const legalActions: Array<{ action: string }> = msg.view.legalActions ?? []
+          if (legalActions.length === 0) return
+          const handNumber: number = msg.view.handNumber ?? 1
+          const hasFold = legalActions.some((a: any) => a.action === 'fold')
+          const hasAllin = legalActions.some((a: any) => a.action === 'allin')
+          const action = (handNumber === 1 && hasFold) ? 'fold'
+            : hasAllin ? 'allin'
+            : legalActions[0].action
+          ws.send(JSON.stringify({ type: 'action', tableId, seq: msg.seq, action }))
+        } catch { /* ignore parse errors */ }
+      }
+      ws.on('message', handler)
+      return () => ws.off('message', handler)
+    }
+
+    const finished0 = waitForMsg(ws0, 'finished', 20_000)
+    const finished1 = waitForMsg(ws1, 'finished', 20_000)
+    const cleanup0 = drivePlayer(ws0, user0.user.id)
+    const cleanup1 = drivePlayer(ws1, user1.user.id)
+
+    ws0.send(JSON.stringify({ type: 'resume', tableId }))
+    ws1.send(JSON.stringify({ type: 'resume', tableId }))
+
+    await Promise.all([finished0, finished1])
+    cleanup0?.()
+    cleanup1?.()
+
+    // ── Per-hand privacy assertion ────────────────────────────────────────────
+    //
+    // Algorithm:
+    //   1. Parse all event frames from each player's stream.
+    //   2. Split into per-hand windows at each hand_start event.
+    //   3. Within each window, extract this player's hole cards from their own
+    //      cards_dealt event (payload.cards — present only when the event is
+    //      addressed to this player; other players receive {cardCount} instead).
+    //   4. Assert those cards do not appear anywhere in the other player's
+    //      frames for that same hand window.
+    //
+    // This correctly handles cross-hand aliasing: if player1 holds 'Ah' in hand 2
+    // but player0 had 'Ah' in hand 1, the hand-1 assertion only scans hand-1 frames
+    // and the hand-2 assertion only scans hand-2 frames.
+
+    type EFrame = { eventType: string; payload: Record<string, unknown>; wire: string }
+
+    function parseEFrames(msgs: string[]): EFrame[] {
+      return msgs.flatMap(m => {
+        try {
+          const p = JSON.parse(m)
+          if (p.type !== 'event' || p.event == null) return []
+          return [{ eventType: p.event.type as string, payload: p.event.payload as Record<string, unknown>, wire: m }]
+        } catch { return [] }
+      })
+    }
+
+    function splitIntoHands(frames: EFrame[]): EFrame[][] {
+      const windows: EFrame[][] = []
+      let cur: EFrame[] = []
+      for (const f of frames) {
+        if (f.eventType === 'hand_start' && cur.length > 0) {
+          windows.push(cur)
+          cur = []
+        }
+        cur.push(f)
+      }
+      if (cur.length > 0) windows.push(cur)
+      return windows
+    }
+
+    // Extract this player's hole cards from their own cards_dealt in this hand window.
+    // The recipient's cards_dealt has payload.cards (string[]); the redacted form
+    // sent to others has only payload.cardCount.
+    function getHoleCards(frames: EFrame[]): string[] {
+      for (const f of frames) {
+        if (f.eventType === 'cards_dealt' && Array.isArray(f.payload.cards)) {
+          return f.payload.cards as string[]
+        }
+      }
+      return []
+    }
+
+    const hands0 = splitIntoHands(parseEFrames(messages0))
+    const hands1 = splitIntoHands(parseEFrames(messages1))
+
+    // The fold-in-hand-1 strategy guarantees ≥2 hand windows
+    expect(hands0.length).toBeGreaterThanOrEqual(2)
+    expect(hands1.length).toBeGreaterThanOrEqual(2)
+
+    const numHands = Math.min(hands0.length, hands1.length)
+    for (let h = 0; h < numHands; h++) {
+      const p0Cards = getHoleCards(hands0[h])  // player0's hand-h hole cards
+      const p1Cards = getHoleCards(hands1[h])  // player1's hand-h hole cards
+
+      // Within hand h: player1's cards must not appear in any of player0's frames
+      for (const card of p1Cards) {
+        for (const frame of hands0[h]) {
+          expect(frame.wire).not.toContain(JSON.stringify(card))
+        }
+      }
+      // Within hand h: player0's cards must not appear in any of player1's frames
+      for (const card of p0Cards) {
+        for (const frame of hands1[h]) {
+          expect(frame.wire).not.toContain(JSON.stringify(card))
+        }
+      }
+    }
+
+    // userId guard: when a cards_dealt event carries the actual cards array
+    // (not just cardCount), it must be addressed to this player
+    for (const m of messages0) {
+      try {
+        const p = JSON.parse(m)
+        if (p.type === 'event' && p.event?.type === 'cards_dealt' && Array.isArray(p.event.payload?.cards)) {
+          expect(p.event.userId).toBe(user0.user.id)
+        }
+      } catch { /* ignore */ }
+    }
+    for (const m of messages1) {
+      try {
+        const p = JSON.parse(m)
+        if (p.type === 'event' && p.event?.type === 'cards_dealt' && Array.isArray(p.event.payload?.cards)) {
+          expect(p.event.userId).toBe(user1.user.id)
+        }
+      } catch { /* ignore */ }
+    }
+
+    // Live seed must not appear in any non-seed_reveal event
+    for (const f of [...parseEFrames(messages0), ...parseEFrames(messages1)]) {
+      if (f.eventType !== 'seed_reveal') {
+        expect(f.wire).not.toContain('shuffleSeed')
+      }
+    }
 
     ws0.close()
     ws1.close()

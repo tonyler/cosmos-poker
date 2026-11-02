@@ -45,6 +45,18 @@ export function makeConfig(databaseUrl: string, redisUrl: string): Config {
     HOST: '127.0.0.1',
     NODE_ENV: 'test',
     LOG_LEVEL: 'silent',
+    // In unit tests, SNG registration never fully fills so this URL is never
+    // actually called. The e2e suite wires onSngStarted in-process instead.
+    GATEWAY_MGMT_URL: 'http://127.0.0.1:4001',
+    TURN_TIMEOUT_MS: 30_000,
+    SOLVENCY_INTERVAL_MS: 300_000,
+    SOLVENCY_DRIFT_THRESHOLD: 0,
+    BECH32_PREFIX: 'cosmos',
+    MIN_WITHDRAWAL_UATOM: 1_000_000,
+    WITHDRAWAL_FEE_UATOM: 2_500,
+    MAX_PENDING_PER_USER: 3,
+    WITHDRAWALS_ENABLED: true,
+    // RPC_URL intentionally absent — solvency cron does not start in tests
   }
 }
 

@@ -16,8 +16,9 @@ export { getWatcherStatus } from './status.js'
 export { resolveUnmatched, insertUnmatched } from './unmatched.js'
 export { requestWithdrawal, transition, WithdrawalError } from './withdrawals.js'
 export { reconcileSolvency } from './reconcile.js'
+export { createRpcAdapter, checkTxByHash } from './rpc.js'
 export type { WatcherStatus } from './status.js'
-export type { Deposit, TxData, WatcherConfig, WithdrawalRow, WithdrawalStatus } from './types.js'
+export type { Deposit, TxData, WatcherConfig, WithdrawalRow, WithdrawalStatus, BalanceAdapter, Logger } from './types.js'
 export type { SolvencyReport } from './reconcile.js'
 export type { SigningAdapter, SignerData } from './signing.js'
 
@@ -42,8 +43,8 @@ function makeSharedResources(config: ReturnType<typeof loadConfig>) {
 export async function startWatcher(): Promise<never> {
   const config = loadConfig()
   const { pool, redis, log } = makeSharedResources(config)
-  const lock = new RedisLock(redis, `chain-watcher:${randomUUID()}`)
-  const rpc = await createRpcAdapter(config.RPC_URL)
+  const lock = new RedisLock(redis, `chain-watcher:${randomUUID()}`, 'chain:watcher:lock')
+  const rpc = await createRpcAdapter(config.RPC_URL, { denom: config.DENOM })
 
   log.info({ depositAddress: config.DEPOSIT_ADDRESS }, 'Chain watcher starting')
 
@@ -56,6 +57,7 @@ export async function startWatcher(): Promise<never> {
       pollIntervalMs: config.POLL_INTERVAL_MS,
       batchSize: config.BATCH_SIZE,
       batchDelayMs: config.BATCH_DELAY_MS,
+      denom: config.DENOM,
     },
     log,
   })
@@ -68,8 +70,12 @@ export async function startWithdrawalWorker(): Promise<void> {
     process.exit(1)
   }
   const { pool, redis, log } = makeSharedResources(config)
-  const lock = new RedisLock(redis, `chain-withdrawal-worker:${randomUUID()}`)
-  const signing = await createCosmosSigningAdapter(config.RPC_URL, config.WITHDRAWAL_MNEMONIC)
+  const lock = new RedisLock(redis, `chain-withdrawal-worker:${randomUUID()}`, 'chain:withdrawal-worker:lock')
+  const signing = await createCosmosSigningAdapter(config.RPC_URL, config.WITHDRAWAL_MNEMONIC, {
+    prefix: config.BECH32_PREFIX,
+    denom: config.DENOM,
+    gasLimit: config.GAS_LIMIT,
+  })
 
   log.info({ fromAddress: signing.fromAddress }, 'Withdrawal worker starting')
 

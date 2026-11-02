@@ -54,7 +54,14 @@ export const sessionRoutes: FastifyPluginAsync<{ appConfig: Config }> = async (
         }
       }
 
+      // Idempotent: every player receives this once, even if they log in
+      // concurrently or already had an account before this feature launched.
+      await ledger.grantWelcomeBonus(user.id)
+
       const session = await createSession(result.user.id)
+
+      // Store display name from verified initData (fire-and-forget)
+      void ledger.setDisplayName(user.id, result.user.firstName ?? null, result.user.username ?? null, result.user.photoUrl ?? null)
 
       return {
         token: session.token,

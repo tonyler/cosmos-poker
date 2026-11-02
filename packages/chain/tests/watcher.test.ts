@@ -37,6 +37,10 @@ function makeDeps(txsByHeight: Record<number, TxData[]>, chainHeight: number): W
   const rpc: RpcAdapter = {
     getHeight: async () => chainHeight,
     getTxsAtHeight: async (h) => txsByHeight[h] ?? [],
+    getIncomingTxs: async (afterHeight, throughHeight) =>
+      Object.entries(txsByHeight)
+        .filter(([height]) => Number(height) > afterHeight && Number(height) <= throughHeight)
+        .flatMap(([, txs]) => txs),
   }
   return {
     rpc,

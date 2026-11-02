@@ -40,7 +40,7 @@ export function up(pgm) {
     ADD CONSTRAINT ledger_entries_reason_check
     CHECK (reason IN (
       'deposit','withdrawal','withdrawal_gas',
-      'buyin','payout','entry_fee','adjustment'
+      'buyin','payout','entry_fee','welcome_bonus','adjustment'
     ))
   `)
 

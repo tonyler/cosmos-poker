@@ -1,7 +1,6 @@
 import { Redis } from 'ioredis'
 import type { Lock } from './types.js'
 
-const LOCK_KEY = 'chain:watcher:lock'
 const LOCK_TTL_S = 30
 
 /**
@@ -12,22 +11,35 @@ export class RedisLock implements Lock {
   constructor(
     private readonly redis: Redis,
     private readonly owner: string,
+    private readonly key: string,
     private readonly ttl = LOCK_TTL_S,
   ) {}
 
   async acquire(): Promise<boolean> {
-    const result = await this.redis.set(LOCK_KEY, this.owner, 'NX', 'EX', this.ttl)
+    const result = await this.redis.set(this.key, this.owner, 'EX', this.ttl, 'NX')
     return result === 'OK'
   }
 
   async renew(): Promise<void> {
     // Only renew if we still own it (handles edge case where TTL expired)
-    const current = await this.redis.get(LOCK_KEY)
-    if (current === this.owner) await this.redis.expire(LOCK_KEY, this.ttl)
+    const renewed = await this.redis.eval(
+      'if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("EXPIRE", KEYS[1], ARGV[2]) end return 0',
+      1,
+      this.key,
+      this.owner,
+      this.ttl,
+    )
+    // Continuing after a lost lease could make two watchers advance the cursor
+    // concurrently. Stop this pass; idempotent deposits make its replay safe.
+    if (Number(renewed) !== 1) throw new Error(`Lost Redis lock lease for ${this.key}`)
   }
 
   async release(): Promise<void> {
-    const current = await this.redis.get(LOCK_KEY)
-    if (current === this.owner) await this.redis.del(LOCK_KEY)
+    await this.redis.eval(
+      'if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) end return 0',
+      1,
+      this.key,
+      this.owner,
+    )
   }
 }

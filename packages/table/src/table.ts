@@ -13,6 +13,10 @@ import type {
 } from './types.js'
 import { freshDeck, shuffle, deal, commitSeed } from './deck.js'
 import { buildPots, awardPots } from './pots.js'
+// @ts-ignore - pokersolver has no great types
+import pokersolver from 'pokersolver'
+// @ts-ignore
+const { Hand } = pokersolver
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -43,31 +47,6 @@ function activePlayers(players: PlayerState[]): PlayerState[] {
 /** Players that can still act (active, not all-in). */
 function actionablePlayers(players: PlayerState[]): PlayerState[] {
   return players.filter(p => p.status === 'active')
-}
-
-/** Seats in clockwise order starting after `fromSeat` (exclusive). */
-function clockwiseAfter(players: PlayerState[], fromSeat: number): PlayerState[] {
-  const sorted = [...players].sort((a, b) => a.seatIndex - b.seatIndex)
-  const maxSeat = Math.max(...sorted.map(p => p.seatIndex))
-  const result: PlayerState[] = []
-  let current = fromSeat
-  for (let i = 0; i < sorted.length; i++) {
-    current = (current % (maxSeat + 1)) + 0
-    // Find next seat after current
-    let found: PlayerState | undefined
-    // Simple: just go through sorted seats
-    for (const p of sorted) {
-      if (p.seatIndex > current) {
-        found = p
-        break
-      }
-    }
-    if (!found) found = sorted[0]
-    current = found.seatIndex
-    result.push(found)
-    if (result.length === sorted.length) break
-  }
-  return result
 }
 
 /**
@@ -175,10 +154,26 @@ function advanceStreet(state: TableState, now: number): TableState {
   }
 
   // Build new acting queue for this street
-  const headsUp = players.filter(p => p.status === 'active' || p.status === 'allin').length === 2
   const queue = buildPostflopQueue(players, state.buttonSeat)
   const actingUserId = queue[0] ?? null
   const blind = getCurrentBlind(state)
+
+  // Tests and replay callers can opt out with the default zero delay. Live
+  // rooms pause here so a newly dealt street is never hidden by an active
+  // player's countdown.
+  if (state.streetTransitionMs > 0 && actingUserId) {
+    return {
+      ...state,
+      deck, communityCards, players, pots, street,
+      currentBet: 0,
+      minRaise: blind.bigBlind,
+      actingQueue: queue,
+      actingUserId: null,
+      actingDeadline: null,
+      transition: { kind: 'street', deadline: now + state.streetTransitionMs },
+      events,
+    }
+  }
 
   return {
     ...state,
@@ -191,7 +186,8 @@ function advanceStreet(state: TableState, now: number): TableState {
     minRaise: blind.bigBlind,
     actingQueue: queue.slice(1),
     actingUserId,
-    actingDeadline: actingUserId ? now + state.blindStructure[0].durationMs / 600 + 30000 : null,
+    actingDeadline: actingUserId ? now + state.turnTimeoutMs : null,
+    transition: null,
     events,
   }
 }
@@ -218,14 +214,20 @@ function resolveShowdown(state: TableState, now: number): TableState {
     currentBet: 0,
   }))
 
-  // Emit pot awards
-  for (const [potIdx, pot] of state.pots.entries()) {
-    const potWinners = [...winnings.entries()].filter(([uid]) =>
-      pot.eligiblePlayers.includes(uid)
-    )
-    for (const [uid, amount] of potWinners) {
-      events = addEvent(events, 'pot_awarded', { potIndex: potIdx, amount }, now, uid)
+  // Emit one pot_awarded per winner with their total winnings across all pots.
+  // Emitting per-pot was wrong: a player eligible for N pots would get N events
+  // each carrying their full total, causing the client to multiply the amount by N.
+  for (const [uid, amount] of winnings.entries()) {
+    const winner = state.players.find(p => p.userId === uid)
+    let handName: string | undefined
+    if (winner) {
+      try {
+        handName = Hand.solve([...winner.holeCards, ...state.communityCards]).descr as string
+      } catch {
+        // The payout remains valid even if presentation-only hand naming fails.
+      }
     }
+    events = addEvent(events, 'pot_awarded', { amount, reason: 'showdown', handName }, now, uid)
   }
 
   // Find eliminated players (stack === 0)
@@ -289,14 +291,23 @@ function resolveShowdown(state: TableState, now: number): TableState {
     }
   }
 
-  // Start next hand
-  return startNextHand({
+  // Hold the completed board on screen. The gateway tick starts the next hand
+  // only after this server-owned pause, so no player can time out behind a
+  // result overlay.
+  const resolved = {
     ...state,
     players,
     pots: [],
+    currentBet: 0,
+    actingQueue: [],
+    actingUserId: null,
+    actingDeadline: null,
     finishPlacements,
     events,
-  }, now)
+  }
+  return state.showdownTransitionMs > 0
+    ? { ...resolved, street: 'showdown' as const, transition: { kind: 'next_hand', deadline: now + state.showdownTransitionMs } }
+    : startNextHand({ ...resolved, transition: null }, now)
 }
 
 function startNextHand(state: TableState, now: number): TableState {
@@ -366,7 +377,9 @@ function startNextHand(state: TableState, now: number): TableState {
         ...p,
         stack: newStack,
         totalInvested: p.totalInvested + anteAmt,
-        currentBet: p.currentBet + anteAmt,
+        // Antes are dead money: they belong in the pot but must never reduce
+        // the amount a player owes to call the live preflop blind/bet.
+        currentBet: p.currentBet,
         status: newStack === 0 ? 'allin' as const : 'active' as const,
       }
     })
@@ -374,7 +387,11 @@ function startNextHand(state: TableState, now: number): TableState {
   }
 
   // Post blinds
-  const isHeadsUp = activeSorted.length === 2
+  // Determine blind positions from everyone dealt into this hand, not just
+  // players still able to act. Antes can put a player all-in before blinds;
+  // they still occupy their blind position (and may simply post zero more).
+  const handPlayers = players.filter(p => p.status !== 'eliminated')
+  const isHeadsUp = handPlayers.length === 2
 
   let sbPlayer: PlayerState
   let bbPlayer: PlayerState
@@ -382,12 +399,12 @@ function startNextHand(state: TableState, now: number): TableState {
   if (isHeadsUp) {
     // Heads-up: button = SB
     sbPlayer = players.find(p => p.seatIndex === newButtonSeat && p.status !== 'eliminated')!
-    const others = activeSorted.filter(p => p.seatIndex !== newButtonSeat)
+    const others = handPlayers.filter(p => p.seatIndex !== newButtonSeat)
     bbPlayer = players.find(p => p.userId === others[0].userId)!
   } else {
     // SB = first active player after button
     const afterButton = playersAfterSeat(
-      players.filter(p => p.status === 'active'),
+      handPlayers,
       newButtonSeat,
     )
     sbPlayer = players.find(p => p.userId === afterButton[0].userId)!
@@ -447,20 +464,17 @@ function startNextHand(state: TableState, now: number): TableState {
       players.filter(p => p.status === 'active'),
       bbPlayer.seatIndex,
     )
-    preflopQueue = [...afterBB.map(p => p.userId), bbPlayer.userId]
+    // A short-stacked BB can already be all-in after posting. They have no
+    // decision left, so must never be queued as an actor.
+    preflopQueue = [
+      ...afterBB.map(p => p.userId),
+      ...(players.find(p => p.userId === bbPlayer.userId)?.status === 'active' ? [bbPlayer.userId] : []),
+    ]
   }
 
   const actingUserId = preflopQueue[0] ?? null
-  const turnTimeoutMs = state.players[0]?.bustStartingStack !== undefined
-    ? 30_000  // fallback
-    : 30_000
 
-  // We store the turnTimeoutMs in blindStructure duration as proxy — but we need it from config
-  // Actually we need to pass it through. Let's add it to state via levelStartedAt adjustment.
-  // For now, we'll use a fixed 30s — the tick() function uses state.actingDeadline anyway.
-  // The actual timeout comes from config.turnTimeoutMs which we'll store when creating.
-
-  return {
+  const nextHand: TableState = {
     ...state,
     handNumber: newHandNumber,
     buttonSeat: newButtonSeat,
@@ -470,13 +484,17 @@ function startNextHand(state: TableState, now: number): TableState {
     communityCards: [],
     pots: [],
     street: 'preflop',
-    currentBet: bbAmt,
+    // A short or ante-all-in BB may post less than the SB (or zero). The live
+    // amount to call is always the largest current-street contribution.
+    currentBet: Math.max(0, ...players.map(p => p.currentBet)),
     minRaise: blind.bigBlind,
     actingQueue: preflopQueue.slice(1),
     actingUserId,
-    actingDeadline: actingUserId ? now + 30_000 : null,
+    actingDeadline: actingUserId ? now + state.turnTimeoutMs : null,
+    transition: null,
     events,
   }
+  return resolveNoActionableHand(nextHand, now)
 }
 
 // ---------------------------------------------------------------------------
@@ -561,14 +579,16 @@ export function createTable(
         ...p,
         stack: newStack,
         totalInvested: p.totalInvested + anteAmt,
-        currentBet: p.currentBet + anteAmt,
+        // Antes are dead money, not part of the live preflop bet.
+        currentBet: p.currentBet,
         status: newStack === 0 ? 'allin' as const : 'active' as const,
       }
     })
     events = addEvent(events, 'antes_posted', { payments: antePayments }, now)
   }
 
-  const isHeadsUp = players.length === 2
+  const handPlayers = players.filter(p => p.status !== 'eliminated')
+  const isHeadsUp = handPlayers.length === 2
 
   let sbPlayer: PlayerState
   let bbPlayer: PlayerState
@@ -578,7 +598,7 @@ export function createTable(
     sbPlayer = players.find(p => p.seatIndex === config.buttonSeat)!
     bbPlayer = players.find(p => p.seatIndex !== config.buttonSeat)!
   } else {
-    const afterButton = playersAfterSeat(players, config.buttonSeat)
+    const afterButton = playersAfterSeat(handPlayers, config.buttonSeat)
     sbPlayer = players.find(p => p.userId === afterButton[0].userId)!
     bbPlayer = players.find(p => p.userId === afterButton[1].userId)!
   }
@@ -634,33 +654,61 @@ export function createTable(
       players.filter(p => p.status === 'active'),
       bbPlayer.seatIndex,
     )
-    preflopQueue = [...afterBB.map(p => p.userId), bbPlayer.userId]
+    // A short-stacked BB can already be all-in after posting. They have no
+    // decision left, so must never be queued as an actor.
+    preflopQueue = [
+      ...afterBB.map(p => p.userId),
+      ...(players.find(p => p.userId === bbPlayer.userId)?.status === 'active' ? [bbPlayer.userId] : []),
+    ]
   }
 
   const actingUserId = preflopQueue[0] ?? null
 
-  return {
+  const initialHand: TableState = {
     sngId: config.sngId,
     handNumber: 1,
     buttonSeat: config.buttonSeat,
     blindLevel: 0,
     blindStructure: config.blindStructure,
     levelStartedAt: now,
+    turnTimeoutMs: config.turnTimeoutMs,
+    streetTransitionMs: config.streetTransitionMs ?? 0,
+    showdownTransitionMs: config.showdownTransitionMs ?? 0,
     deck,
     shuffleSeed,
     players,
     communityCards: [],
     pots: [],
     street: 'preflop',
-    currentBet: bbAmt,
+    // A short or ante-all-in BB may post less than the SB (or zero). The live
+    // amount to call is always the largest current-street contribution.
+    currentBet: Math.max(0, ...players.map(p => p.currentBet)),
     minRaise: blind.bigBlind,
     actingQueue: preflopQueue.slice(1),
     actingUserId,
     actingDeadline: actingUserId ? now + config.turnTimeoutMs : null,
+    transition: null,
     events,
     finishPlacements: [],
     status: 'running',
   }
+  return resolveNoActionableHand(initialHand, now)
+}
+
+/**
+ * A forced ante/blind can put every remaining player all-in before anyone is
+ * dealt an action. Schedule its runout through tick rather than resolving it
+ * recursively: a tied forced all-in can otherwise immediately create another
+ * forced all-in hand.
+ */
+function resolveNoActionableHand(state: TableState, now: number): TableState {
+  if (state.actingUserId) return state
+  const inHand = activePlayers(state.players)
+  if (inHand.length === 1) return awardUncontestedPot(state, now)
+  if (inHand.length > 1 && actionablePlayers(state.players).length === 0) {
+    return { ...state, transition: { kind: 'forced_runout', deadline: now } }
+  }
+  return state
 }
 
 // ---------------------------------------------------------------------------
@@ -713,7 +761,8 @@ export function applyAction(
       }
       break
     case 'fold':
-      // Always legal
+      // A player who is personally all-in is rejected earlier; other players
+      // may still fold to an opponent's all-in.
       break
     case 'bet':
       if (state.currentBet !== 0) {
@@ -884,6 +933,10 @@ export function applyAction(
     events,
   }
 
+  // A player can become all-in while still present in a pre-built queue.
+  // Discard non-actionable entries before deciding whether the round ended.
+  actingQueue = actingQueue.filter(uid => players.find(p => p.userId === uid)?.status === 'active')
+
   // Check: is only 1 player left in hand (everyone else folded)?
   const inHand = players.filter(p => p.status === 'active' || p.status === 'allin')
   if (inHand.length === 1) {
@@ -905,19 +958,13 @@ export function applyAction(
   }
 
   // Advance to next actor
-  const nextActor = players.find(p => p.userId === nextActorId)
-  if (!nextActor || nextActor.status !== 'active') {
-    // Skip this actor (shouldn't happen with proper queue management)
-    actingQueue = actingQueue.slice(1)
-  }
-
   return {
     ok: true,
     state: {
       ...newState,
       actingQueue: actingQueue.slice(1),
       actingUserId: nextActorId,
-      actingDeadline: now + 30_000,
+      actingDeadline: now + state.turnTimeoutMs,
     },
   }
 }
@@ -935,7 +982,11 @@ function awardUncontestedPot(state: TableState, now: number): TableState {
 
   // Reveal seed at hand-end regardless of how the hand ended, so every hand is verifiable.
   let events = addEvent(state.events, 'seed_reveal', { seed: state.shuffleSeed }, now)
-  events = addEvent(events, 'pot_awarded', { amount: totalPot, potIndex: 0 }, now, winner.userId)
+  events = addEvent(events, 'pot_awarded', {
+    amount: totalPot,
+    potIndex: 0,
+    reason: 'all_other_players_folded',
+  }, now, winner.userId)
 
   // Award all chips to winner
   let players = resetPlayers.map(p =>
@@ -993,13 +1044,19 @@ function awardUncontestedPot(state: TableState, now: number): TableState {
     }
   }
 
-  return startNextHand({
+  const resolved = {
     ...state,
     players,
     pots: [],
+    actingUserId: null,
+    actingDeadline: null,
+    actingQueue: [],
     finishPlacements,
     events,
-  }, now)
+  }
+  return state.showdownTransitionMs > 0
+    ? { ...resolved, transition: { kind: 'next_hand', deadline: now + state.showdownTransitionMs } }
+    : startNextHand({ ...resolved, transition: null }, now)
 }
 
 /**
@@ -1063,6 +1120,29 @@ export function tick(state: TableState, now: number): TableState {
 
   let newState = state
 
+  // A transition is an explicit, server-owned pause. Do this before timeout
+  // handling so no action deadline exists until the pause has fully elapsed.
+  if (newState.transition && now >= newState.transition.deadline) {
+    if (newState.transition.kind === 'next_hand') {
+      return startNextHand({ ...newState, transition: null }, now)
+    }
+    if (newState.transition.kind === 'forced_runout') {
+      return runOutBoard({ ...newState, transition: null }, now)
+    }
+
+    const queue = newState.actingQueue.filter(uid =>
+      newState.players.find(p => p.userId === uid)?.status === 'active',
+    )
+    const actingUserId = queue[0] ?? null
+    newState = {
+      ...newState,
+      actingQueue: queue.slice(1),
+      actingUserId,
+      actingDeadline: actingUserId ? now + newState.turnTimeoutMs : null,
+      transition: null,
+    }
+  }
+
   // Advance blind level if needed
   const currentLevel = newState.blindStructure[newState.blindLevel]
   if (currentLevel && now - newState.levelStartedAt >= currentLevel.durationMs) {
@@ -1077,6 +1157,31 @@ export function tick(state: TableState, now: number): TableState {
     }
   }
 
+  // Repair snapshots created before queue normalization: an all-in or folded
+  // player cannot take a timeout action, so leaving them as actor deadlocks
+  // the hand. This also makes recovery resilient to a stale queued actor.
+  if (newState.actingUserId !== null) {
+    const actor = newState.players.find(p => p.userId === newState.actingUserId)
+    if (actor?.status !== 'active') {
+      const queue = newState.actingQueue.filter(uid =>
+        newState.players.find(p => p.userId === uid)?.status === 'active',
+      )
+      if (queue.length > 0) {
+        newState = {
+          ...newState,
+          actingQueue: queue.slice(1),
+          actingUserId: queue[0]!,
+          actingDeadline: now + newState.turnTimeoutMs,
+        }
+      } else {
+        const activeNotAllin = newState.players.filter(p => p.status === 'active')
+        newState = activeNotAllin.length <= 1
+          ? runOutBoard(newState, now)
+          : advanceStreet(newState, now)
+      }
+    }
+  }
+
   // Handle turn timeout
   if (
     newState.actingDeadline !== null &&
@@ -1086,10 +1191,9 @@ export function tick(state: TableState, now: number): TableState {
     const player = newState.players.find(p => p.userId === newState.actingUserId)
     if (player && player.status === 'active') {
       const callAmount = newState.currentBet - player.currentBet
-      const timeoutAction: PlayerAction =
-        callAmount > 0
-          ? { userId: newState.actingUserId, action: 'fold' }
-          : { userId: newState.actingUserId, action: 'check' }
+      const timeoutAction: PlayerAction = callAmount > 0
+        ? { userId: newState.actingUserId, action: 'fold' }
+        : { userId: newState.actingUserId, action: 'check' }
 
       const result = applyAction(newState, timeoutAction, now)
       if (result.ok) {
@@ -1110,5 +1214,12 @@ export function toJSON(state: TableState): string {
 }
 
 export function fromJSON(json: string): TableState {
-  return JSON.parse(json) as TableState
+  const state = JSON.parse(json) as Partial<TableState>
+  // Snapshots from before transition phases are valid and resume immediately.
+  return {
+    ...state,
+    streetTransitionMs: state.streetTransitionMs ?? 0,
+    showdownTransitionMs: state.showdownTransitionMs ?? 0,
+    transition: state.transition ?? null,
+  } as TableState
 }

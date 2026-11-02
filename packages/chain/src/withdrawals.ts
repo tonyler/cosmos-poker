@@ -1,12 +1,17 @@
-import type { Pool, PoolClient } from 'pg'
+import type { Pool } from 'pg'
+import { randomUUID } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { fromBech32 } from '@cosmjs/encoding'
 import * as ledger from '@poker/ledger'
+import { withTransaction } from '@poker/ledger'
 import type { WithdrawalRow } from './types.js'
 
 export interface RequestWithdrawalConfig {
   minWithdrawalUatom: number
   withdrawalFeeUatom: number
   maxPendingPerUser: number
+  /** Bech32 prefix the destination address must use. Default: 'cosmos'. */
+  bech32Prefix?: string
 }
 
 export class WithdrawalError extends Error {
@@ -25,22 +30,27 @@ export class WithdrawalError extends Error {
   }
 }
 
-function validateAddress(addr: string): void {
+function fmtAtom(uatom: bigint | number): string {
+  const n = BigInt(uatom)
+  const whole = n / 1_000_000n
+  const frac = (n % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '')
+  return frac ? `${whole}.${frac}` : `${whole}`
+}
+
+function validateAddress(addr: string, expectedPrefix = 'cosmos'): void {
   let prefix: string
   try {
     ;({ prefix } = fromBech32(addr))
   } catch {
     throw new WithdrawalError(`Invalid bech32 address: ${addr}`, 'INVALID_ADDRESS')
   }
-  if (prefix !== 'cosmos') {
+  if (prefix !== expectedPrefix) {
     throw new WithdrawalError(
-      `Expected cosmos prefix, got '${prefix}' — wrong chain?`,
+      `Expected '${expectedPrefix}' prefix, got '${prefix}' — wrong chain?`,
       'WRONG_PREFIX',
     )
   }
 }
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /**
  * Create a withdrawal request, atomically debiting the ledger.
@@ -55,24 +65,22 @@ export async function requestWithdrawal(
   amountUatom: bigint,
   toAddress: string,
   config: RequestWithdrawalConfig,
+  // Public API callers must supply this. The fallback keeps internal tooling
+  // and older callers safe by making each independent call unique.
+  idempotencyKey: string = randomUUID(),
 ): Promise<WithdrawalRow> {
-  validateAddress(toAddress)
+  validateAddress(toAddress, config.bech32Prefix ?? 'cosmos')
 
   if (amountUatom < BigInt(config.minWithdrawalUatom)) {
     throw new WithdrawalError(
-      `Amount ${amountUatom} is below minimum ${config.minWithdrawalUatom} uatom`,
+      `Minimum withdrawal is ${fmtAtom(config.minWithdrawalUatom)} ATOM (you entered ${fmtAtom(amountUatom)} ATOM)`,
       'BELOW_MIN',
     )
   }
 
   const feeUatom = BigInt(config.withdrawalFeeUatom)
-  const netUatom = amountUatom - feeUatom
-  if (netUatom <= 0n) {
-    throw new WithdrawalError(
-      `Fee (${feeUatom}) equals or exceeds amount (${amountUatom})`,
-      'FEE_EXCEEDS_AMOUNT',
-    )
-  }
+  // Platform absorbs the chain fee — user receives the full requested amount.
+  const netUatom = amountUatom
 
   const houseId = await ledger.getHouseUserId()
   const maxRetries = 5
@@ -80,7 +88,15 @@ export async function requestWithdrawal(
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     const client = await pool.connect()
     try {
-      const row = await withSerializable(client, async () => {
+      const row = await withTransaction(client, async () => {
+        // Retrying a client request must return the original withdrawal, never
+        // create a second debit or on-chain payment.
+        const { rows: existing } = await client.query<WithdrawalRow>(
+          `SELECT * FROM withdrawals WHERE user_id = $1 AND idempotency_key = $2`,
+          [userId, idempotencyKey],
+        )
+        if (existing[0]) return existing[0]
+
         // 1. Count in-flight withdrawals for this user
         const { rows: pending } = await client.query<{ cnt: string }>(
           `SELECT COUNT(*) AS cnt FROM withdrawals
@@ -96,13 +112,20 @@ export async function requestWithdrawal(
 
         // 2. Balance check
         const { rows: balRows } = await client.query<{ balance: bigint }>(
-          `SELECT COALESCE(SUM(amount_uatom), 0)::bigint AS balance
-           FROM ledger_entries WHERE user_id = $1`,
+          `SELECT
+             COALESCE((SELECT SUM(amount_uatom) FROM ledger_entries WHERE user_id = $1), 0)::bigint
+             - COALESCE((
+               SELECT SUM(t.buyin_uatom + t.fee_uatom)
+               FROM sng_registrations r
+               JOIN sngs s ON s.id = r.sng_id
+               JOIN sng_templates t ON t.id = s.template_id
+               WHERE r.user_id = $1 AND r.unregistered_at IS NULL AND s.status = 'registering'
+             ), 0)::bigint AS balance`,
           [userId],
         )
         if (balRows[0].balance < amountUatom) {
           throw new WithdrawalError(
-            `Insufficient balance: ${balRows[0].balance} < ${amountUatom}`,
+            `Insufficient balance: you have ${fmtAtom(balRows[0].balance)} ATOM, tried to withdraw ${fmtAtom(amountUatom)} ATOM`,
             'INSUFFICIENT_BALANCE',
           )
         }
@@ -110,10 +133,10 @@ export async function requestWithdrawal(
         // 3. Insert withdrawal
         const { rows: wr } = await client.query<WithdrawalRow>(
           `INSERT INTO withdrawals
-             (user_id, amount_uatom, fee_uatom, net_uatom, to_address, status)
-           VALUES ($1, $2, $3, $4, $5, 'requested')
+             (user_id, amount_uatom, fee_uatom, net_uatom, to_address, status, idempotency_key)
+           VALUES ($1, $2, $3, $4, $5, 'requested', $6)
            RETURNING *`,
-          [userId, String(amountUatom), String(feeUatom), String(netUatom), toAddress],
+          [userId, String(amountUatom), String(feeUatom), String(netUatom), toAddress, idempotencyKey],
         )
         const withdrawal = wr[0]
 
@@ -125,12 +148,12 @@ export async function requestWithdrawal(
           [userId, String(-amountUatom), withdrawal.id, `withdrawal:${withdrawal.id}`],
         )
 
-        // 5. Ledger fee credit (house earns fee)
+        // 5. Ledger fee debit (house pays chain fee on behalf of user)
         await client.query(
           `INSERT INTO ledger_entries
              (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
            VALUES ($1, $2, 'withdrawal_gas', 'withdrawal_id', $3, $4)`,
-          [houseId, String(feeUatom), withdrawal.id, `withdrawal_gas:${withdrawal.id}`],
+          [houseId, String(-feeUatom), withdrawal.id, `withdrawal_gas:${withdrawal.id}`],
         )
 
         return withdrawal
@@ -141,6 +164,13 @@ export async function requestWithdrawal(
       // Propagate business-logic errors immediately (no retry)
       if (e instanceof WithdrawalError) throw e
       // Retry serialization failures
+      if (e.code === '23505') {
+        const { rows } = await pool.query<WithdrawalRow>(
+          `SELECT * FROM withdrawals WHERE user_id = $1 AND idempotency_key = $2`,
+          [userId, idempotencyKey],
+        )
+        if (rows[0]) return rows[0]
+      }
       if (e.code === '40001' && attempt < maxRetries - 1) {
         await sleep(5 + Math.random() * 20 * (attempt + 1))
         continue
@@ -152,18 +182,6 @@ export async function requestWithdrawal(
   }
 
   throw new Error('requestWithdrawal: max serialization retries exceeded')
-}
-
-async function withSerializable<T>(client: PoolClient, fn: () => Promise<T>): Promise<T> {
-  await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE')
-  try {
-    const result = await fn()
-    await client.query('COMMIT')
-    return result
-  } catch (e) {
-    await client.query('ROLLBACK')
-    throw e
-  }
 }
 
 /**

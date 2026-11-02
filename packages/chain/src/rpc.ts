@@ -4,19 +4,43 @@ import { MsgSend, MsgMultiSend } from 'cosmjs-types/cosmos/bank/v1beta1/tx.js'
 import type { RpcAdapter, BalanceAdapter, TxData, TxMessage } from './types.js'
 
 /** Connect to the Cosmos RPC and return a testable adapter. */
-export async function createRpcAdapter(rpcUrl: string): Promise<RpcAdapter & BalanceAdapter> {
+export async function createRpcAdapter(
+  rpcUrl: string,
+  opts: { denom?: string } = {},
+): Promise<RpcAdapter & BalanceAdapter> {
+  const denom = opts.denom ?? 'uatom'
   const client = await StargateClient.connect(rpcUrl)
   return {
     getHeight: () => client.getHeight(),
     getTxsAtHeight: async (height) => {
-      const txs = await client.searchTx({ height })
+      const txs = await client.searchTx(`tx.height=${height}`)
+      return txs.map(indexedTxToTxData)
+    },
+    getIncomingTxs: async (afterHeight, throughHeight, recipient) => {
+      // `txSearchAll` (used by CosmJS searchTx) paginates internally. Constrain
+      // both bounds so a transaction arriving during this poll belongs to the
+      // next cursor interval instead of being accidentally skipped.
+      const txs = await client.searchTx(
+        `transfer.recipient='${recipient}' AND tx.height>${afterHeight} AND tx.height<=${throughHeight}`,
+      )
       return txs.map(indexedTxToTxData)
     },
     getBalance: async (address: string) => {
-      const coin = await client.getBalance(address, 'uatom')
+      const coin = await client.getBalance(address, denom)
       return BigInt(coin?.amount ?? '0')
     },
   }
+}
+
+/** Check a single tx by hash without keeping a long-lived client open. */
+export async function checkTxByHash(
+  rpcUrl: string,
+  hash: string,
+): Promise<{ found: boolean; code: number | undefined }> {
+  const client = await StargateClient.connect(rpcUrl)
+  const tx = await client.getTx(hash)
+  if (!tx) return { found: false, code: undefined }
+  return { found: true, code: tx.code }
 }
 
 function indexedTxToTxData(tx: {

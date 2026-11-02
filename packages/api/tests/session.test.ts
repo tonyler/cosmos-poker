@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { inject } from 'vitest'
 import type { FastifyInstance } from 'fastify'
+import * as ledger from '@poker/ledger'
 import { buildTestApp, login, makeInitData, signInitData, TEST_BOT_TOKEN } from './helpers.js'
 
 let app: FastifyInstance
@@ -53,6 +54,9 @@ describe('POST /api/session', () => {
     expect(b2.user.memoCode).toBe(b1.user.memoCode)
     // Different session tokens
     expect(b2.token).not.toBe(b1.token)
+
+    const user = await ledger.getUserByTelegramId(BigInt(id))
+    expect(await ledger.getBalance(user!.id)).toBe(10_000_000n)
   })
 
   it('tampered initData returns 401 with a GENERIC message — no failure reason leaked', async () => {

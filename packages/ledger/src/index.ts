@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
 import pg from 'pg'
 import type { PoolClient } from 'pg'
 
@@ -16,12 +17,15 @@ export type Reason =
   | 'buyin'
   | 'payout'
   | 'entry_fee'
+  | 'welcome_bonus'
   | 'adjustment'
 
 export interface User {
   id: string
   telegram_id: bigint
   memo_code: string
+  first_name: string | null
+  username: string | null
   created_at: Date
 }
 
@@ -66,7 +70,7 @@ export async function close(): Promise<void> {
 
 // ─── Internal helpers ────────────────────────────────────────────────────────
 
-async function withTransaction<T>(
+export async function withTransaction<T>(
   client: PoolClient,
   fn: () => Promise<T>,
 ): Promise<T> {
@@ -79,6 +83,33 @@ async function withTransaction<T>(
     await client.query('ROLLBACK')
     throw e
   }
+}
+
+/** Connects a client, runs fn in a SERIALIZABLE tx, retries on 40001 with jitter. */
+export async function withSerializable<T>(
+  pool: pg.Pool,
+  fn: (client: PoolClient) => Promise<T>,
+  maxRetries = 5,
+): Promise<T> {
+  for (let attempt = 0; attempt < maxRetries; attempt++) {
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE')
+      const result = await fn(client)
+      await client.query('COMMIT')
+      return result
+    } catch (e: any) {
+      await client.query('ROLLBACK').catch(() => {})
+      if (e.code === '40001' && attempt < maxRetries - 1) {
+        await sleep(5 + Math.random() * 20 * (attempt + 1))
+        continue
+      }
+      throw e
+    } finally {
+      client.release()
+    }
+  }
+  throw new Error('withSerializable: max retries exceeded')
 }
 
 const MEMO_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // no I, L, O, 0, 1
@@ -145,6 +176,38 @@ export async function getBalance(userId: string): Promise<bigint> {
     [userId],
   )
   return rows[0].balance
+}
+
+/**
+ * Give a player their one-time 10 ATOM welcome balance.
+ *
+ * The stable idempotency keys make this safe to call on every login, including
+ * concurrent first-login requests.  The matching house debit keeps the ledger
+ * balanced while clearly separating promotional funds from deposits.
+ */
+export async function grantWelcomeBonus(userId: string): Promise<Entry[]> {
+  const amount = 10_000_000n // 10 ATOM in uatom
+  const houseId = await getHouseUserId()
+  const key = `welcome_bonus:${userId}`
+
+  return post([
+    {
+      user_id: userId,
+      amount_uatom: amount,
+      reason: 'welcome_bonus',
+      ref_type: 'welcome_bonus',
+      ref_id: userId,
+      idempotency_key: key,
+    },
+    {
+      user_id: houseId,
+      amount_uatom: -amount,
+      reason: 'welcome_bonus',
+      ref_type: 'welcome_bonus',
+      ref_id: userId,
+      idempotency_key: `${key}:house`,
+    },
+  ])
 }
 
 /**
@@ -240,7 +303,7 @@ export async function post(
       }
       if (e.code === '40001' && attempt < maxRetries - 1) {
         // Serialization failure — back off and retry
-        await new Promise((r) => setTimeout(r, 5 + Math.random() * 20 * (attempt + 1)))
+        await sleep(5 + Math.random() * 20 * (attempt + 1))
         continue
       }
       throw e
@@ -279,10 +342,53 @@ export async function getLedgerEntries(
   return rows
 }
 
+export interface GameHistoryItem {
+  sng_id: string
+  registered_at: Date
+  finished_at: Date | null
+  status: string
+  buyin_uatom: bigint
+  fee_uatom: bigint
+  finish_place: number | null
+  payout_uatom: bigint | null
+}
+
+/** One row per table entered, including free tables which have no ledger entries. */
+export async function getGameHistory(userId: string, limit = 50): Promise<GameHistoryItem[]> {
+  const { rows } = await pool().query<GameHistoryItem>(
+    `SELECT r.sng_id, r.registered_at, s.finished_at, s.status,
+            t.buyin_uatom, t.fee_uatom, r.finish_place, r.payout_uatom
+       FROM sng_registrations r
+       JOIN sngs s ON s.id = r.sng_id
+       JOIN sng_templates t ON t.id = s.template_id
+      WHERE r.user_id = $1
+      ORDER BY r.registered_at DESC
+      LIMIT $2`,
+    [userId, Math.min(limit, 100)],
+  )
+  return rows
+}
+
+/** Store display name fields sourced from verified Telegram initData. */
+export async function setDisplayName(
+  userId: string,
+  firstName: string | null,
+  username: string | null,
+  photoUrl?: string | null,
+): Promise<void> {
+  await pool().query(
+    `UPDATE users SET first_name = $2, username = $3, photo_url = COALESCE($4, photo_url) WHERE id = $1`,
+    [userId, firstName, username, photoUrl ?? null],
+  )
+}
+
 /** Connectivity check for health endpoints. */
 export async function ping(): Promise<void> {
   await pool().query('SELECT 1')
 }
+
+export { initNotifier, notify, consoleNotifierSink, telegramNotifierSink } from './notifier.js'
+export type { NotifyContext, NotifierSink } from './notifier.js'
 
 /** Sum of all ledger_entries, grouped by reason. totalLedger should be 0 in a balanced book. */
 export async function checkSolvency(): Promise<{

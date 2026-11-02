@@ -1,13 +1,14 @@
 import type { FastifyPluginAsync } from 'fastify'
 import * as ledger from '@poker/ledger'
 import { pingRedis } from '@poker/auth'
+import { getLastSolvency } from '../solvency-cron.js'
 
 export const healthRoutes: FastifyPluginAsync = async (fastify) => {
-  /** Shallow: no db, no auth. Use for load-balancer checks. */
-  fastify.get('/health', async () => ({ ok: true }))
+  /** Liveness only: the process is serving requests. */
+  fastify.get('/health/live', async () => ({ ok: true }))
 
-  /** Deep: verifies Postgres + Redis are reachable. Returns 503 if either is down. */
-  fastify.get('/health/deep', async (_request, reply) => {
+  /** Readiness: verifies Postgres + Redis are reachable. Returns 503 if either is down. */
+  const readiness = async (_request: unknown, reply: { status(code: number): { send(body: unknown): unknown } }) => {
     const checks = await Promise.allSettled([
       ledger.ping().then(() => ({ name: 'postgres', ok: true })),
       pingRedis().then(() => ({ name: 'redis', ok: true })),
@@ -20,7 +21,8 @@ export const healthRoutes: FastifyPluginAsync = async (fastify) => {
     )
 
     const allOk = results.every((r) => r.ok)
-    reply.status(allOk ? 200 : 503)
-    return { ok: allOk, checks: results }
-  })
+    return reply.status(allOk ? 200 : 503).send({ ok: allOk, checks: results, solvency: getLastSolvency() })
+  }
+  fastify.get('/health', readiness)
+  fastify.get('/health/deep', readiness)
 }

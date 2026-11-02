@@ -25,13 +25,20 @@ export async function setup({ provide }: GlobalSetupContext) {
   const databaseUrl = pgContainer.getConnectionUri()
 
   console.log('[api-setup] Running migrations…')
-  await runner({
-    databaseUrl,
-    dir: path.resolve(__dirname, '../../ledger/migrations'),
-    direction: 'up',
-    migrationsTable: 'pgmigrations',
-    log: () => {},
-  })
+  for (const dir of [
+    '../../ledger/migrations',
+    '../../sng/migrations',
+    '../../chain/migrations',
+    '../../gateway/migrations',
+  ]) {
+    await runner({
+      databaseUrl,
+      dir: path.resolve(__dirname, dir),
+      direction: 'up',
+      migrationsTable: 'pgmigrations',
+      log: () => {},
+    })
+  }
 
   provide('databaseUrl', databaseUrl)
   provide('redisUrl', redisContainer.getConnectionUrl())

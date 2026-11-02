@@ -53,6 +53,8 @@ export const silentLogger: Logger = {
 export interface RpcAdapter {
   getHeight(): Promise<number>
   getTxsAtHeight(height: number): Promise<TxData[]>
+  /** All indexed transfers to an address within (afterHeight, throughHeight]. */
+  getIncomingTxs(afterHeight: number, throughHeight: number, recipient: string): Promise<TxData[]>
 }
 
 /** Minimal on-chain balance query — separate from RpcAdapter so deposit watcher mocks stay simple. */
@@ -80,6 +82,7 @@ export interface WithdrawalRow {
   txhash: string | null
   sequence: bigint | null
   failure_reason: string | null
+  idempotency_key: string
   created_at: Date
   updated_at: Date
 }
@@ -102,4 +105,5 @@ export interface WatcherConfig {
   pollIntervalMs: number
   batchSize: number
   batchDelayMs: number
+  denom?: string
 }

@@ -11,7 +11,9 @@
   "dependencies": {
     "@poker/auth": "workspace:*",
     "@poker/ledger": "workspace:*",
+    "@poker/sng": "workspace:*",
     "@poker/table": "workspace:*",
+    "@poker/tournament": "workspace:*",
     "ioredis": "^5.3.2",
     "pg": "^8.12.0",
     "ws": "^8.18.0",

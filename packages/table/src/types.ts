@@ -17,6 +17,10 @@ export interface TableConfig {
   blindStructure: BlindLevel[]
   buttonSeat: number
   turnTimeoutMs: number
+  /** Pause after community cards are revealed, before the next player can act. */
+  streetTransitionMs?: number
+  /** Pause after a pot is awarded, before the next hand can begin. */
+  showdownTransitionMs?: number
 }
 
 export interface PlayerState {
@@ -28,7 +32,6 @@ export interface PlayerState {
   currentBet: number    // chips put in on this street (not yet in a pot)
   totalInvested: number // chips put in this entire hand
   finishPlace?: number
-  bustHandNumber?: number
   bustStartingStack?: number  // for ordering simultaneous busts
 }
 
@@ -52,6 +55,9 @@ export interface TableState {
   blindLevel: number
   blindStructure: BlindLevel[]
   levelStartedAt: number
+  turnTimeoutMs: number
+  streetTransitionMs: number
+  showdownTransitionMs: number
 
   deck: Card[]      // NEVER expose to clients
   shuffleSeed: string  // NEVER expose to clients
@@ -63,6 +69,8 @@ export interface TableState {
   street: Street
   actingUserId: string | null
   actingDeadline: number | null
+  /** Server-owned non-action phase. No player timer runs while this is set. */
+  transition: { kind: 'street' | 'next_hand' | 'forced_runout'; deadline: number } | null
 
   currentBet: number
   minRaise: number
@@ -98,6 +106,15 @@ export interface ClientPlayerView {
   status: PlayerStatus
   isActing: boolean
   finishPlace?: number
+  role: 'btn' | 'sb' | 'bb' | null
+  lastAction: { type: ActionType; amount?: number } | null  // current-street last action
+}
+
+export interface RevealedHand {
+  userId: string
+  cards: Card[]
+  handName: string  // e.g. "Full House, Aces over Kings"
+  bestFive: Card[]  // the five cards that make the hand
 }
 
 export interface ClientView {
@@ -108,14 +125,22 @@ export interface ClientView {
   communityCards: Card[]
   players: ClientPlayerView[]
   pots: Pot[]
+  /** Every chip committed during this hand, including dead antes. */
+  potTotal: number
   currentBet: number
   actingUserId: string | null
   actingDeadline: number | null
+  transitionEndsAt: number | null
   street: Street
   legalActions: LegalAction[]
   minRaise: number
   blindLevel: BlindLevel
+  buttonSeat: number
+  levelEndsAt: number    // unix ms when current blind level expires
+  turnTimeoutMs: number  // original turn duration for timer ring max
   status: 'running' | 'finished'
   finishPlacements: { userId: string; place: number }[]
-  revealedHands?: { userId: string; cards: Card[] }[]
+  /** Present only after the current hand has been awarded and before the next hand. */
+  roundAwards?: { userId: string; amount: number; handName?: string; reason?: string }[]
+  revealedHands?: RevealedHand[]
 }

@@ -68,6 +68,9 @@ export async function createSession(
   opts: { ttlSeconds?: number } = {},
 ): Promise<Session> {
   const ttl = opts.ttlSeconds ?? DEFAULT_TTL_S
+  if (!Number.isSafeInteger(ttl) || ttl <= 0) {
+    throw new RangeError('ttlSeconds must be a positive integer')
+  }
   const token = crypto.randomBytes(32).toString('base64url')
   const h = tokenHash(token)
 
@@ -75,6 +78,7 @@ export async function createSession(
     .pipeline()
     .set(`${SESSION_PREFIX}${h}`, encodeValue(telegramUserId, ttl), 'EX', ttl)
     .sadd(`${USER_SET_PREFIX}${telegramUserId}:sessions`, h)
+    .expire(`${USER_SET_PREFIX}${telegramUserId}:sessions`, ttl)
     .exec()
 
   return { token, expiresAt: new Date(Date.now() + ttl * 1000) }
@@ -99,7 +103,11 @@ export async function resolveSession(
   if (!decoded) return null
 
   // Sliding expiry: reset TTL to original duration
-  await r().expire(key, decoded.ttl)
+  await r().pipeline()
+    .expire(key, decoded.ttl)
+    // Keep the session index only as long as at least one actively used session.
+    .expire(`${USER_SET_PREFIX}${decoded.userId}:sessions`, decoded.ttl)
+    .exec()
 
   return { telegramUserId: decoded.userId }
 }

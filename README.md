@@ -1,0 +1,180 @@
+# Poker Platform
+
+Provably-fair heads-up SNG platform for Telegram Mini App. No live chain required for local development.
+
+## Quick Start
+
+```bash
+# 1. Install dependencies
+pnpm install
+
+# 2. Configure environment
+cp env.example .env
+# Edit .env — set TELEGRAM_BOT_TOKEN and DEPOSIT_ADDRESS at minimum
+
+# 3. Start everything (Postgres, Redis, migrations, API, Gateway, miniapp)
+pnpm start
+```
+
+### What `pnpm start` does
+
+1. `docker compose up -d` — starts Postgres 16 and Redis 7
+2. Waits for both to be healthy
+3. Runs all schema migrations (ledger → sng → chain → gateway)
+4. Starts the **gateway** (`packages/gateway`) on ports 4000 (WS) and 4001 (mgmt HTTP)
+5. Starts the **API** (`packages/api`) on port 3000
+6. Starts the **miniapp** Vite dev server (`apps/miniapp`) on port 5173
+
+All three services run in the same terminal; Ctrl-C stops all of them and leaves the Docker containers running.
+
+## Required Environment Variables
+
+| Variable | Where used | Required | Notes |
+|---|---|---|---|
+| `DATABASE_URL` | API, Gateway | yes | Postgres connection string |
+| `REDIS_URL` | API, Gateway | yes | Redis connection string |
+| `TELEGRAM_BOT_TOKEN` | API | yes | From @BotFather — used to verify Telegram Mini App `initData` |
+| `DEPOSIT_ADDRESS` | API | yes | Cosmos address shown to users for on-chain deposits |
+| `PORT` | API | no | Default 3000 |
+| `HOST` | API | no | Default 0.0.0.0 |
+| `NODE_ENV` | API | no | development / test / production |
+| `LOG_LEVEL` | API, Gateway | no | trace / debug / info / warn / error / silent. Default info |
+| `GATEWAY_MGMT_URL` | API | no | Default `http://127.0.0.1:4001` |
+| `TURN_TIMEOUT_MS` | API | no | Player action timeout in ms. Default 30 000 |
+| `GATEWAY_WS_PORT` | Gateway | no | Default 4000 |
+| `GATEWAY_MGMT_PORT` | Gateway | no | Default 4001 |
+
+See `env.example` for a copy-pasteable template.
+
+If a service starts and immediately crashes with a "missing environment variable" error, that is the bug — every required variable must be documented and present. `env.example` is the authoritative list.
+
+## Running Migrations Only
+
+```bash
+DATABASE_URL=postgres://... pnpm migrate
+```
+
+## End-to-End Tests (no live chain, no docker required)
+
+The e2e suite spins its own ephemeral Postgres + Redis via testcontainers and runs everything in-process.
+
+```bash
+pnpm e2e
+```
+
+**Test count: 5 tests, all pass.**
+
+Tests cover:
+- Part 2: Full 2-player SNG lifecycle (9 steps: template → register → running → play → payouts → hand history)
+- Part 3: No hole-card leak to peers; `recordResults` idempotency; gateway crash recovery (with and without hand history)
+
+## Architecture
+
+```
+pnpm start
+├── docker compose (Postgres + Redis)
+├── packages/gateway/src/server.ts   — WebSocket server (port 4000)
+│   └── management HTTP API           (port 4001, localhost only)
+├── packages/api/src/server.ts       — REST API (port 3000)
+│   └── calls gateway /rooms when SNG fills
+└── apps/miniapp                     — Telegram Mini App (Vite, port 5173)
+```
+
+### SNG lifecycle (what wires what)
+
+1. Client POSTs `/api/sngs/:id/register`
+2. When the last seat fills, the API calls `launchRoom()` synchronously in the registration handler
+3. `launchRoom()` calls `assignSeats()`, writes a `room_registry` row (crash-recovery anchor), then calls `onSngStarted`
+4. `onSngStarted` POSTs to `GATEWAY_MGMT_URL/rooms` (separate process) or calls `gateway.createRoom()` directly (in-process/e2e)
+5. Gateway creates an in-memory `Room`, starts the tick timer, and waits for players to connect
+6. Players connect via WebSocket, authenticate with their session token, and receive `'ready'` with the tableId
+7. When the table finishes, the gateway persists `hand_histories`, calls `sngService.recordResults()`, and broadcasts `'finished'`
+
+### Crash recovery
+
+If the gateway process dies mid-tournament, `recoverRooms()` runs on the next startup:
+
+- **Hand history exists** → extract placements, call `recordResults` (idempotent), mark room finished
+- **Usable Redis snapshot** → restore the room and resume play
+- **No history or usable snapshot** → mark room `needs_review`; the SNG remains running until an operator resolves it
+
+## Testnet Run
+
+Use `env.testnet.example` as a starting point:
+
+```bash
+cp env.testnet.example .env.testnet
+# Edit .env.testnet — fill every <FILL_IN> placeholder
+set -a; source .env.testnet; set +a
+
+# 1. Verify everything looks right before starting
+pnpm preflight
+
+# 2. Start services
+pnpm start
+```
+
+**Chain config for the testnet (chain-id: `provider`):**
+
+| Variable | Value |
+|---|---|
+| `RPC_URL` | `https://rpc.provider-sentry-01.hub-testnet.polypore.xyz` |
+| `BECH32_PREFIX` | `cosmos` |
+| `DENOM` | `uatom` |
+| `GAS_LIMIT` | `80000` |
+
+**Faucet:** request testnet ATOM via HTTP GET (no auth required):
+
+```
+https://faucet.polypore.xyz/request?address=<YOUR_ADDRESS>&chain=provider
+```
+
+Check balance:
+
+```
+https://faucet.polypore.xyz/balance?address=<YOUR_ADDRESS>&chain=provider
+```
+
+Fund the hot wallet before running `pnpm preflight`.
+
+---
+
+### Telegram alert channel setup
+
+Alerts (solvency drift, `needs_review` events) are sent to a **private** Telegram channel — not the community group. Alerts contain user IDs and amounts and must not be visible to players.
+
+**Step 1 — create the alert channel**
+
+1. Open Telegram, tap the pencil icon → "New Channel"
+2. Name it something like "Poker Alerts" and set it **Private**
+3. Add your bot (`@<BOTUSERNAME>`) as an **Admin** (can post messages is enough)
+
+**Step 2 — get the numeric chat id**
+
+1. Post any message in the channel (required — `getUpdates` only returns channels where the bot has seen a message)
+2. Call the Bot API:
+   ```
+   GET https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/getUpdates
+   ```
+3. Find the entry where `channel_post.chat.type == "channel"` — read `chat.id`
+   It will be a negative number like `-1001234567890`
+4. Set `TELEGRAM_ALERT_CHAT_ID=<that id>` in `.env.testnet`
+
+**Step 3 — community group (SNG announcements)**
+
+The community group invite link is `https://t.me/+OSDP7QZHCJVkOGNk`. Its numeric chat id is needed for SNG announcements:
+
+1. Add the bot as an admin of the group
+2. Post any message in the group
+3. Call `GET https://api.telegram.org/bot<TOKEN>/getUpdates` — find the entry where `message.chat.type == "supergroup"` and read `chat.id` (also negative)
+4. Set `TELEGRAM_COMMUNITY_CHAT_ID=<that id>` in `.env.testnet`
+
+---
+
+See `scripts/testnet-walkthrough.md` for the step-by-step manual test procedure.
+
+## Known Gaps (pre-production)
+
+- **No live chain watcher**: `packages/chain` has a withdrawal worker and deposit watcher, but they are not started by `scripts/start.sh`. The e2e tests credit users directly via SQL to avoid needing a live chain. A production deployment needs to run the chain watcher separately.
+- **`needs_review` handling**: ambiguous settlement or withdrawal broadcasts require manual review; alerts must have an operational owner.
+- **Single gateway process**: no horizontal scaling. All rooms live in one process's memory. Snapshots go to Redis every 5 s, which is enough for crash recovery but not for multi-instance deployments.

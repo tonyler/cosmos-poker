@@ -1,0 +1,62 @@
+import { describe, it, expect } from 'vitest'
+import { resolveStartParam } from '../src/lib/startParam.js'
+import type { SngInfo } from '../src/types.js'
+
+function sng(overrides: Partial<SngInfo>): SngInfo {
+  return {
+    id: 'sng_1',
+    buyIn: '1000000',
+    fee: '50000',
+    maxPlayers: 6,
+    registeredCount: 3,
+    status: 'open',
+    ...overrides,
+  }
+}
+
+describe('resolveStartParam', () => {
+  it('null (404 / fetch error) -> lobby with toast', () => {
+    const d = resolveStartParam(null)
+    expect(d.screen).toBe('lobby')
+    expect(d.toast).toBeTruthy()
+  })
+
+  it('status open -> waiting room for that sng', () => {
+    const d = resolveStartParam(sng({ status: 'open' }))
+    expect(d.screen).toBe('waiting')
+    expect(d.opts?.sngId).toBe('sng_1')
+    expect(d.toast).toBeUndefined()
+  })
+
+  it('status starting -> waiting room (registration window still open)', () => {
+    const d = resolveStartParam(sng({ status: 'starting' }))
+    expect(d.screen).toBe('waiting')
+    expect(d.opts?.sngId).toBe('sng_1')
+  })
+
+  it('status running + registered -> table screen', () => {
+    const d = resolveStartParam(sng({ status: 'running', myRegistered: true }))
+    expect(d.screen).toBe('table')
+    expect(d.opts?.sngId).toBe('sng_1')
+    expect(d.opts?.tableId).toBe('sng_1')
+    expect(d.toast).toBeUndefined()
+  })
+
+  it('status running + NOT registered -> lobby with toast', () => {
+    const d = resolveStartParam(sng({ status: 'running', myRegistered: false }))
+    expect(d.screen).toBe('lobby')
+    expect(d.toast).toBeTruthy()
+  })
+
+  it('status finished -> lobby with toast', () => {
+    const d = resolveStartParam(sng({ status: 'finished' }))
+    expect(d.screen).toBe('lobby')
+    expect(d.toast).toBeTruthy()
+  })
+
+  it('status cancelled -> lobby with toast', () => {
+    const d = resolveStartParam(sng({ status: 'cancelled' }))
+    expect(d.screen).toBe('lobby')
+    expect(d.toast).toBeTruthy()
+  })
+})

@@ -9,6 +9,27 @@ const querySchema = z.object({
 })
 
 export const ledgerRoutes: FastifyPluginAsync = async (fastify) => {
+  fastify.get(
+    '/api/game-history',
+    {
+      preHandler: [authenticate],
+      config: { rateLimit: { max: 60, timeWindow: '1 minute', keyGenerator: authedRateLimitKey } },
+    },
+    async (request) => {
+      const games = await ledger.getGameHistory(request.user!.id)
+      return games.map((game) => ({
+        id: game.sng_id,
+        registeredAt: game.registered_at,
+        finishedAt: game.finished_at,
+        status: game.status,
+        buyInUatom: String(game.buyin_uatom),
+        feeUatom: String(game.fee_uatom),
+        finishPlace: game.finish_place,
+        payoutUatom: game.payout_uatom === null ? null : String(game.payout_uatom),
+      }))
+    },
+  )
+
   /**
    * GET /api/ledger?limit=50&cursor=<id>
    * Keyset pagination, newest first. Only returns entries for the calling user.
@@ -30,18 +51,30 @@ export const ledgerRoutes: FastifyPluginAsync = async (fastify) => {
         beforeId: cursor ? BigInt(cursor) : undefined,
       })
 
-      return {
-        entries: entries.map((e) => ({
-          id: String(e.id), // bigint → string
-          amountUatom: String(e.amount_uatom), // bigint → string
-          reason: e.reason,
-          refType: e.ref_type,
-          refId: e.ref_id,
-          createdAt: e.created_at,
-        })),
-        // null signals "no more pages"
-        nextCursor: entries.length === limit ? String(entries[entries.length - 1].id) : null,
+      const LABELS: Record<string, string> = {
+        deposit:        'Deposit',
+        withdrawal:     'Withdrawal',
+        withdrawal_gas: 'Network fee',
+        buyin:          'Table buy-in',
+        payout:         'Tournament winnings',
+        entry_fee:      'Tournament fee',
+        adjustment:     'Balance adjustment',
       }
+
+      function labelFor(e: (typeof entries)[number]): string {
+        if (e.reason === 'adjustment' && e.ref_type === 'sng_id' && e.amount_uatom > 0n) return 'Table refund'
+        if (e.reason === 'adjustment' && e.amount_uatom > 0n) return 'Balance credit'
+        if (e.reason === 'adjustment' && e.amount_uatom < 0n) return 'Balance deduction'
+        return LABELS[e.reason] ?? e.reason
+      }
+
+      return entries.map((e) => ({
+        id: String(e.id),
+        type: e.reason,
+        label: labelFor(e),
+        amountUatom: String(e.amount_uatom),
+        createdAt: e.created_at,
+      }))
     },
   )
 }
