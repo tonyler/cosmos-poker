@@ -1,0 +1,102 @@
+# sandbox/: run and test the whole app without Docker or Telegram
+
+A self-contained harness that boots the real stack (Postgres, Redis, migrations,
+gateway, API, free-table bots, and the built miniapp) on one machine. It also
+fakes the Telegram client so you can open the app as any test user in a
+browser or a headless Playwright script.
+
+It exists so an agent (Claude, working from a chat UI) can change the code, then
+run the app and check the result itself: screenshots, API calls, logs, and
+multi-player games.
+
+## Quick start
+
+```bash
+sandbox/sb up          # first run: initdb, migrate, seed, build UI, start services (~15s)
+sandbox/sb smoke       # health + login + WebSocket + browser render
+sandbox/sb shot alice --text          # screenshot the app as Alice, print screen text
+sandbox/sb down
+```
+
+Open `http://localhost:8088/` for the fake-Telegram launcher (pick a user).
+
+## What runs where
+
+| Piece | Port | Notes |
+|---|---|---|
+| front door (`server.ts`) | 8088 | serves built miniapp at `/poker/`, proxies `/poker/api` + `/poker/health` → API, `/poker/ws` → gateway. Same layout as prod nginx |
+| API (`packages/api`) | 3100 | real code via tsx |
+| gateway (`packages/gateway`) | 4100 ws, 4101 mgmt | real code via tsx |
+| free bots (`scripts/free-bots.ts`) | – | fill free tables created with "add bots" |
+| Postgres 16 (native) | 5544 | data in `sandbox/.data/pg`, trust auth |
+| Redis (native) | 6390 | data in `sandbox/.data/redis` |
+
+All ports and settings are in `env.sandbox`. Put overrides (for example
+`FREE_PLAY=true` or `TURN_TIMEOUT_MS=5000`) in `sandbox/env.local`, which is
+gitignored. Runtime state (DB, logs, UI build, screenshots, cached tokens) is
+in `sandbox/.data/`, also gitignored.
+
+## How the fake Telegram login works
+
+- Each fake user (`alice`, `bob`, `carol`, … in `lib/users.ts`, or any numeric
+  id) gets initData signed with the sandbox's fake bot token, exactly like
+  Telegram signs it (`lib/initdata.ts`).
+- `/sandbox/login?as=alice[&start=<sngId>]` redirects to
+  `/poker/#tgWebAppData=…`. The `@telegram-apps` SDK reads that, and the app
+  runs its normal production login (`POST /api/session`). No app code is
+  bypassed or patched.
+- The miniapp is built with `vite build --mode sandbox`. That makes it a
+  production build (no DEV mocks) whose API and WS URLs point at the front door.
+  **After UI edits, run `sb build-ui`.**
+- After API, gateway, or bot edits, run `sb restart` (or `sb restart api`).
+  Services don't hot-reload, so a running game is never restarted under you.
+
+## Commands
+
+```text
+sb up [--build]          start everything (idempotent; --build rebuilds UI)
+sb down                  stop everything, keep data
+sb restart [svc…]        gateway | api | bots | web (default: all four)
+sb status
+sb logs [svc] [-n N] [-f]
+sb build-ui
+sb migrate               migrations + seed.sql
+sb reset                 wipe sandbox/.data and start fresh
+sb smoke                 end-to-end check, exits non-zero on failure
+sb shot <user> [--click text]… [--wait ms] [--start sngId] [--out f.png] [--full] [--wide] [--text]
+sb login-url <user> [sngId]
+sb token <user>          session token (creates the user on first login; new users get the 10 ATOM welcome bonus)
+sb api <user> <METHOD> <path> [json]     e.g. sb api alice POST /api/sngs '{"buyInAtom":"1","maxPlayers":2}'
+sb credit <user> <atom>  balanced admin credit via scripts/credit.ts
+sb psql [args] / sb redis [args]
+sb test                  CI checks (build + table + miniapp unit tests)
+sb run <file.ts> [args]  run a script with the sandbox env, e.g. a scenario
+```
+
+## Scripted scenarios
+
+`lib/browser.ts` exposes `launch()`, `openAs(browser, user)` (a 390×844 phone
+viewport with console and HTTP errors collected), `shot()` and `screenText()`.
+`lib/api.ts` exposes `api(user, method, path, body)` and `token(user)`.
+
+`scenarios/heads-up.ts` is a worked example: two fresh users sit a 1 ATOM
+heads-up game and check/call through a hand in two browsers, with screenshots.
+
+```bash
+sandbox/sb run sandbox/scenarios/heads-up.ts --buyin 1 --actions 12
+```
+
+Action buttons have `data-testid="action-<fold|check|call|bet|raise>"`. Fold
+needs two taps (the second one confirms).
+
+## Known limits
+
+- No outbound internet from the agent's container: Google Fonts and robohash
+  avatars don't load, so screenshots use fallback fonts. Those failures are
+  filtered out of the reported browser errors.
+- Chain services (deposit watcher, withdrawals) are off. Use `sb credit` to fund users.
+- `/api/session` is rate-limited to 10 logins per minute per IP. `lib/api.ts`
+  caches tokens, but many fresh users in a burst will hit the limit.
+- `pnpm e2e` uses testcontainers (Docker) and isn't wired to the sandbox.
+- Seeded SNG template (`seed.sql`): 1500 chips, 10/20 blinds, 3-minute levels,
+  winner takes all. Edit it to match production if you need to.

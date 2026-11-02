@@ -4,3 +4,7 @@ dist/
 .env
 .env.*
 !.env.example
+
+# Sandbox runtime state (db, logs, builds, screenshots)
+sandbox/.data/
+sandbox/env.local
