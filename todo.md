@@ -1,58 +1,54 @@
-# To production, with on-chain deposits and withdrawals
+# To do: app features
 
-## Legal (blocks launch)
-- Real-money gambling licence for every market served, or a legal opinion that the format is allowed
-- KYC/AML: identity checks, deposit/withdrawal monitoring, sanctions screening
-- Geo-blocking for markets that aren't licensed
-- Age verification (18+ or the local minimum)
-- Terms of service, privacy policy, responsible-gambling page, complaints process
-- Self-exclusion and deposit limits in the miniapp, not only in the bot
+Found by running real tournaments in the sandbox (8 players, 4 per table,
+top-3 payout, one no-show; and again with only 3 check-ins).
 
-## Funds and wallets
-- Separate the deposit address from the withdrawal hot wallet (today one key holds both)
-- Keep most funds in cold storage or multisig; top up a small hot wallet automatically
-- Move the hot-wallet mnemonic out of env vars into a secrets manager or KMS/HSM
-- Mainnet config (`env.mainnet.example`): chain id, RPC endpoints with failover, denom, gas
-- Daily withdrawal limit in the database (today a JSON file on disk, reset on every deploy)
-- Withdrawal limits and review thresholds by amount (auto-pay small, hold large for review)
-- Turn withdrawals on in production (`WITHDRAWALS_ENABLED`, off by default)
-- Fee policy: decide who pays network fees, and show the cost before a withdrawal
+## Tournaments: bugs (fix first)
+- Wrong places and payouts: players knocked out in a heat are ranked by registration time, not by how far they got. With 2 finalists and 3 paid places, 3rd-place money went to a heat loser who simply registered first
+- A first heat with one table never finishes: its winner "advances" to a final of one, the event goes to needs_review, the prize pool is frozen and the winner waits on "You advanced!" forever. One table should be the final
+- Wallet history counts every heat as another paid game ("Won −1 ATOM" per heat), so a tournament winner looks like they lost money
+- Payout validation checks the final table's size, not how many players can actually reach it (table winners only)
+- Seat draw uses a biased shuffle (`sort` with a random comparator); use Fisher-Yates
 
-## Chain services
-- Run the deposit watcher and withdrawal worker as supervised services, with restart limits
-- Alert when the watcher lags or stops polling (`/health` reports cursor, lag, last poll)
-- Use more than one RPC provider; handle reorgs and pruned nodes
-- Resolve unmatched deposits (wrong or missing memo) from an admin screen, not only the CLI
-- Show deposit progress in the wallet (seen on chain → credited)
-- Regular on-chain solvency checks against the ledger, with alerts (cron exists; needs an owner)
+## Tournaments: decide the format
+- Heats today: each table plays to one winner, winners start fresh tables with new stacks and blinds. A second, complete engine for a classic tournament (rebalancing, merging tables, chips carry over, places by bust order) exists but is never called (`packages/tournament`, gateway tournament rooms). Adopt it or delete it
 
-## Fairness (provable on chain)
-- Verify-a-hand screen: show the seed commitment, the revealed seed and the reshuffle
-- Publish each hand's seed commitment on chain (or a daily Merkle root) so it can't be changed later
-- Downloadable hand histories
+## Tournaments: missing for players
+- Before registering: prize pool, payout split, blind levels, starting stack, and the format in one line ("table winners advance")
+- During check-in: a countdown, and checked-in count next to registered count
+- Reminders from the bot: check-in open, 1 minute left, you've been seated, you advanced
+- At the table: that it's a tournament (heat, players left, what advancing means)
+- Between heats: standings and the tables still playing, with a way to watch them
+- Results: full standings with payouts, not only my place
+- Breaks between heats (supported by the engine, no UI)
 
-## Operations
-- Admin dashboard: needs_review tables, withdrawals, unmatched deposits, user lookup, audit log
-- Monitoring and alerts: errors, latency, gateway rooms, settlement failures, solvency drift
-- Postgres backups with tested restores, point-in-time recovery, encryption at rest
-- Runbooks: stuck table, failed withdrawal, chain halt, RPC outage, key compromise
-- Staging environment on testnet that mirrors production
+## Tournaments: missing for organizers
+- Choose payout split, blind speed and how many advance per table (only "per table" today)
+- Cancel and refund before the start
+- Decide who may create real-money tournaments (anyone can today) and whether the house takes a fee (0 today)
+- Late registration or re-entry: yes or no
 
-## Scale and reliability
-- More than one gateway process (today all rooms live in one process's memory)
-- Redis with persistence and failover (sessions, room snapshots, locks)
-- Load test: many tables, reconnect storms, slow clients
-- Zero-downtime deploys that don't drop live hands
+## Tables (Sit & Go and free tables)
+- Players can't create tables in production: creating a table is admin-only once `ADMIN_TELEGRAM_ID` is set, but the Create tab offers it to everyone
+- Payout split and blind speed per table (one template for all today)
+- Time bank, sit out, and pre-actions (fold / check / call in advance)
+- Show or muck at showdown
+- Watch a table without playing
+- Sounds, with a mute setting
 
-## Security
-- External security audit: ledger, withdrawal flow, auth, gateway protocol
-- Rate limiting and message-size limits on the WebSocket gateway
-- Content-Security-Policy; self-host fonts and avatars (no Google Fonts, no robohash)
-- Collusion and bot detection (shared IPs, chip dumping, impossible timing)
-- Dependency and secret scanning in CI
+## History and fairness
+- Hand history: past hands, replay a hand
+- Verify a hand: show the seed commitment and the revealed seed, and replay the shuffle
+- Deposits are missing from wallet history; tournament entries need their own label
 
-## Product
-- Real lobby flow tested in the Telegram client on iOS and Android
-- Haptics checked inside Telegram
-- Tournament formats finalised (blind structures, payouts, late registration)
-- Support channel inside the miniapp
+## Player
+- Profile: hands played, wins, results over time
+- Leaderboards (weekly, by tournament points)
+- Invite to a table or tournament with a share link
+- Languages beyond English
+
+## Quality
+- Test in the Telegram app on iOS and Android: safe areas, small screens (375 × 667), haptics
+- A full 60-player tournament under load (10 tables at once)
+- Turn the sandbox tournament run into a scenario in `sandbox/scenarios/` and a CI test
+- Error reporting from the miniapp (crashes, failed actions)
