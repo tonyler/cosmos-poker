@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import type { Pool } from 'pg'
-import { withSerializable } from '@poker/ledger'
+import { getAvailableBalance, withSerializable } from '@poker/ledger'
 import type { SngTemplate, Sng, SngRegistration, SngDetail, BlindLevelSpec, PayoutSpec, TournamentPhaseSpec, TournamentFormat } from './types.js'
 import { SngError } from './types.js'
 
@@ -609,22 +609,8 @@ export async function register(
     const fee = BigInt(template.fee_uatom)
     const total = buyin + fee
 
-    const { rows: [balRow] } = await client.query<{ available: bigint }>(
-      `SELECT
-         COALESCE((SELECT SUM(amount_uatom) FROM ledger_entries WHERE user_id = $1), 0)::bigint
-         - COALESCE((
-           SELECT SUM(t.buyin_uatom + t.fee_uatom)
-           FROM sng_registrations r
-           JOIN sngs rs ON rs.id = r.sng_id
-           JOIN sng_templates t ON t.id = rs.template_id
-           WHERE r.user_id = $1 AND r.unregistered_at IS NULL AND rs.status IN ('registering', 'checkin')
-             -- Event entries are paid immediately; ordinary SNG entries are
-             -- reservations until their table fills.
-             AND rs.tournament_type <> 'event'
-         ), 0)::bigint AS available`,
-      [userId],
-    )
-    if (!opts.skipBalanceCheck && BigInt(balRow.available) < total) {
+    const available = await getAvailableBalance(userId, client)
+    if (!opts.skipBalanceCheck && available < total) {
       throw new SngError('Insufficient balance', 'INSUFFICIENT_BALANCE')
     }
 

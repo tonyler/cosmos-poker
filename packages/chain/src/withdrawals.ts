@@ -21,20 +21,12 @@ export class WithdrawalError extends Error {
       | 'BELOW_MIN'
       | 'INVALID_ADDRESS'
       | 'WRONG_PREFIX'
-      | 'FEE_EXCEEDS_AMOUNT'
       | 'INSUFFICIENT_BALANCE'
       | 'TOO_MANY_PENDING',
   ) {
     super(message)
     this.name = 'WithdrawalError'
   }
-}
-
-function fmtAtom(uatom: bigint | number): string {
-  const n = BigInt(uatom)
-  const whole = n / 1_000_000n
-  const frac = (n % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '')
-  return frac ? `${whole}.${frac}` : `${whole}`
 }
 
 function validateAddress(addr: string, expectedPrefix = 'cosmos'): void {
@@ -73,7 +65,7 @@ export async function requestWithdrawal(
 
   if (amountUatom < BigInt(config.minWithdrawalUatom)) {
     throw new WithdrawalError(
-      `Minimum withdrawal is ${fmtAtom(config.minWithdrawalUatom)} ATOM (you entered ${fmtAtom(amountUatom)} ATOM)`,
+      `Minimum withdrawal is ${ledger.formatAtom(config.minWithdrawalUatom)} ATOM (you entered ${ledger.formatAtom(amountUatom)} ATOM)`,
       'BELOW_MIN',
     )
   }
@@ -111,21 +103,10 @@ export async function requestWithdrawal(
         }
 
         // 2. Balance check
-        const { rows: balRows } = await client.query<{ balance: bigint }>(
-          `SELECT
-             COALESCE((SELECT SUM(amount_uatom) FROM ledger_entries WHERE user_id = $1), 0)::bigint
-             - COALESCE((
-               SELECT SUM(t.buyin_uatom + t.fee_uatom)
-               FROM sng_registrations r
-               JOIN sngs s ON s.id = r.sng_id
-               JOIN sng_templates t ON t.id = s.template_id
-               WHERE r.user_id = $1 AND r.unregistered_at IS NULL AND s.status = 'registering'
-             ), 0)::bigint AS balance`,
-          [userId],
-        )
-        if (balRows[0].balance < amountUatom) {
+        const balance = await ledger.getAvailableBalance(userId, client)
+        if (balance < amountUatom) {
           throw new WithdrawalError(
-            `Insufficient balance: you have ${fmtAtom(balRows[0].balance)} ATOM, tried to withdraw ${fmtAtom(amountUatom)} ATOM`,
+            `Insufficient balance: you have ${ledger.formatAtom(balance)} ATOM, tried to withdraw ${ledger.formatAtom(amountUatom)} ATOM`,
             'INSUFFICIENT_BALANCE',
           )
         }

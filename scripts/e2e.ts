@@ -141,8 +141,9 @@ async function connectAndAuth(
 
 /**
  * Drive both players to completion.
- * Strategy: always call/check; go all-in only when that's the only option.
- * Never folds. Resolves with [finished1, finished2] messages.
+ * Strategy: all-in whenever possible, else call/check, so a heads-up game ends
+ * in a hand or two (call/check-only can take minutes). Never folds.
+ * Resolves with [finished1, finished2] messages.
  */
 function playToFinish(
   ws0: WebSocket,
@@ -170,9 +171,9 @@ function playToFinish(
         const hasCheck = actions.some(a => a.action === 'check')
         const hasAllin = actions.some(a => a.action === 'allin')
 
-        const action = hasCall ? 'call'
+        const action = hasAllin ? 'allin'
+          : hasCall ? 'call'
           : hasCheck ? 'check'
-          : hasAllin ? 'allin'
           : actions[0]!.action
 
         ws.send(JSON.stringify({ type: 'action', tableId, seq: msg['seq'], action }))
@@ -218,6 +219,7 @@ beforeAll(async () => {
   recordResultsCalls = []
   const realSvc = createSngService(pool)
   const sngService: SngService = {
+    ...realSvc,
     recordResults: async (sngId, placements) => {
       recordResultsCalls.push({ sngId, placements })
       return realSvc.recordResults(sngId, placements)
@@ -486,7 +488,7 @@ describe('Part 3: end-to-end invariants', () => {
     // Fresh gateway restart: call recoverRooms
     const freshSvc = createSngService(pool)
     const freshRedis = new Redis(inject('redisUrl'))
-    await recoverRooms(pool, freshRedis, freshSvc, silentLogger)
+    await recoverRooms(pool, freshRedis, freshSvc, silentLogger, gateway)
     await freshRedis.quit()
 
     // No hand_history → needs_review (not silently lost)
@@ -526,7 +528,7 @@ describe('Part 3: end-to-end invariants', () => {
     // Fresh restart
     const freshSvc = createSngService(pool)
     const freshRedis = new Redis(inject('redisUrl'))
-    await recoverRooms(pool, freshRedis, freshSvc, silentLogger)
+    await recoverRooms(pool, freshRedis, freshSvc, silentLogger, gateway)
     await freshRedis.quit()
 
     // room_registry → finished

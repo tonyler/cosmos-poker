@@ -63,6 +63,10 @@ describe('Tournament creation API', () => {
     expect(stored.tournament_format.version).toBe(1)
     expect(stored.registration_closes_at.toISOString()).toBe(payload.registrationClosesAt)
     expect(BigInt(stored.prize_pool_uatom)).toBe(0n)
+
+    // The entry is paid now, so it must not also be held back as a reservation.
+    const me = JSON.parse((await app.inject({ method: 'GET', url: '/api/me', headers: { authorization: `Bearer ${token}` } })).payload)
+    expect(me.availableBalanceUatom).toBe(me.balanceUatom)
   })
 
   it('rejects an invalid deadline order before creating or charging an event', async () => {

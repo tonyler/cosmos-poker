@@ -31,7 +31,7 @@ export const ledgerRoutes: FastifyPluginAsync = async (fastify) => {
   )
 
   /**
-   * GET /api/ledger?limit=50&cursor=<id>
+   * GET /api/ledger?limit=50&cursor=<id> → { entries, nextCursor }
    * Keyset pagination, newest first. Only returns entries for the calling user.
    */
   fastify.get(
@@ -68,13 +68,17 @@ export const ledgerRoutes: FastifyPluginAsync = async (fastify) => {
         return LABELS[e.reason] ?? e.reason
       }
 
-      return entries.map((e) => ({
-        id: String(e.id),
-        type: e.reason,
-        label: labelFor(e),
-        amountUatom: String(e.amount_uatom),
-        createdAt: e.created_at,
-      }))
+      return {
+        entries: entries.map((e) => ({
+          id: String(e.id),
+          type: e.reason,
+          label: labelFor(e),
+          amountUatom: String(e.amount_uatom),
+          createdAt: e.created_at,
+        })),
+        // A full page may have more behind it; pass this back as ?cursor=.
+        nextCursor: entries.length === limit ? String(entries[entries.length - 1]!.id) : null,
+      }
     },
   )
 }

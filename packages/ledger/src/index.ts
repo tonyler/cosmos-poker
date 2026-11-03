@@ -178,6 +178,41 @@ export async function getBalance(userId: string): Promise<bigint> {
   return rows[0].balance
 }
 
+/** Exact uatom → ATOM text, trailing zeros trimmed: 1_500_000n → "1.5". */
+export function formatAtom(uatom: bigint | number | string): string {
+  const n = BigInt(uatom)
+  const sign = n < 0n ? '-' : ''
+  const abs = n < 0n ? -n : n
+  const frac = (abs % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '')
+  return `${sign}${abs / 1_000_000n}${frac ? `.${frac}` : ''}`
+}
+
+/**
+ * What a player can spend: their ledger balance minus open table registrations.
+ * Table (SNG) entries are reservations charged when the table fills; event
+ * entries are charged at registration, so they are already in the ledger sum.
+ * The one definition used by registration, withdrawals and /api/me.
+ */
+export async function getAvailableBalance(
+  userId: string,
+  db: { query: PoolClient['query'] } = pool(),
+): Promise<bigint> {
+  const { rows } = await db.query<{ available: bigint }>(
+    `SELECT
+       COALESCE((SELECT SUM(amount_uatom) FROM ledger_entries WHERE user_id = $1), 0)::bigint
+       - COALESCE((
+         SELECT SUM(t.buyin_uatom + t.fee_uatom)
+         FROM sng_registrations r
+         JOIN sngs s ON s.id = r.sng_id
+         JOIN sng_templates t ON t.id = s.template_id
+         WHERE r.user_id = $1 AND r.unregistered_at IS NULL
+           AND s.status = 'registering' AND s.tournament_type <> 'event'
+       ), 0)::bigint AS available`,
+    [userId],
+  )
+  return BigInt(rows[0].available)
+}
+
 /**
  * Give a player their one-time 10 ATOM welcome balance.
  *

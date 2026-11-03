@@ -17,6 +17,6 @@ Telegram) and lets you open the real miniapp as fake users. See
 After changing code:
 - miniapp (`apps/miniapp`): `sandbox/sb build-ui`, then check with `sandbox/sb shot <user> --text`
 - API, gateway or bots: `sandbox/sb restart`, then `sandbox/sb logs <svc>`
-- before finishing: `sandbox/sb smoke` and `sandbox/sb test` (the same checks as CI)
+- before finishing: `sandbox/sb smoke` and `sandbox/sb test --all` (every suite CI runs, no Docker needed)
 
 Show the user screenshots of UI changes (they land in `sandbox/.data/shots/`).

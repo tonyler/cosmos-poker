@@ -69,7 +69,8 @@ sb token <user>          session token (creates the user on first login; new use
 sb api <user> <METHOD> <path> [json]     e.g. sb api alice POST /api/sngs '{"buyInAtom":"1","maxPlayers":2}'
 sb credit <user> <atom>  balanced admin credit via scripts/credit.ts
 sb psql [args] / sb redis [args]
-sb test                  CI checks (build + table + miniapp unit tests)
+sb test [--all]          CI checks (build + table + miniapp unit tests); --all adds every
+                         database suite, admin and e2e against the sandbox's servers
 sb run <file.ts> [args]  run a script with the sandbox env, e.g. a scenario
 ```
 
@@ -97,6 +98,7 @@ needs two taps (the second one confirms).
 - Chain services (deposit watcher, withdrawals) are off. Use `sb credit` to fund users.
 - `/api/session` is rate-limited to 10 logins per minute per IP. `lib/api.ts`
   caches tokens, but many fresh users in a burst will hit the limit.
-- `pnpm e2e` uses testcontainers (Docker) and isn't wired to the sandbox.
+- Database suites use Docker by default; `sb test --all` (or `TEST_PG_URL` /
+  `TEST_REDIS_URL`, see `scripts/test-stack.ts`) runs them without it.
 - Seeded SNG template (`seed.sql`): 1500 chips, 10/20 blinds, 3-minute levels,
   winner takes all. Edit it to match production if you need to.

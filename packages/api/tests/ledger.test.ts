@@ -108,7 +108,7 @@ describe('GET /api/ledger', () => {
     let cursor: string | null = null
 
     // Collect all pages
-    for (let page = 0; page < 4; page++) {
+    for (let page = 0; page < 5; page++) {
       const url = cursor ? `/api/ledger?limit=5&cursor=${cursor}` : '/api/ledger?limit=5'
       const res = await app.inject({
         method: 'GET',
@@ -122,9 +122,11 @@ describe('GET /api/ledger', () => {
       if (!cursor) break
     }
 
-    // All 12 entries must be present, no duplicates
-    expect(allIds).toHaveLength(12)
-    expect(new Set(allIds).size).toBe(12)
+    // Every entry exactly once (login may add a welcome bonus on top of the 12)
+    const count = (await ledger.getLedgerEntries(user!.id, { limit: 100 })).length
+    expect(count).toBeGreaterThanOrEqual(12)
+    expect(allIds).toHaveLength(count)
+    expect(new Set(allIds).size).toBe(count)
     // nextCursor should be null after last page
     expect(cursor).toBeNull()
   })

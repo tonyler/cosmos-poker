@@ -567,7 +567,7 @@ describe('Gateway', () => {
     const freshSngService = makeSngService()
 
     // 4. Call recoverRooms
-    await recoverRooms(pool, redis, freshSngService, silentLogger)
+    await recoverRooms(pool, redis, freshSngService, silentLogger, gateway)
 
     // 5. Assert results were recorded with correct placements
     expect(freshSngService.recordResultsCalls).toHaveLength(1)
@@ -579,10 +579,10 @@ describe('Gateway', () => {
     ws1.close()
   })
 
-  it('crash recovery: no hand history or snapshot → SNG force-cancelled and refunded', async () => {
+  it('crash recovery: no hand history or snapshot → room marked needs_review, nothing auto-refunded', async () => {
     // Simulate crash mid-tournament: room_registry says 'running' but no hand was ever
     // completed so there is no hand_history and no Redis snapshot.
-    // recoverRooms must force-cancel the SNG (refunding players) instead of leaving it stuck.
+    // recoverRooms must not guess: it flags the room for an operator and moves no money.
     const { tableId, sngId } = await createRoomWithUsers(gateway)
 
     // Destroy the in-memory room without touching room_registry (simulates kill -9)
@@ -599,20 +599,20 @@ describe('Gateway', () => {
     await redis.del(`room:snapshot:${tableId}`)
 
     const freshSngService = makeSngService()
-    await recoverRooms(pool, redis, freshSngService, silentLogger)
+    await recoverRooms(pool, redis, freshSngService, silentLogger, gateway)
 
     // No placements to recover → recordResults must NOT be called
     expect(freshSngService.recordResultsCalls).toHaveLength(0)
 
-    // cancelSng must have been called to refund players
-    expect(freshSngService.cancelSngCalls).toContain(sngId)
+    // No automatic cancel/refund either
+    expect(freshSngService.cancelSngCalls).not.toContain(sngId)
 
-    // room_registry must be cancelled
+    // room_registry is flagged for review
     const { rows: reg } = await pool.query(
       `SELECT status FROM room_registry WHERE table_id = $1`,
       [tableId],
     )
-    expect(reg[0].status).toBe('cancelled')
+    expect(reg[0].status).toBe('needs_review')
   })
 
   it('stale seq is rejected with {type:"rejected",reason:"stale"}', async () => {

@@ -16,7 +16,7 @@
 #   sandbox/sb credit <user> <atom>                 credit ATOM via scripts/credit.ts
 #   sandbox/sb psql [args]       psql into the sandbox DB
 #   sandbox/sb redis [args]      redis-cli into the sandbox Redis
-#   sandbox/sb test              CI checks: build + table + miniapp unit tests
+#   sandbox/sb test [--all]      CI checks: build + table + miniapp unit tests (--all: every DB suite too, no Docker)
 #   sandbox/sb run <file.ts> [args]     run a script (e.g. a scenario) with the sandbox env
 set -euo pipefail
 
@@ -239,7 +239,18 @@ case $cmd in
     # Same steps as .github/workflows/verify.yml, without the sandbox's NODE_ENV leaking in.
     env -u NODE_ENV pnpm -r build
     env -u NODE_ENV pnpm --filter @poker/table test
-    env -u NODE_ENV pnpm --filter @poker/miniapp test ;;
+    env -u NODE_ENV pnpm --filter @poker/miniapp test
+    if [ "${1:-}" = "--all" ]; then
+      # The db-tests CI job, against the sandbox's servers instead of service
+      # containers (fresh database per suite, Redis db 15). See scripts/test-stack.ts.
+      pg_up; redis_up
+      export TEST_PG_URL="postgres://postgres@127.0.0.1:$SANDBOX_PG_PORT/postgres"
+      export TEST_REDIS_URL="redis://127.0.0.1:$SANDBOX_REDIS_PORT/15"
+      env -u NODE_ENV pnpm --filter "./packages/*" --filter @poker/bot --workspace-concurrency=1 test
+      env -u NODE_ENV pnpm test:admin
+      env -u NODE_ENV pnpm e2e
+      say "all suites passed"
+    fi ;;
   help|-h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command: $cmd (try: sandbox/sb help)" ;;
 esac

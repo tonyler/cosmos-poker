@@ -14,8 +14,9 @@ import {
 let stopContainer: () => Promise<void>
 
 beforeAll(async () => {
+  // TEST_REDIS_URL uses a server you already run (see scripts/test-stack.ts).
+  if (process.env.TEST_REDIS_URL) return initRedis(process.env.TEST_REDIS_URL)
   const { RedisContainer } = await import('@testcontainers/redis')
-  console.log('[session] Starting Redis container…')
   const container = await new RedisContainer('redis:7-alpine').start()
   initRedis(container.getConnectionUrl())
   stopContainer = () => container.stop()

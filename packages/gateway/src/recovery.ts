@@ -82,9 +82,9 @@ async function recoverOne(
         log.info({ tableId, sngId }, 'Recovery: room restored from snapshot')
         return
       }
-      log.warn({ tableId, sngId }, 'Recovery: snapshot found but no table_config — falling through to cancel')
+      log.warn({ tableId, sngId }, 'Recovery: snapshot found but no table_config; marking needs_review')
     } catch (err) {
-      log.error({ err, tableId, sngId }, 'Recovery: snapshot restore failed — falling through to cancel')
+      log.error({ err, tableId, sngId }, 'Recovery: snapshot restore failed; marking needs_review')
     }
   }
 

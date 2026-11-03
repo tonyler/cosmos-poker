@@ -1,4 +1,4 @@
-import type { MeResponse, SngInfo, WithdrawalRow, LedgerEntry, GameHistoryItem } from '../types.js'
+import type { MeResponse, SngInfo, WithdrawalRow, GameHistoryItem } from '../types.js'
 
 const BASE = import.meta.env.VITE_API_BASE ?? ''
 
@@ -60,9 +60,6 @@ export const api = {
       token,
       body: JSON.stringify({ amountUatom, toAddress, idempotencyKey }),
     }),
-
-  ledger: (token: string, cursor?: string) =>
-    req<LedgerEntry[]>('/api/ledger' + (cursor ? `?cursor=${cursor}` : ''), { token }),
 
   gameHistory: (token: string) =>
     req<GameHistoryItem[]>('/api/game-history', { token }),

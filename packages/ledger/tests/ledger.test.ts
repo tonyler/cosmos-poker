@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { inject } from 'vitest'
 import {
+  formatAtom,
   checkSolvency,
   close,
   createUser,
@@ -218,5 +219,15 @@ describe('checkSolvency', () => {
     const after = (await checkSolvency()).totalLedger
     // +amount and -amount net to 0 → totalLedger unchanged
     expect(after - before).toBe(0n)
+  })
+})
+
+describe('formatAtom', () => {
+  it('formats exactly, trimming trailing zeros', () => {
+    expect(formatAtom(0n)).toBe('0')
+    expect(formatAtom(1_500_000n)).toBe('1.5')
+    expect(formatAtom(1_000n)).toBe('0.001')
+    expect(formatAtom('9007199254740993000001')).toBe('9007199254740993.000001')
+    expect(formatAtom(-2_500n)).toBe('-0.0025')
   })
 })
