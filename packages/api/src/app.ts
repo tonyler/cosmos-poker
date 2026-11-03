@@ -101,7 +101,7 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
   })
 
   // ── Routes ────────────────────────────────────────────────────────────────
-  await fastify.register(healthRoutes)
+  await fastify.register(healthRoutes, { pool: sngPool })
   await fastify.register(sessionRoutes, { appConfig: config })
   await fastify.register(meRoutes, { appConfig: config, pool: sngPool })
   await fastify.register(ledgerRoutes)

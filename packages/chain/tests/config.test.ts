@@ -19,7 +19,7 @@ describe('loadConfig', () => {
   it('parses valid config with defaults', () => {
     const cfg = loadConfig({ ...BASE, RPC_URL: 'https://rpc.example.com' })
     expect(cfg.RPC_URL).toBe('https://rpc.example.com')
-    expect(cfg.POLL_INTERVAL_MS).toBe(60_000)
+    expect(cfg.POLL_INTERVAL_MS).toBe(6_000)
     expect(cfg.WITHDRAWAL_MNEMONIC).toBeUndefined()
   })
 })

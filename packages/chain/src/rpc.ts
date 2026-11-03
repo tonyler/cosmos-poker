@@ -12,10 +12,6 @@ export async function createRpcAdapter(
   const client = await StargateClient.connect(rpcUrl)
   return {
     getHeight: () => client.getHeight(),
-    getTxsAtHeight: async (height) => {
-      const txs = await client.searchTx(`tx.height=${height}`)
-      return txs.map(indexedTxToTxData)
-    },
     getIncomingTxs: async (afterHeight, throughHeight, recipient) => {
       // `txSearchAll` (used by CosmJS searchTx) paginates internally. Constrain
       // both bounds so a transaction arriving during this poll belongs to the

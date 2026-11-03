@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import { buildApp } from '../src/app.js'
-import type { Config } from '../src/config.js'
+import { loadConfig, type Config } from '../src/config.js'
 
 // ─── initData signing ────────────────────────────────────────────────────────
 
@@ -35,29 +35,23 @@ export function makeInitData(telegramId: number, extra: Record<string, string> =
 
 // ─── App factory ─────────────────────────────────────────────────────────────
 
+/** The real config schema with test values, so new settings get their defaults here too. */
 export function makeConfig(databaseUrl: string, redisUrl: string): Config {
-  return {
+  return loadConfig({
     DATABASE_URL: databaseUrl,
     REDIS_URL: redisUrl,
     TELEGRAM_BOT_TOKEN: TEST_BOT_TOKEN,
     DEPOSIT_ADDRESS: TEST_DEPOSIT_ADDRESS,
-    PORT: 3000,
     HOST: '127.0.0.1',
     NODE_ENV: 'test',
     LOG_LEVEL: 'silent',
     // In unit tests, SNG registration never fully fills so this URL is never
     // actually called. The e2e suite wires onSngStarted in-process instead.
     GATEWAY_MGMT_URL: 'http://127.0.0.1:4001',
-    TURN_TIMEOUT_MS: 30_000,
-    SOLVENCY_INTERVAL_MS: 300_000,
-    SOLVENCY_DRIFT_THRESHOLD: 0,
-    BECH32_PREFIX: 'cosmos',
-    MIN_WITHDRAWAL_UATOM: 1_000_000,
-    WITHDRAWAL_FEE_UATOM: 2_500,
-    MAX_PENDING_PER_USER: 3,
-    WITHDRAWALS_ENABLED: true,
-    // RPC_URL intentionally absent — solvency cron does not start in tests
-  }
+    MIN_WITHDRAWAL_UATOM: '1000000',
+    WITHDRAWALS_ENABLED: 'true',
+    // RPC_URL intentionally absent: the solvency cron does not start in tests
+  })
 }
 
 export async function buildTestApp(databaseUrl: string, redisUrl: string): Promise<FastifyInstance> {

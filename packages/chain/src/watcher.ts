@@ -2,7 +2,7 @@ import type { Pool } from 'pg'
 import * as ledger from '@poker/ledger'
 import { extractDeposits, depositIdempotencyKey } from './decoder.js'
 import { insertUnmatched } from './unmatched.js'
-import { updateStatus } from './status.js'
+import { getLastHeight, recordPoll } from './cursor.js'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Deposit, Lock, Logger, RpcAdapter, WatcherConfig } from './types.js'
 
@@ -14,26 +14,32 @@ export interface WatcherDeps {
   log: Logger
 }
 
+const MAX_BACKOFF_MS = 60_000
+
 /**
- * Infinite poll loop. Never resolves. Designed to run for the process lifetime.
- * Use pollOnce() in tests.
+ * Poll forever. Runs for the process lifetime; tests use pollOnce().
+ * On errors the delay doubles per consecutive failure, capped at a minute.
  */
 export async function runWatcher(deps: WatcherDeps): Promise<never> {
+  let failures = 0
   while (true) {
     try {
       await pollOnce(deps)
+      failures = 0
     } catch (e) {
-      deps.log.error({ err: e }, 'Watcher poll failed — will retry after back-off')
-      await sleep(deps.config.pollIntervalMs * 3) // extra back-off on unexpected errors
-      continue
+      failures++
+      deps.log.error({ err: e, failures }, 'Watcher poll failed; retrying')
     }
-    await sleep(deps.config.pollIntervalMs)
+    const delay = failures === 0
+      ? deps.config.pollIntervalMs
+      : Math.min(MAX_BACKOFF_MS, deps.config.pollIntervalMs * 2 ** failures)
+    await sleep(delay)
   }
 }
 
 /**
- * Single poll iteration. Exported for testing.
- * Returns the number of blocks processed in this iteration.
+ * One poll: credit every deposit between the cursor and the chain head, then
+ * advance the cursor. Returns the number of blocks covered.
  */
 export async function pollOnce(deps: WatcherDeps): Promise<number> {
   const { rpc, pool, lock, config, log } = deps
@@ -44,47 +50,30 @@ export async function pollOnce(deps: WatcherDeps): Promise<number> {
     return 0
   }
 
-  let processed = 0
   try {
     const chainHeight = await rpc.getHeight()
-    const { rows: cursorRows } = await pool.query<{ last_height: string }>(
-      'SELECT last_height FROM chain_cursor WHERE id = 1',
-    )
-    if (!cursorRows[0]) throw new Error('chain_cursor not initialised — run migrations')
-    const lastHeight = Number(cursorRows[0].last_height)
+    const lastHeight = await getLastHeight(pool)
+    if (lastHeight >= chainHeight) {
+      await recordPoll(pool, lastHeight, chainHeight)
+      return 0
+    }
 
-    updateStatus({
-      lastHeight,
-      chainHeight,
-      lagBlocks: chainHeight - lastHeight,
-      lastPollAt: new Date(),
-    })
-
-    if (lastHeight >= chainHeight) return 0
-
-    // Fast path: ask the transaction index only for transfers addressed to the
-    // custody wallet, bounded by our durable cursor. This replaces one RPC
-    // search per block while preserving the same crash-safe cursor contract.
-    // If the indexer is unavailable, this throws and the cursor is not moved.
+    // One indexed search for transfers to the custody wallet, bounded by the
+    // durable cursor. If the indexer is unavailable this throws and the cursor
+    // stays put.
     const txs = await rpc.getIncomingTxs(lastHeight, chainHeight, config.depositAddress)
     for (const tx of txs) {
       const deposits = extractDeposits(tx, config.depositAddress, log, config.denom)
       for (const deposit of deposits) await processDeposit(deposit, tx.height, pool, log)
     }
     await lock.renew()
-    // Advance only after every matching credit/unmatched record is committed.
-    // Replaying this interval after a crash is harmless: all inserts use
-    // deterministic idempotency keys.
-    await pool.query(
-      'UPDATE chain_cursor SET last_height = $1, updated_at = now() WHERE id = 1',
-      [chainHeight],
-    )
-    processed = chainHeight - lastHeight
+    // Advance only after every credit/unmatched record is committed. Replaying
+    // an interval after a crash is harmless: inserts use idempotency keys.
+    await recordPoll(pool, chainHeight, chainHeight)
+    return chainHeight - lastHeight
   } finally {
     await lock.release()
   }
-
-  return processed
 }
 
 // ─── Internal ────────────────────────────────────────────────────────────────

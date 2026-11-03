@@ -51,8 +51,8 @@ const schema = z.object({
 export type Config = z.infer<typeof schema>
 
 /** Validate env vars at startup. Crashes loudly on missing/invalid values. */
-export function loadConfig(): Config {
-  const result = schema.safeParse(process.env)
+export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
+  const result = schema.safeParse(env)
   if (!result.success) {
     console.error('[config] Missing or invalid environment variables:')
     console.error(result.error.flatten().fieldErrors)

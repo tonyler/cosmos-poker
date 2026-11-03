@@ -249,7 +249,7 @@ describe('admin_actions audit log', () => {
     const uniqueHash = `AUDIT${Date.now()}`
     await insertUnmatched(
       pool,
-      { txhash: uniqueHash, msgIndex: 0, subIndex: 0, fromAddress: 'cosmos1from', amount: 1_000n, memo: null },
+      { txhash: uniqueHash, msgIndex: 0, subIndex: 0, fromAddress: 'cosmos1from', amount: 1_000n, memo: '' },
       999,
     )
     const { rows: dRows } = await pool.query(`SELECT id FROM unmatched_deposits WHERE txhash = $1`, [uniqueHash])

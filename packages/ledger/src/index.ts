@@ -125,9 +125,10 @@ let _houseUserId: string | null = null
 // ─── Public API ──────────────────────────────────────────────────────────────
 
 /** Returns the UUID of the special house account (telegram_id = 0). */
-export async function getHouseUserId(): Promise<string> {
+/** The house account's id (cached; it never changes). Pass a client to read it inside a transaction. */
+export async function getHouseUserId(db: { query: PoolClient['query'] } = pool()): Promise<string> {
   if (_houseUserId) return _houseUserId
-  const { rows } = await pool().query<{ id: string }>(
+  const { rows } = await db.query<{ id: string }>(
     'SELECT id FROM users WHERE telegram_id = 0',
   )
   if (!rows[0]) throw new Error('House account not found — run migrations')

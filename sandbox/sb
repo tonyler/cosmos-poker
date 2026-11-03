@@ -238,6 +238,7 @@ case $cmd in
     cd "$ROOT"
     # Same steps as .github/workflows/verify.yml, without the sandbox's NODE_ENV leaking in.
     env -u NODE_ENV pnpm -r build
+    env -u NODE_ENV pnpm typecheck:scripts
     env -u NODE_ENV pnpm --filter @poker/table test
     env -u NODE_ENV pnpm --filter @poker/miniapp test
     if [ "${1:-}" = "--all" ]; then

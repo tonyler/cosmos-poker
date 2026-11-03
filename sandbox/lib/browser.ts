@@ -11,14 +11,15 @@ import { createRequire } from 'node:module'
 import { execSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Browser, BrowserContext, Page } from 'playwright'
+// Types only: the preinstalled `playwright` is loaded at runtime (playwright-core never downloads browsers).
+import type { Browser, BrowserContext, Page } from 'playwright-core'
 import { resolveUser } from './users.js'
 import { WEB } from './api.js'
 
 const STATE = process.env.SANDBOX_STATE ?? path.resolve(import.meta.dirname, '../.data')
 export const SHOTS = path.join(STATE, 'shots')
 
-function loadPlaywright(): typeof import('playwright') {
+function loadPlaywright(): typeof import('playwright-core') {
   const req = createRequire(import.meta.url)
   try { return req('playwright') } catch { /* fall through to global install */ }
   const globalRoot = execSync('npm root -g', { encoding: 'utf8' }).trim()

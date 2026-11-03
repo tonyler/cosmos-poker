@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import type { Pool } from 'pg'
-import { getAvailableBalance, withSerializable } from '@poker/ledger'
+import { getAvailableBalance, getHouseUserId, withSerializable } from '@poker/ledger'
 import type { SngTemplate, Sng, SngRegistration, SngDetail, BlindLevelSpec, PayoutSpec, TournamentPhaseSpec, TournamentFormat } from './types.js'
 import { SngError } from './types.js'
 
@@ -245,11 +245,11 @@ async function settleUnderfilledEvents(pool: Pool): Promise<void> {
       await settleNoShowWinner(pool, event.id, checked[0]!.user_id)
     } else if (checked.length === 0) {
       const { rows: [template] } = await pool.query<any>(`SELECT t.buyin_uatom FROM sngs s JOIN sng_templates t ON t.id=s.template_id WHERE s.id=$1`, [event.id])
-      const { rows: [house] } = await pool.query<any>(`SELECT id FROM users WHERE telegram_id = 0`)
+      const houseId = await getHouseUserId(pool)
       for (const reg of regs) await pool.query(
         `INSERT INTO ledger_entries (user_id,amount_uatom,reason,ref_type,ref_id,idempotency_key)
          VALUES ($1,$2,'buyin','sng_id',$3,$4) ON CONFLICT (idempotency_key) DO NOTHING`,
-        [house.id, String(template.buyin_uatom), event.id, `buyin_pool:${event.id}:${reg.user_id}`],
+        [houseId, String(template.buyin_uatom), event.id, `buyin_pool:${event.id}:${reg.user_id}`],
       )
       await pool.query(`UPDATE sngs SET status = 'finished', finished_at = now() WHERE id = $1 AND status = 'starting'`, [event.id])
     }
@@ -265,18 +265,18 @@ async function settleNoShowWinner(pool: Pool, eventId: string, winnerId: string)
     )
     if (!event || event.status !== 'starting') return
     const { rows: regs } = await client.query<any>(`SELECT user_id FROM sng_registrations WHERE sng_id=$1 AND unregistered_at IS NULL ORDER BY registered_at`, [eventId])
-    const { rows: [house] } = await client.query<any>(`SELECT id FROM users WHERE telegram_id=0`)
+    const houseId = await getHouseUserId(client)
     const poolAmount = BigInt(event.prize_pool_uatom)
     for (const reg of regs) await client.query(
       `INSERT INTO ledger_entries (user_id,amount_uatom,reason,ref_type,ref_id,idempotency_key)
        VALUES ($1,$2,'buyin','sng_id',$3,$4) ON CONFLICT (idempotency_key) DO NOTHING`,
-      [house.id, String(event.buyin_uatom), eventId, `buyin_pool:${eventId}:${reg.user_id}`],
+      [houseId, String(event.buyin_uatom), eventId, `buyin_pool:${eventId}:${reg.user_id}`],
     )
     if (poolAmount > 0n) await client.query(
       `INSERT INTO ledger_entries (user_id,amount_uatom,reason,ref_type,ref_id,idempotency_key)
        VALUES ($1,$2,'payout','sng_id',$3,$4),($5,$6,'payout','sng_id',$3,$7)
        ON CONFLICT (idempotency_key) DO NOTHING`,
-      [winnerId, String(poolAmount), eventId, `payout:${eventId}:${winnerId}`, house.id, String(-poolAmount), `payout_house:${eventId}:${winnerId}`],
+      [winnerId, String(poolAmount), eventId, `payout:${eventId}:${winnerId}`, houseId, String(-poolAmount), `payout_house:${eventId}:${winnerId}`],
     )
     let nextPlace = 2
     for (const reg of regs) {
@@ -630,12 +630,12 @@ export async function register(
     // freezes the paid field and its prize pool at registration close.
     if (sng.tournament_type === 'event') {
       if (!opts.skipBalanceCheck && total > 0n) {
-        const { rows: [house] } = await client.query<{ id: string }>(`SELECT id FROM users WHERE telegram_id = 0`)
+        const houseId = await getHouseUserId(client)
         await client.query(
           `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
            VALUES ($1,$2,'buyin','sng_id',$3,$4),($5,$6,'entry_fee','sng_id',$3,$7)
            ON CONFLICT (idempotency_key) DO NOTHING`,
-          [userId, String(-total), sngId, `buyin:${sngId}:${userId}`, house.id, String(fee), `entry_fee:${sngId}:${userId}`],
+          [userId, String(-total), sngId, `buyin:${sngId}:${userId}`, houseId, String(fee), `entry_fee:${sngId}:${userId}`],
         )
       }
       return { started: false }
@@ -649,15 +649,13 @@ export async function register(
       )
       // ponytail: free-play mode skips all ledger debits/credits — no real money moves
       if (!opts.skipBalanceCheck && total > 0n) {
-        const { rows: [houseRow] } = await client.query<{ id: string }>(
-          `SELECT id FROM users WHERE telegram_id = 0`,
-        )
+        const houseId = await getHouseUserId(client)
         for (const reg of regs) {
           await client.query(
             `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
              VALUES ($1, $2, 'buyin', 'sng_id', $3, $4),
                     ($5, $6, 'entry_fee', 'sng_id', $3, $7)`,
-            [reg.user_id, String(-total), sngId, `buyin:${sngId}:${reg.user_id}`, houseRow.id, String(fee), `entry_fee:${sngId}:${reg.user_id}`],
+            [reg.user_id, String(-total), sngId, `buyin:${sngId}:${reg.user_id}`, houseId, String(fee), `entry_fee:${sngId}:${reg.user_id}`],
           )
         }
       }
@@ -708,12 +706,12 @@ export async function unregister(pool: Pool, sngId: string, userId: string): Pro
       const { rows: [template] } = await client.query(`SELECT buyin_uatom, fee_uatom FROM sng_templates WHERE id = $1`, [sng.template_id])
       const total = BigInt(template.buyin_uatom) + BigInt(template.fee_uatom)
       if (total > 0n) {
-        const { rows: [house] } = await client.query<{ id: string }>(`SELECT id FROM users WHERE telegram_id = 0`)
+        const houseId = await getHouseUserId(client)
         await client.query(
           `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
            VALUES ($1,$2,'adjustment','sng_id',$3,$4),($5,$6,'adjustment','sng_id',$3,$7)
            ON CONFLICT (idempotency_key) DO NOTHING`,
-          [userId, String(total), sngId, `unregister_refund:${sngId}:${userId}`, house.id, String(-BigInt(template.fee_uatom)), `unregister_fee_refund:${sngId}:${userId}`],
+          [userId, String(total), sngId, `unregister_refund:${sngId}:${userId}`, houseId, String(-BigInt(template.fee_uatom)), `unregister_fee_refund:${sngId}:${userId}`],
         )
       }
     }
@@ -763,11 +761,7 @@ export async function cancelSng(pool: Pool, sngId: string, reason?: string, forc
     const fee = BigInt(template.fee_uatom)
     const total = buyin + fee
 
-    // Get house id
-    const { rows: [houseRow] } = await client.query(
-      `SELECT id FROM users WHERE telegram_id = 0`,
-    )
-    const houseId = houseRow.id
+    const houseId = await getHouseUserId(client)
 
     // Find all active registrations
     const { rows: regs } = await client.query(
@@ -977,11 +971,7 @@ export async function recordResults(
     throw new Error(`Payout sum ${finalTotal} !== prize pool ${prizePool}`)
   }
 
-  // Get house id
-  const { rows: [houseRow] } = await pool.query(
-    `SELECT id FROM users WHERE telegram_id = 0`,
-  )
-  const houseId = houseRow.id
+  const houseId = await getHouseUserId(pool)
 
   // Post all payouts in one SERIALIZABLE transaction
   await withSerializable(pool, async (client) => {

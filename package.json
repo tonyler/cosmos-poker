@@ -9,15 +9,25 @@
     "e2e": "vitest run --config scripts/vitest.e2e.config.ts",
     "admin": "tsx scripts/admin.ts",
     "preflight": "tsx scripts/preflight.ts",
-    "test:admin": "vitest run --config scripts/vitest.admin.config.ts"
+    "test:admin": "vitest run --config scripts/vitest.admin.config.ts",
+    "typecheck:scripts": "tsc -p tsconfig.scripts.json"
   },
   "devDependencies": {
+    "@cosmjs/encoding": "^0.32.4",
+    "@cosmjs/proto-signing": "^0.32.4",
+    "@cosmjs/stargate": "^0.32.4",
     "@testcontainers/postgresql": "^10.13.0",
     "@testcontainers/redis": "^10.13.0",
+    "@types/node": "^22.20.1",
+    "@types/pg": "^8.20.4",
+    "@types/ws": "^8.18.1",
+    "fastify": "^5.11.2",
     "ioredis": "^5.6.1",
     "node-pg-migrate": "^7.7.0",
     "pg": "^8.12.0",
+    "playwright-core": "1.63.0",
     "tsx": "^4.19.0",
+    "typescript": "^5.9.3",
     "vitest": "^2.1.9",
     "ws": "^8.18.0"
   }

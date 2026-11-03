@@ -178,6 +178,6 @@ See `scripts/testnet-walkthrough.md` for the step-by-step manual test procedure.
 
 ## Known Gaps (pre-production)
 
-- **No live chain watcher**: `packages/chain` has a withdrawal worker and deposit watcher, but they are not started by `scripts/start.sh`. The e2e tests credit users directly via SQL to avoid needing a live chain. A production deployment needs to run the chain watcher separately.
+- **Chain services are opt-in locally**: `scripts/start.sh` starts the deposit watcher (and the withdrawal worker when `WITHDRAWAL_MNEMONIC` is set) only with `CHAIN_ENABLED=true` and `RPC_URL`; PM2 (`ecosystem.config.cjs`) always starts the watcher. It polls every `POLL_INTERVAL_MS` (default 6 s, about one block), and `/health` reports its cursor, lag and last poll. The e2e tests credit users directly via SQL.
 - **`needs_review` handling**: ambiguous settlement or withdrawal broadcasts require manual review; alerts must have an operational owner.
 - **Single gateway process**: no horizontal scaling. All rooms live in one process's memory. Snapshots go to Redis every 5 s, which is enough for crash recovery but not for multi-instance deployments.

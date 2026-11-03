@@ -23,6 +23,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r build
+      - run: pnpm typecheck:scripts
       - run: pnpm --filter @poker/table test
       - run: pnpm --filter @poker/miniapp test
 

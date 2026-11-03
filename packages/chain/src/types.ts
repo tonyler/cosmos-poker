@@ -52,7 +52,6 @@ export const silentLogger: Logger = {
 /** RPC adapter — injected into the watcher, mocked in tests. */
 export interface RpcAdapter {
   getHeight(): Promise<number>
-  getTxsAtHeight(height: number): Promise<TxData[]>
   /** All indexed transfers to an address within (afterHeight, throughHeight]. */
   getIncomingTxs(afterHeight: number, throughHeight: number, recipient: string): Promise<TxData[]>
 }
@@ -103,7 +102,5 @@ export const noOpLock: Lock = {
 export interface WatcherConfig {
   depositAddress: string
   pollIntervalMs: number
-  batchSize: number
-  batchDelayMs: number
   denom?: string
 }

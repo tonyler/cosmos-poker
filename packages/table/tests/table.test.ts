@@ -373,7 +373,14 @@ describe('Antes and forced all-ins', () => {
     expect(initial.status).toBe('running')
     expect(initial.transition).toEqual({ kind: 'forced_runout', deadline: 0 })
 
-    const state = tick(initial, 0)
+    // A tie splits the pot and deals again (both are all-in from the ante every
+    // hand), so play hands until someone busts. No one ever gets to act.
+    let state = tick(initial, 0)
+    for (let i = 0; state.status !== 'finished' && i < 100; i++) {
+      expect(state.actingUserId).toBeNull()
+      assertChipsConserved(state, 2, `after split hand ${i}`)
+      state = tick(state, state.transition?.deadline ?? 0)
+    }
     expect(state.status).toBe('finished')
     expect(state.actingUserId).toBeNull()
     expect(state.finishPlacements).toHaveLength(2)

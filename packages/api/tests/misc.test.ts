@@ -36,6 +36,8 @@ describe('Health routes', () => {
     expect(body.checks.every((c: { ok: boolean }) => c.ok)).toBe(true)
     // solvency is null when RPC_URL is not configured (test env)
     expect('solvency' in body).toBe(true)
+    // The watcher has never polled here: cursor present, no heartbeat yet
+    expect(body.watcher).toMatchObject({ lastHeight: 0, polledAt: null })
   })
 })
 
