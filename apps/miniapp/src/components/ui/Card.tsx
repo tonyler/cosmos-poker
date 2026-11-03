@@ -26,7 +26,7 @@ export function cardParts(card: Card): { rank: string; suit: 's' | 'h' | 'd' | '
 }
 
 /** Suit marks as vector paths: font glyphs (♥ ♦) can render as emoji on iOS. */
-export function Suit({ suit, size, color }: { suit: string; size: number; color?: string }) {
+function Suit({ suit, size, color }: { suit: string; size: number; color?: string }) {
   const fill = color ?? SUIT_COLOR[suit]
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden style={{ display: 'block', flexShrink: 0 }}>

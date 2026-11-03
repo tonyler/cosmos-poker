@@ -1,4 +1,4 @@
-import type { SngInfo, MeResponse, ClientView } from '../types.js'
+import type { MeResponse, ClientView } from '../types.js'
 
 export const MOCK_ME: MeResponse = {
   id: 'usr_001',
@@ -11,36 +11,6 @@ export const MOCK_ME: MeResponse = {
   isAdmin: true,
   activeGameId: null,
 }
-
-export const MOCK_SNGS: SngInfo[] = [
-  {
-    id: 'sng_open_1',
-    buyIn: '5000000',
-    fee: '250000',
-    maxPlayers: 6,
-    registeredCount: 2,
-    status: 'open',
-    myRegistered: false,
-  },
-  {
-    id: 'sng_open_2',
-    buyIn: '10000000',
-    fee: '500000',
-    maxPlayers: 6,
-    registeredCount: 5,
-    status: 'open',
-    myRegistered: true,
-  },
-  {
-    id: 'sng_starting',
-    buyIn: '5000000',
-    fee: '250000',
-    maxPlayers: 6,
-    registeredCount: 6,
-    status: 'starting',
-    myRegistered: true,
-  },
-]
 
 const NOW = Date.now()
 

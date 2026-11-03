@@ -42,7 +42,7 @@ DEPOSIT_ADDRESS=cosmos1... \
 
 ## Running tests
 
-Docker must be running. Testcontainers starts Postgres and Redis automatically.
+Testcontainers starts Postgres and Redis (Docker). No Docker? `sandbox/sb test --all` runs every suite against the sandbox's Postgres and Redis (see `scripts/test-stack.ts`).
 
 ```bash
 cd packages/api

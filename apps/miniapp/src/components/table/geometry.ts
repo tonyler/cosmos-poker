@@ -2,6 +2,7 @@
 // motion layer needs pixels, so everything that moves resolves its anchors here.
 import type { ClientPlayerView } from '../../types.js'
 import type { Anchor } from './director.js'
+import { CARD_DIMS } from '../ui/Card.js'
 
 export interface Point { x: number; y: number }
 
@@ -35,7 +36,7 @@ export function seatPercents(players: ClientPlayerView[], myUserId: string): Map
 /** Board centre, in percent of the felt height. */
 export const boardYPercent = (playerCount: number) => (playerCount >= 5 ? 46 : 53)
 
-export const BOARD_CARD_H = 62
+const BOARD_CARD_H = CARD_DIMS.sm.h
 
 export interface Geometry {
   width: number
@@ -54,7 +55,7 @@ export interface Geometry {
 export const SEAT_BOX = { w: 88, h: 96 }
 export const MY_SEAT_BOX = { w: 112, h: 172 } // also holds my two cards
 /** An opponent's two cards shown at showdown, outside the box (the hand name is the badge). */
-export const SHOWN_HAND = { w: 97, h: 64 }
+const SHOWN_HAND = { w: 97, h: 64 }
 
 /** Distance from a box's centre to its edge along a unit direction. */
 function toEdge(half: { w: number; h: number }, ux: number, uy: number): number {

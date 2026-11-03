@@ -14,7 +14,7 @@ import { haptic } from '../../lib/haptics.js'
 import { T } from '../../lib/tokens.js'
 import { MS } from '../../lib/motion.js'
 
-export const ACTION_BAR_H = 69
+const ACTION_BAR_H = 69
 
 interface TableProps {
   view: ClientView

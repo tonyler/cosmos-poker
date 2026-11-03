@@ -1,5 +1,0 @@
-- generic [active] [ref=f1e1]:
-  - text: The server is configured with a public base URL of /hackathon2/ - did you mean to visit
-  - link /hackathon2/poker/ [ref=f1e2] [cursor=pointer]:
-    - /url: /hackathon2/poker/
-  - text: instead?

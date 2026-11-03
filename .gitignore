@@ -9,3 +9,8 @@ dist/
 sandbox/.data/
 sandbox/env.local
 *.tsbuildinfo
+
+# Local tool output and data dumps: never commit
+.playwright-mcp/
+backups/
+*.log

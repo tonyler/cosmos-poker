@@ -9,12 +9,12 @@ function topColor(amount: number): number {
   return i === -1 ? COLORS.length - 1 : i
 }
 
-export function chipCount(amount: number): number {
+function chipCount(amount: number): number {
   if (amount <= 0) return 0
   return Math.max(1, Math.min(5, Math.ceil(Math.log10(amount + 1) * 1.4) - 1))
 }
 
-export function Chip({ color, size = 14 }: { color: string; size?: number }) {
+function Chip({ color, size = 14 }: { color: string; size?: number }) {
   return (
     <div style={{
       width: size,

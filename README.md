@@ -59,9 +59,9 @@ If a service starts and immediately crashes with a "missing environment variable
 DATABASE_URL=postgres://... pnpm migrate
 ```
 
-## End-to-End Tests (no live chain, no docker required)
+## End-to-End Tests (no live chain)
 
-The e2e suite spins its own ephemeral Postgres + Redis via testcontainers and runs everything in-process.
+The e2e suite runs everything in-process against throwaway Postgres + Redis (testcontainers, or your own servers via `TEST_PG_URL` / `TEST_REDIS_URL`; `sandbox/sb test --all` sets them).
 
 ```bash
 pnpm e2e
@@ -174,7 +174,6 @@ The community group invite link is `https://t.me/+OSDP7QZHCJVkOGNk`. Its numeric
 
 ---
 
-See `scripts/testnet-walkthrough.md` for the step-by-step manual test procedure.
 
 ## Known Gaps (pre-production)
 

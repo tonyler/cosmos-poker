@@ -10,7 +10,6 @@ import type { Card } from '../../types.js'
 import { CARD_DIMS, CARD_RADIUS, CardBack, CardFace, PlayingCard, type CardSize } from './Card.js'
 import { EASE_OUT, MS, sec } from '../../lib/motion.js'
 
-export { CARD_DIMS }
 
 interface FlippingCardProps {
   /** null = face down */

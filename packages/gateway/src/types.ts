@@ -2,8 +2,8 @@ import { z } from 'zod'
 
 // ── Inbound (client → server) ────────────────────────────────────────────────
 
-export const AuthMsg = z.object({ type: z.literal('auth'), token: z.string() })
-export const ActionMsg = z.object({
+const AuthMsg = z.object({ type: z.literal('auth'), token: z.string() })
+const ActionMsg = z.object({
   type: z.literal('action'),
   tableId: z.string(),
   seq: z.number().int(),
@@ -12,8 +12,8 @@ export const ActionMsg = z.object({
 })
 // Snapshot synchronization: the gateway always returns the current complete
 // view, rather than replaying a potentially incomplete event stream.
-export const ResumeMsg = z.object({ type: z.literal('resume'), tableId: z.string() })
-export const PingMsg = z.object({ type: z.literal('ping') })
+const ResumeMsg = z.object({ type: z.literal('resume'), tableId: z.string() })
+const PingMsg = z.object({ type: z.literal('ping') })
 
 export const ClientMessage = z.discriminatedUnion('type', [AuthMsg, ActionMsg, ResumeMsg, PingMsg])
 export type ClientMessage = z.infer<typeof ClientMessage>
