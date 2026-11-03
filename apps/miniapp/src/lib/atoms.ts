@@ -1,6 +1,4 @@
-/**
- * Parse bigint string to ATOM with 6 decimals
- */
+/** uatom string → ATOM with up to 6 decimals, trailing zeros trimmed. */
 export function formatAtom(uatom: string): string {
   const n = BigInt(uatom)
   const whole = n / 1_000_000n
@@ -9,9 +7,6 @@ export function formatAtom(uatom: string): string {
   return fracStr ? `${whole}.${fracStr}` : `${whole}`
 }
 
-/**
- * Format with ATOM symbol for display
- */
-export function formatAtomDisplay(uatom: string): string {
-  return `${formatAtom(uatom)} ATOM`
-}
+const SUFFIX = ['th', 'st', 'nd', 'rd']
+/** 1 → "1st", 12 → "12th", 22 → "22nd". */
+export const ordinal = (n: number) => n + (SUFFIX[((n % 100) - 20) % 10] ?? SUFFIX[n % 100] ?? 'th')

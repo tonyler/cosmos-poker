@@ -36,12 +36,11 @@ describe('Tournament miniapp flow', () => {
     const checkIn = vi.spyOn(api, 'checkIn').mockResolvedValue({ ok: true })
     render(<WaitingRoom />)
 
-    await screen.findByRole('button', { name: 'Check in to play' })
-    expect(screen.getByText(/Your entry is paid/)).toBeInTheDocument()
+    await screen.findByRole('button', { name: 'Check in' })
     expect(screen.getByText('42 / 60')).toBeInTheDocument()
-    expect(screen.getByText(/Check-in:/)).toBeInTheDocument()
+    expect(screen.getByText('Check-in')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Check in to play' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Check in' }))
     await waitFor(() => expect(checkIn).toHaveBeenCalledWith('test-token', event.id))
     expect(getEvent).toHaveBeenCalledWith('test-token', event.id)
   })
@@ -76,6 +75,6 @@ describe('Tournament miniapp flow', () => {
     render(<WaitingRoom />)
 
     await screen.findByText('You advanced!')
-    expect(screen.getByText(/We’ll seat you as soon as every table/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /check in|register|leave/i })).not.toBeInTheDocument()
   })
 })

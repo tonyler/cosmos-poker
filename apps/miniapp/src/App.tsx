@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStore } from './store/index.js'
 import { api } from './lib/api.js'
 import { resolveStartParam } from './lib/startParam.js'
@@ -84,6 +84,19 @@ export function App() {
     const timer = setInterval(refresh, 15_000)
     return () => { active = false; clearInterval(timer) }
   }, [token, setMe])
+
+  // Seat the player as soon as a table they registered for starts, wherever
+  // they wandered off to. Only a change counts: a player who busted and left a
+  // still-running table keeps the same activeGameId and must not be pulled back.
+  const activeGameId = useStore((s) => s.me?.activeGameId ?? null)
+  const seenGameRef = useRef<string | null | undefined>(undefined)
+  useEffect(() => {
+    if (!ready) return
+    const seen = seenGameRef.current
+    seenGameRef.current = activeGameId
+    if (seen === undefined || !activeGameId || activeGameId === seen) return
+    if (screen === 'lobby' || screen === 'wallet') setScreen('table', { sngId: activeGameId, tableId: activeGameId })
+  }, [ready, activeGameId, screen, setScreen])
 
   if (!ready) {
     return (

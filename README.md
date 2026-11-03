@@ -27,6 +27,11 @@ pnpm start
 
 All three services run in the same terminal; Ctrl-C stops all of them and leaves the Docker containers running.
 
+### Without Docker or Telegram
+
+`sandbox/sb up` runs the whole stack natively and lets you open the miniapp as
+fake users. See `sandbox/README.md`.
+
 ## Required Environment Variables
 
 | Variable | Where used | Required | Notes |
@@ -61,8 +66,6 @@ The e2e suite spins its own ephemeral Postgres + Redis via testcontainers and ru
 ```bash
 pnpm e2e
 ```
-
-**Test count: 5 tests, all pass.**
 
 Tests cover:
 - Part 2: Full 2-player SNG lifecycle (9 steps: template → register → running → play → payouts → hand history)

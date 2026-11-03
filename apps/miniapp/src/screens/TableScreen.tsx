@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { SocketManager } from '../lib/socket.js'
 import { useStore } from '../store/index.js'
 import { Table } from '../components/table/Table.js'
+import { T } from '../lib/tokens.js'
 import type { ActionType, ServerMsg, WsEvent } from '../types.js'
+import { ordinal } from '../lib/atoms.js'
 
 const ACTION_VERB: Record<string, string> = {
   fold: 'folds', check: 'checks', call: 'calls',
@@ -12,12 +14,7 @@ const STREET_LABEL: Record<string, string> = {
   flop: '── Flop ──', turn: '── Turn ──', river: '── River ──', showdown: '── Showdown ──',
 }
 
-function appendLogEntry(
-  e: WsEvent,
-  nameMap: Record<string, string>,
-  _myUserId: string | null,
-  add: (s: string) => void,
-) {
+function appendLogEntry(e: WsEvent, nameMap: Record<string, string>, add: (s: string) => void) {
   const name = (uid: string) => nameMap[uid] ?? uid.slice(0, 8)
 
   if (e.type === 'hand_start') {
@@ -47,7 +44,7 @@ function appendLogEntry(
     add(`${name(e.userId)} wins ${amount.toLocaleString()}${outcome}`)
   } else if (e.type === 'player_eliminated' && e.userId) {
     const place = e.payload.finishPlace as number
-    add(`${name(e.userId)} eliminated (place #${place})`)
+    add(`${name(e.userId)} out in ${ordinal(place)}`)
   }
 }
 
@@ -60,15 +57,12 @@ export function TableScreen() {
   const view = useStore((s) => s.view)
   const lastSeq = useStore((s) => s.lastSeq)
   const wsStatus = useStore((s) => s.wsStatus)
-  const preAction = useStore((s) => s.preAction)
   const showdownActive = useStore((s) => s.showdownActive)
 
   const replaceView = useStore((s) => s.replaceView)
-  const addEvent = useStore((s) => s.addEvent)
   const setWsStatus = useStore((s) => s.setWsStatus)
   const acknowledgeAction = useStore((s) => s.acknowledgeAction)
   const showToast = useStore((s) => s.showToast)
-  const setPreAction = useStore((s) => s.setPreAction)
   const setScreen = useStore((s) => s.setScreen)
   const clearTable = useStore((s) => s.clearTable)
   const addHandAward = useStore((s) => s.addHandAward)
@@ -83,7 +77,6 @@ export function TableScreen() {
   const lastSeqRef = useRef(lastSeq)
   // Refs so handleMessage closure always sees latest values without socket reconnect
   const nameMapRef = useRef(nameMap)
-  const myUserIdRef = useRef<string | null>(null)
   const currentHandNumberRef = useRef<number>(0)
   const missingTableSinceRef = useRef<number | null>(null)
 
@@ -100,13 +93,11 @@ export function TableScreen() {
       if (msg.type === 'state') {
         missingTableSinceRef.current = null
         const sm = msg as Extract<ServerMsg, { type: 'state' }>
-        myUserIdRef.current = sm.view.myUserId
         currentHandNumberRef.current = sm.view.handNumber
         replaceView(sm.view, sm.seq)
       } else if (msg.type === 'event') {
         const em = msg as Extract<ServerMsg, { type: 'event' }>
-        addEvent(em.event)
-        appendLogEntry(em.event, nameMapRef.current, myUserIdRef.current, addLogEntry)
+        appendLogEntry(em.event, nameMapRef.current, addLogEntry)
         if (em.event.type === 'hand_start') {
           currentHandNumberRef.current = em.event.payload.handNumber as number
         }
@@ -146,10 +137,10 @@ export function TableScreen() {
           missingTableSinceRef.current = since
           if (Date.now() - since >= 5_000) {
             clearTable()
-            showToast('This table is no longer active. You can join another one.')
+            showToast('Table closed')
             setScreen('lobby')
           } else {
-            showToast('Game is starting…')
+            showToast('Starting…')
             setTimeout(() => {
               if (missingTableSinceRef.current === since) {
                 clearTable()
@@ -161,11 +152,11 @@ export function TableScreen() {
         }
       } else if (msg.type === 'room_unavailable') {
         clearTable()
-        showToast('This game is unavailable and is being recovered. Please try again shortly.')
+        showToast('Table is recovering. Try again shortly.')
         setScreen('lobby')
       }
     },
-    [replaceView, addEvent, showToast, acknowledgeAction, addHandAward, setShowdownActive, addLogEntry, setPhotoMapStore, clearTable, setScreen, tableId],
+    [replaceView, showToast, acknowledgeAction, addHandAward, setShowdownActive, addLogEntry, setPhotoMapStore, clearTable, setScreen, tableId],
   )
 
   useEffect(() => {
@@ -185,40 +176,11 @@ export function TableScreen() {
     if (view) return
     const id = setTimeout(() => {
       clearTable()
-      showToast('Unable to reconnect to this table. You can join another one.')
+      showToast('Couldn’t reconnect')
       setScreen('lobby')
     }, 10_000)
     return () => clearTimeout(id)
   }, [view, clearTable, showToast, setScreen])
-
-  // Auto-fire pre-action when it's our turn
-  useEffect(() => {
-    if (!view || !preAction) return
-    if (view.actingUserId !== view.myUserId) return
-
-    const match = view.legalActions.find((la) => {
-      if (preAction === 'fold') return la.action === 'fold'
-      if (preAction === 'check') {
-        return la.action === 'check' || la.action === 'fold'
-      }
-      if (preAction === 'call') return la.action === 'call' || la.action === 'check'
-      return false
-    })
-
-    if (match) {
-      setPreAction(null)
-      const sent = socketRef.current?.send({
-        type: 'action',
-        tableId,
-        action: match.action,
-        amount: match.minAmount,
-        seq: lastSeqRef.current,
-      })
-      if (!sent) {
-        showToast('Not connected')
-      }
-    }
-  }, [view, preAction, tableId, setPreAction, showToast])
 
   // Navigate to result when finished — wait for showdown popup to clear first
   useEffect(() => {
@@ -241,7 +203,7 @@ export function TableScreen() {
         seq: lastSeqRef.current,
       })
       if (!sent) {
-        showToast('Not connected — action not sent')
+        showToast('Not connected')
       }
       return Boolean(sent)
     },
@@ -290,7 +252,7 @@ export function TableScreen() {
             <circle cx="8" cy="8" r="6" fill="none" stroke="rgba(167,139,250,0.25)" strokeWidth="2" />
             <path d="M8 2 A6 6 0 0 1 14 8" fill="none" stroke="#a78bfa" strokeWidth="2" strokeLinecap="round" />
           </svg>
-          <span style={{ fontFamily: 'Syne, sans-serif', fontSize: 11, fontWeight: 600, color: '#a78bfa' }}>
+          <span style={{ fontFamily: T.syne, fontSize: 11, fontWeight: 600, color: T.textPurple }}>
             Connecting…
           </span>
           <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>

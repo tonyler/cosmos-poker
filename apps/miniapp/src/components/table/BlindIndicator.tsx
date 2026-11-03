@@ -52,7 +52,7 @@ export function BlindIndicator({ blindLevel, levelEndsAt }: BlindIndicatorProps)
           color: '#6b7280',
         }}
       >
-        Level {blindLevel.level} · {formatCountdown(remaining)}
+        {formatCountdown(remaining)}
       </div>
     </div>
   )

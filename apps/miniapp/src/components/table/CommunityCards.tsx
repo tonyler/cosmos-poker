@@ -1,13 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Card, Street, RevealedHand } from '../../types.js'
 import { FlippingCard } from '../ui/FlippingCard.js'
-import { PlayingCard } from '../ui/PlayingCard.js'
 
 interface CommunityCardsProps {
   cards: Card[]
   street: Street
   revealedHands?: RevealedHand[]
-  myUserId: string
   potTotal: number
   winnerIds?: Set<string>
 }
@@ -77,7 +75,7 @@ export function CommunityCards({ cards, street, revealedHands, potTotal, winnerI
           color: '#e2e8f0',
         }}
       >
-        Pot: {potTotal.toLocaleString()}
+        Pot {potTotal.toLocaleString()}
       </div>
 
       {/* Cards row — always 5 slots */}
@@ -101,42 +99,6 @@ export function CommunityCards({ cards, street, revealedHands, potTotal, winnerI
         })}
       </div>
 
-      {/* Revealed hands at showdown */}
-      {(street === 'showdown' || street === 'finished') &&
-        revealedHands &&
-        revealedHands.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
-            {revealedHands.map((hand) => (
-              <div
-                key={hand.userId}
-                style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-              >
-                <div
-                  style={{
-                    fontSize: 10,
-                    fontFamily: 'Syne, sans-serif',
-                    color: '#a78bfa',
-                    fontWeight: 600,
-                    minWidth: 60,
-                    textAlign: 'right',
-                  }}
-                >
-                  {hand.handName}
-                </div>
-                <div style={{ display: 'flex', gap: 2 }}>
-                  {hand.cards.map((card, i) => (
-                    <PlayingCard
-                      key={i}
-                      card={card}
-                      size="sm"
-                      highlighted={hand.bestFive.includes(card)}
-                    />
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
     </div>
   )
 }

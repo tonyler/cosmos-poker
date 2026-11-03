@@ -2,13 +2,19 @@ import { useState, useEffect, useRef } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { useStore } from '../store/index.js'
 import { api } from '../lib/api.js'
-import { formatAtom } from '../lib/atoms.js'
+import { formatAtom, ordinal } from '../lib/atoms.js'
+import { Atom, Button, Field, Screen, Segmented, card, inputStyle } from '../components/ui/kit.js'
 import type { WithdrawalRow, GameHistoryItem } from '../types.js'
 import { T } from '../lib/tokens.js'
 
-type Tab = 'deposit' | 'withdraw' | 'history' | 'chips'
+type Tab = 'deposit' | 'withdraw' | 'history'
+const TABS: { value: Tab; label: string }[] = [
+  { value: 'deposit', label: 'Deposit' },
+  { value: 'withdraw', label: 'Withdraw' },
+  { value: 'history', label: 'History' },
+]
 
-// ponytail: module-level so it's testable without mounting a component
+// Module-level so it's testable without mounting a component.
 export function atomToUatom(atomStr: string): bigint | null {
   const parts = atomStr.trim().split('.')
   if (parts.length > 2 || !parts[0] || !/^\d+$/.test(parts[0])) return null
@@ -18,441 +24,139 @@ export function atomToUatom(atomStr: string): bigint | null {
   return whole * 1_000_000n + BigInt(fracStr)
 }
 
-function DepositTab({ depositAddress, memoCode }: { depositAddress: string; memoCode: string }) {
-  const [copied, setCopied] = useState<'address' | 'memo' | null>(null)
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  useEffect(() => () => {
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
-  }, [])
-
-  const copy = async (text: string, type: 'address' | 'memo') => {
-    await navigator.clipboard.writeText(text)
-    setCopied(type)
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
-    copyTimerRef.current = setTimeout(() => setCopied(null), 2000)
+function CopyRow({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
+  const [copied, setCopied] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
+  const copy = async () => {
+    await navigator.clipboard.writeText(value)
+    setCopied(true)
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => setCopied(false), 2000)
   }
-
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {/* Memo warning — most prominent element */}
-      <div
-        style={{
-          background: T.bgAmber,
-          border: `1px solid ${T.borderAmber}`,
-          borderRadius: 12,
-          padding: 16,
-        }}
-      >
-        <div
-          style={{
-            fontFamily: T.syne,
-            fontSize: 13,
-            fontWeight: 800,
-            color: T.textAmber,
-            letterSpacing: '0.04em',
-            textTransform: 'uppercase',
-            marginBottom: 8,
-          }}
-        >
-          ⚠ Memo Required
-        </div>
-        <div
-          style={{
-            fontFamily: T.syne,
-            fontSize: 12,
-            color: T.textAmberBright,
-            marginBottom: 12,
-            lineHeight: 1.5,
-          }}
-        >
-          Include this memo when sending or your funds will be lost.
-        </div>
-        <div
-          style={{
-            fontFamily: T.mono,
-            fontSize: 22,
-            fontWeight: 500,
-            color: T.textPrimary,
-            textAlign: 'center',
-            letterSpacing: '0.04em',
-            padding: '10px 0',
-          }}
-        >
-          {memoCode}
-        </div>
-        <button
-          onClick={() => copy(memoCode, 'memo')}
-          style={{
-            width: '100%',
-            background: copied === 'memo' ? T.green : T.bgAmber,
-            border: `1px solid ${copied === 'memo' ? T.green : T.borderAmber}`,
-            borderRadius: 8,
-            color: T.textPrimary,
-            fontFamily: T.syne,
-            fontSize: 12,
-            fontWeight: 700,
-            padding: '8px 0',
-            cursor: 'pointer',
-            transition: 'background 0.2s, border-color 0.2s',
-          }}
-        >
-          {copied === 'memo' ? 'Copied!' : 'Copy Memo'}
-        </button>
-      </div>
-
-      {/* QR + address */}
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 12,
-          background: T.cardBg,
-          border: `1px solid ${T.border}`,
-          borderRadius: 12,
-          padding: 16,
-        }}
-      >
-        <div
-          style={{
-            fontFamily: T.syne,
-            fontSize: 13,
-            fontWeight: 700,
-            color: T.textDim,
-            letterSpacing: '0.04em',
-            textTransform: 'uppercase',
-          }}
-        >
-          Deposit Address
-        </div>
-        <div style={{ background: '#fff', padding: 8, borderRadius: 8 }}>
-          <QRCodeSVG value={depositAddress} size={160} />
-        </div>
-        <div
-          style={{
-            fontFamily: T.mono,
-            fontSize: 12,
-            color: T.textMuted,
-            wordBreak: 'break-all',
-            textAlign: 'center',
-            lineHeight: 1.6,
-          }}
-        >
-          {depositAddress}
-        </div>
-        <button
-          onClick={() => copy(depositAddress, 'address')}
-          style={{
-            width: '100%',
-            background: copied === 'address' ? T.green : T.bgPurple,
-            border: `1px solid ${copied === 'address' ? T.green : T.borderStrong}`,
-            borderRadius: 8,
-            color: T.textPrimary,
-            fontFamily: T.syne,
-            fontSize: 12,
-            fontWeight: 700,
-            padding: '8px 0',
-            cursor: 'pointer',
-            transition: 'background 0.2s, border-color 0.2s',
-          }}
-        >
-          {copied === 'address' ? 'Copied!' : 'Copy Address'}
-        </button>
+    <div style={{ ...card, gap: 8, ...(warn ? { background: T.bgAmber, borderColor: T.borderAmber } : {}) }}>
+      <div style={{ fontFamily: T.syne, fontSize: 13, fontWeight: 800, color: warn ? T.textAmber : T.textMuted }}>{label}</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ flex: 1, minWidth: 0, fontFamily: T.mono, fontSize: warn ? 22 : 13, color: T.textPrimary, wordBreak: 'break-all', lineHeight: 1.4 }}>{value}</div>
+        <Button variant="secondary" onClick={copy} style={{ flex: '0 0 auto', width: 'auto', minHeight: 36, fontSize: 13, color: copied ? T.textGreen : T.textSecondary }}>{copied ? 'Copied' : 'Copy'}</Button>
       </div>
     </div>
   )
 }
 
-function ChipsTab() {
+function Deposit({ address, memo }: { address: string; memo: string }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <div style={{
-        background: T.bgPurple,
-        border: `1px solid ${T.border}`,
-        borderRadius: 16,
-        padding: 24,
-        textAlign: 'center',
-      }}>
-        <div style={{ fontFamily: T.syne, fontSize: 13, fontWeight: 700, color: T.textDim, letterSpacing: '0.04em', textTransform: 'uppercase', marginBottom: 12 }}>
-          Table Chips
-        </div>
-        <div style={{ fontFamily: T.syne, fontSize: 13, color: T.textSecondary, lineHeight: 1.6 }}>
-          Chips are used only inside a tournament. Every player receives the table’s configured starting stack when the game begins. They are not a wallet token, have no fixed ATOM exchange rate, and cannot be withdrawn.
-        </div>
+    <>
+      <div style={{ alignSelf: 'center', background: '#fff', padding: 10, borderRadius: 12 }}>
+        <QRCodeSVG value={address} size={168} />
       </div>
-    </div>
+      <CopyRow label="Address" value={address} />
+      <CopyRow label="Memo (required)" value={memo} warn />
+    </>
   )
 }
 
-function WithdrawTab({ token, enabled, onSuccess }: { token: string; enabled: boolean; onSuccess: () => void }) {
+function Withdraw({ token, enabled, onSuccess }: { token: string; enabled: boolean; onSuccess: () => void }) {
   const [address, setAddress] = useState('')
   const [amount, setAmount] = useState('')
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const idempotencyKey = useRef<string | null>(null)
   const showToast = useStore((s) => s.showToast)
 
   if (!enabled) {
-    return (
-      <div style={{ background: T.bgAmber, border: `1px solid ${T.borderAmber}`, borderRadius: 12, padding: 16, fontFamily: T.syne, fontSize: 13, color: T.textAmberBright, lineHeight: 1.55 }}>
-        Withdrawals are temporarily unavailable while the secure payout wallet is being configured.
-      </div>
-    )
+    return <div style={{ color: T.textDim, fontFamily: T.syne, fontSize: 14, textAlign: 'center', paddingTop: 32 }}>Withdrawals are paused</div>
   }
 
-  const handleSubmit = async () => {
-    setError(null)
+  const submit = async () => {
     const uatom = atomToUatom(amount)
-    if (uatom === null || uatom <= 0n) {
-      setError('Invalid amount')
-      return
-    }
-    if (!address.trim()) {
-      setError('Address required')
-      return
-    }
+    if (uatom === null || uatom <= 0n) return showToast('Invalid amount')
+    if (!address.trim()) return showToast('Address required')
     setLoading(true)
     try {
       idempotencyKey.current ??= crypto.randomUUID()
       await api.createWithdrawal(token, String(uatom), address.trim(), idempotencyKey.current)
-      showToast('Withdrawal submitted')
+      showToast('Withdrawal sent')
       setAddress('')
       setAmount('')
       idempotencyKey.current = null
       onSuccess()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Withdrawal failed')
+      showToast(err instanceof Error ? err.message : 'Withdrawal failed')
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {error && (
-        <div
-          style={{
-            background: T.bgRed,
-            border: `1px solid ${T.borderRed}`,
-            borderRadius: 8,
-            padding: '10px 12px',
-            fontFamily: T.syne,
-            fontSize: 13,
-            color: T.textRed,
-            fontWeight: 600,
-            lineHeight: 1.4,
-          }}
-        >
-          {error}
-        </div>
-      )}
-      <div>
-        <label
-          style={{
-            display: 'block',
-            fontFamily: T.syne,
-            fontSize: 13,
-            fontWeight: 700,
-            color: T.textDim,
-            textTransform: 'uppercase',
-            letterSpacing: '0.04em',
-            marginBottom: 6,
-          }}
-        >
-          Destination Address
-        </label>
-        <input
-          value={address}
-          onChange={(e) => setAddress(e.target.value)}
-          placeholder="cosmos1..."
-          style={{
-            width: '100%',
-            background: T.inputBg,
-            border: `1px solid ${T.border}`,
-            borderRadius: 10,
-            color: T.textPrimary,
-            fontFamily: T.mono,
-            fontSize: 13,
-            padding: '12px 14px',
-            outline: 'none',
-            boxSizing: 'border-box',
-          }}
-        />
-      </div>
+    <>
+      <Field label="Address"><input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="cosmos1…" style={inputStyle} /></Field>
+      <Field label="Amount"><input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" inputMode="decimal" style={{ ...inputStyle, fontSize: 18 }} /></Field>
+      <div style={{ display: 'flex' }}><Button disabled={loading} onClick={submit}>{loading ? 'Sending…' : 'Withdraw'}</Button></div>
+    </>
+  )
+}
 
-      <div>
-        <label
-          style={{
-            display: 'block',
-            fontFamily: T.syne,
-            fontSize: 13,
-            fontWeight: 700,
-            color: T.textDim,
-            textTransform: 'uppercase',
-            letterSpacing: '0.04em',
-            marginBottom: 6,
-          }}
-        >
-          Amount (ATOM)
-        </label>
-        <input
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          placeholder="0.0"
-          type="number"
-          min="0"
-          step="0.000001"
-          style={{
-            width: '100%',
-            background: T.inputBg,
-            border: `1px solid ${T.border}`,
-            borderRadius: 10,
-            color: T.textPrimary,
-            fontFamily: T.mono,
-            fontSize: 18,
-            padding: '12px 14px',
-            outline: 'none',
-            boxSizing: 'border-box',
-          }}
-        />
-      </div>
+const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 
-      <button
-        onClick={handleSubmit}
-        disabled={loading}
-        style={{
-          width: '100%',
-          background: loading ? T.bgPurple : T.purple,
-          border: `1px solid ${loading ? T.border : T.purple}`,
-          borderRadius: 12,
-          color: loading ? T.textMuted : T.textPrimary,
-          fontFamily: T.syne,
-          fontSize: 14,
-          fontWeight: 800,
-          letterSpacing: '0.02em',
-          padding: '14px 0',
-          cursor: loading ? 'not-allowed' : 'pointer',
-          transition: 'background 0.2s, color 0.2s',
-          WebkitTapHighlightColor: 'transparent',
-        }}
-      >
-        {loading ? 'Submitting…' : 'Withdraw ATOM'}
-      </button>
+function Line({ left, sub, right, color }: { left: string; sub: string; right: string; color: string }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0', borderBottom: `1px solid ${T.borderRow}` }}>
+      <div>
+        <div style={{ fontFamily: T.syne, fontSize: 14, fontWeight: 700, color: T.textSecondary }}>{left}</div>
+        <div style={{ fontFamily: T.syne, fontSize: 12, color: T.textDim, marginTop: 2 }}>{sub}</div>
+      </div>
+      <div style={{ fontFamily: T.mono, fontSize: 14, color }}>{right}</div>
     </div>
   )
 }
 
-const sectionHeader: React.CSSProperties = {
-  fontFamily: T.syne,
-  fontSize: 13,
-  fontWeight: 700,
-  color: T.textDim,
-  textTransform: 'uppercase',
-  letterSpacing: '0.04em',
-  marginBottom: 8,
+function gameLine(g: GameHistoryItem) {
+  const cost = BigInt(g.buyInUatom) + BigInt(g.feeUatom)
+  const payout = BigInt(g.payoutUatom ?? '0')
+  const date = day(g.finishedAt ?? g.registeredAt)
+  const net = g.status === 'finished' ? payout - cost : g.status === 'cancelled' ? 0n : -cost
+  const left = g.status === 'finished' ? (g.finishPlace === 1 ? 'Won' : g.finishPlace ? ordinal(g.finishPlace) : 'Finished')
+    : g.status === 'cancelled' ? 'Cancelled' : 'Playing'
+  if (cost === 0n) return { left, sub: date, right: 'Free', color: T.textDim }
+  const sign = net > 0n ? '+' : net < 0n ? '−' : ''
+  return { left, sub: date, right: `${sign}${formatAtom(String(net < 0n ? -net : net))}`, color: net > 0n ? T.textGreen : net < 0n ? T.textRed : T.textDim }
 }
 
-function HistoryTab({ token }: { token: string }) {
+const WITHDRAWAL_STATUS: Record<string, { label: string; color: string }> = {
+  completed: { label: 'Sent', color: T.textGreen },
+  failed: { label: 'Failed · refunded', color: T.textRed },
+  needs_review: { label: 'In review', color: T.textAmber },
+}
+
+function History({ token }: { token: string }) {
   const [withdrawals, setWithdrawals] = useState<WithdrawalRow[]>([])
   const [games, setGames] = useState<GameHistoryItem[]>([])
 
   useEffect(() => {
-    const fetch = () => {
+    const load = () => {
       api.withdrawals(token).then(setWithdrawals).catch(() => {})
       api.gameHistory(token).then(setGames).catch(() => {})
     }
-    fetch()
-    const id = setInterval(fetch, 5000)
+    load()
+    const id = setInterval(load, 5000)
     return () => clearInterval(id)
   }, [token])
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {withdrawals.length > 0 && (
-        <div>
-          <div style={sectionHeader}>Withdrawals</div>
-          {withdrawals.map((w) => {
-            const statusColor = w.status === 'completed' ? T.green
-              : w.status === 'failed' ? T.red
-              : T.textAmber
-            const statusLabel = w.status === 'completed' ? 'Confirmed'
-              : w.status === 'failed' ? 'Failed, refunded'
-              : w.status === 'needs_review' ? 'Needs review'
-              : 'Processing'
-            return (
-              <div
-                key={w.id}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  padding: '10px 0',
-                  borderBottom: `1px solid ${T.borderRow}`,
-                }}
-              >
-                <div>
-                  <div style={{ fontFamily: T.mono, fontSize: 13, color: T.textRed, fontWeight: 500 }}>
-                    -{formatAtom(w.netUatom)} ATOM
-                  </div>
-                  <div style={{ fontFamily: T.mono, fontSize: 12, color: T.textDim, marginTop: 2 }}>
-                    {w.toAddress.slice(0, 16)}…
-                  </div>
-                </div>
-                <div style={{
-                  fontFamily: T.syne, fontSize: 12, fontWeight: 700, color: statusColor,
-                  textTransform: 'uppercase', letterSpacing: '0.03em', alignSelf: 'center',
-                }}>
-                  {statusLabel}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
+  if (withdrawals.length === 0 && games.length === 0) {
+    return <div style={{ color: T.textDim, fontFamily: T.syne, fontSize: 14, textAlign: 'center', paddingTop: 32 }}>No history</div>
+  }
 
-      <div>
-        <div style={sectionHeader}>Table history</div>
-        {games.length === 0 && (
-          <div style={{ fontFamily: T.syne, fontSize: 13, color: T.textDim, textAlign: 'center', padding: '24px 0' }}>
-            No tables played yet
-          </div>
-        )}
-        {games.map((game) => {
-          const buyIn = BigInt(game.buyInUatom)
-          const fee = BigInt(game.feeUatom)
-          const total = buyIn + fee
-          const free = total === 0n
-          const finished = game.status === 'finished'
-          const won = game.finishPlace === 1
-          const payout = BigInt(game.payoutUatom ?? '0')
-          const enteredDate = new Date(game.registeredAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-          const finishedDate = game.finishedAt ? new Date(game.finishedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : null
-          return (
-            <div key={game.id} style={{ borderBottom: `1px solid ${T.borderRow}` }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0' }}>
-                <div>
-                  <div style={{ fontFamily: T.syne, fontSize: 13, fontWeight: 700, color: T.textSecondary }}>Entered {free ? 'free table' : 'table'}</div>
-                  <div style={{ fontFamily: T.syne, fontSize: 12, color: T.textDim, marginTop: 2 }}>
-                    {free ? 'Free' : `Buy-in ${formatAtom(game.buyInUatom)} ATOM${fee > 0n ? ` + ${formatAtom(game.feeUatom)} fee` : ''}`} · {enteredDate}
-                  </div>
-                </div>
-                <div style={{ fontFamily: T.mono, fontSize: 13, fontWeight: 700, color: free ? T.textDim : T.textRed }}>{free ? '+0 ATOM' : `-${formatAtom(total.toString())} ATOM`}</div>
-              </div>
-              {finished && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 0 12px' }}>
-                  <div>
-                    <div style={{ fontFamily: T.syne, fontSize: 13, fontWeight: 700, color: won ? T.textGreen : T.textSecondary }}>{won ? `Won ${free ? 'free table' : 'table'}` : `Lost ${free ? 'free table' : 'table'}`}</div>
-                    <div style={{ fontFamily: T.syne, fontSize: 12, color: T.textDim, marginTop: 2 }}>{finishedDate}</div>
-                  </div>
-                  <div style={{ fontFamily: T.mono, fontSize: 13, fontWeight: 700, color: payout > 0n ? T.textGreen : T.textDim }}>+{formatAtom(game.payoutUatom ?? '0')} ATOM</div>
-                </div>
-              )}
-            </div>
-          )
-        })}
-      </div>
-    </div>
-  )
+  // One list, newest first.
+  const rows = [
+    ...withdrawals.map((w) => {
+      const s = WITHDRAWAL_STATUS[w.status] ?? { label: 'Sending', color: T.textAmber }
+      return { at: w.createdAt, key: w.id, left: 'Withdrawal', sub: `${day(w.createdAt)} · ${s.label}`, right: `−${formatAtom(w.netUatom)}`, color: s.color }
+    }),
+    ...games.map((g) => ({ at: g.finishedAt ?? g.registeredAt, key: g.id, ...gameLine(g) })),
+  ].sort((a, b) => b.at.localeCompare(a.at))
+
+  return <div>{rows.map(({ key, at: _at, ...row }) => <Line key={key} {...row} />)}</div>
 }
 
 export function Wallet() {
@@ -463,100 +167,12 @@ export function Wallet() {
 
   if (!me) return null
 
-  const tabs: { key: Tab; label: string }[] = [
-    { key: 'deposit', label: 'Deposit' },
-    { key: 'withdraw', label: 'Withdraw' },
-    { key: 'history', label: 'History' },
-    { key: 'chips', label: 'Chips' },
-  ]
-
   return (
-    <div
-      style={{
-        height: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-        background: '#0d0b1e',
-        overflow: 'hidden',
-      }}
-    >
-      {/* Header */}
-      <div
-        style={{
-          padding: '20px 20px 0',
-          flexShrink: 0,
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: 16,
-          }}
-        >
-          <div style={{ fontFamily: T.syne, fontSize: 20, fontWeight: 800, color: T.textPrimary }}>
-            Wallet
-          </div>
-          <button
-            onClick={() => setScreen('lobby')}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: T.textMuted,
-              fontFamily: T.syne,
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            ← Back
-          </button>
-        </div>
-
-        {/* Tabs */}
-        <div style={{ display: 'flex', borderBottom: `1px solid ${T.borderRow}` }}>
-          {tabs.map(({ key, label }) => (
-            <button
-              key={key}
-              onClick={() => setTab(key)}
-              style={{
-                flex: 1,
-                padding: '10px 0',
-                background: 'transparent',
-                border: 'none',
-                borderBottom: tab === key ? `2px solid ${T.purple}` : '2px solid transparent',
-                color: tab === key ? T.textPurple : T.textDim,
-                fontFamily: T.syne,
-                fontSize: 13,
-                fontWeight: 700,
-                cursor: 'pointer',
-                transition: 'color 0.15s',
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Content */}
-      <div
-        style={{
-          flex: 1,
-          overflowY: 'auto',
-          padding: '20px 16px 32px',
-        }}
-      >
-        {tab === 'deposit' && (
-          <DepositTab depositAddress={me.depositAddress} memoCode={me.memoCode} />
-        )}
-        {tab === 'withdraw' && (
-          <WithdrawTab token={token} enabled={me.withdrawalsEnabled === true} onSuccess={() => setTab('history')} />
-        )}
-        {tab === 'history' && <HistoryTab token={token} />}
-        {tab === 'chips' && <ChipsTab />}
-      </div>
-    </div>
+    <Screen onBack={() => setScreen('lobby')} title={<Atom uatom={me.availableBalanceUatom ?? me.balanceUatom} size={22} free={false} />}>
+      <Segmented options={TABS} value={tab} onChange={setTab} />
+      {tab === 'deposit' && <Deposit address={me.depositAddress} memo={me.memoCode} />}
+      {tab === 'withdraw' && <Withdraw token={token} enabled={me.withdrawalsEnabled === true} onSuccess={() => setTab('history')} />}
+      {tab === 'history' && <History token={token} />}
+    </Screen>
   )
 }

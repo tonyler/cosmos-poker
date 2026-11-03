@@ -4,7 +4,6 @@ import { Seat } from './Seat.js'
 import { CommunityCards } from './CommunityCards.js'
 import { ActionBar } from './ActionBar.js'
 import { BlindIndicator } from './BlindIndicator.js'
-import { TimerRing } from './TimerRing.js'
 import { GameLog } from './GameLog.js'
 import { ShowdownPopup } from './ShowdownPopup.js'
 import { useStore } from '../../store/index.js'
@@ -123,12 +122,10 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
-        background: '#0d0b1e',
+        background: T.base,
         overflow: 'hidden',
       }}
     >
-      {/* Reconnecting state handled by spinner in TableScreen */}
-
       {/* Felt area */}
       <div
         style={{
@@ -137,22 +134,6 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
           background: 'radial-gradient(ellipse at 50% 45%, #1a1060 0%, #0d0b1e 70%)',
         }}
       >
-        {/* Hand number top-left */}
-        <div
-          style={{
-            position: 'absolute',
-            top: 12,
-            left: 12,
-            fontFamily: 'Syne, sans-serif',
-            fontSize: 10,
-            fontWeight: 600,
-            color: '#4b5563',
-            zIndex: 10,
-          }}
-        >
-          Hand #{view.handNumber}
-        </div>
-
         {/* Blind indicator top-right */}
         <div
           style={{
@@ -179,40 +160,10 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
             cards={view.communityCards}
             street={view.street}
             revealedHands={view.revealedHands}
-            myUserId={view.myUserId}
             potTotal={potTotal}
             winnerIds={winnerIds}
           />
         </div>
-
-        {/* Fixed turn timer — bottom-left of felt */}
-        {view.actingUserId && (
-          <div style={{
-            position: 'absolute',
-            bottom: 12,
-            left: 12,
-            zIndex: 20,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            background: 'rgba(13,11,30,0.92)',
-            border: '1px solid rgba(167,139,250,0.25)',
-            borderRadius: 20,
-            padding: '5px 10px 5px 5px',
-          }}>
-            <TimerRing deadline={view.actingDeadline} timeoutMs={view.turnTimeoutMs} size={32} />
-            <span style={{
-              fontFamily: 'Syne, sans-serif',
-              fontSize: 11,
-              fontWeight: 700,
-              color: view.actingUserId === view.myUserId ? '#a78bfa' : '#9ca3af',
-            }}>
-              {view.actingUserId === view.myUserId
-                ? 'Your turn'
-                : `${nameMap[view.actingUserId] ?? '…'}'s turn`}
-            </span>
-          </div>
-        )}
 
         {/* Seats */}
         {view.players.map((player) => {

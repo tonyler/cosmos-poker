@@ -118,29 +118,29 @@ describe('Table components - no ATOM branding', () => {
     expect(hasAtomBranding(container)).toBe(false)
   })
 
-  it('Seat with folded status shows FOLDED not ATOM', () => {
+  it('Seat with folded status shows Folded not ATOM', () => {
     const view = makeView()
     const player = makePlayer({ status: 'folded', stack: 0 })
     const { container } = render(
       <Seat player={player} isMe={false} view={view} nameMap={{}} />,
     )
 
-    expect(container.textContent).toContain('FOLDED')
+    expect(container.textContent).toContain('Folded')
     expect(hasAtomBranding(container)).toBe(false)
   })
 
-  it('Seat with allin status shows ALL-IN not ATOM', () => {
+  it('Seat with allin status shows All-In not ATOM', () => {
     const view = makeView()
     const player = makePlayer({ status: 'allin', stack: 0 })
     const { container } = render(
       <Seat player={player} isMe={false} view={view} nameMap={{}} />,
     )
 
-    expect(container.textContent).toContain('ALL-IN')
+    expect(container.textContent).toContain('All-In')
     expect(hasAtomBranding(container)).toBe(false)
   })
 
-  it('ActionBar shows pre-action bar (no main buttons) when not my turn - no ATOM', () => {
+  it('ActionBar shows no buttons when not my turn - no ATOM', () => {
     const view = makeView({ actingUserId: 'usr_002' })
     const onAction = vi.fn()
     const { container } = render(

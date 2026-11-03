@@ -535,27 +535,6 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { poo
       }
     },
   )
-
-  // POST /api/sngs/:id/unregister
-  fastify.post(
-    '/api/sngs/:id/unregister',
-    {
-      preHandler: [authenticate],
-    },
-    async (request, reply) => {
-      const { id } = request.params as { id: string }
-      const userId = request.user!.id
-      try {
-        await sng.unregister(pool, id, userId)
-        return { ok: true }
-      } catch (e) {
-        if (e instanceof SngError) {
-          return reply.status(409).send({ error: e.message, code: e.code })
-        }
-        throw e
-      }
-    },
-  )
 }
 
 import { TournamentCoordinator } from '@poker/tournament'

@@ -11,7 +11,7 @@ export async function handleSngs(
   const openSngs = await sng.listOpenSngs(pool)
 
   if (openSngs.length === 0) {
-    await ctx.reply('No open tournaments right now. Check back soon!')
+    await ctx.reply('No open tables.')
     return
   }
 

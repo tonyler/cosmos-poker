@@ -8,3 +8,4 @@ dist/
 # Sandbox runtime state (db, logs, builds, screenshots)
 sandbox/.data/
 sandbox/env.local
+*.tsbuildinfo

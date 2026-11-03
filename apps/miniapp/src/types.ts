@@ -81,7 +81,6 @@ export interface SngInfo {
   registrationClosesAt?: string | null
   organizerUserId?: string | null
   tournamentProgress?: 'waiting' | 'playing' | 'advanced_waiting' | 'eliminated' | 'finished'
-  payouts?: { place: number; amountUatom: string }[]
 }
 
 export interface MeResponse {

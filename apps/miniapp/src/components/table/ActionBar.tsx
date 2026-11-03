@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import type { ActionType, ClientView, LegalAction, WsStatus } from '../../types.js'
-import { PreActionBar } from './PreActionBar.js'
 
 
 interface ActionBarProps {
@@ -216,6 +215,12 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, seq, acti
   const isConnected = wsStatus === 'connected'
   const myStatus = view.players.find(p => p.userId === view.myUserId)?.status
   const pot = view.potTotal
+  // All-in lives in the bet/raise panel. When a short stack can't make a
+  // minimum raise there's no panel, so all-in gets its own button.
+  // When calling already puts the player all-in, Call says it all.
+  const canSize = view.legalActions.some((la) => la.action === 'bet' || la.action === 'raise')
+  const callAmount = view.legalActions.find((la) => la.action === 'call')?.minAmount ?? 0
+  const buttons = view.legalActions.filter((la) => la.action !== 'allin' || (!canSize && (la.minAmount ?? 0) > callAmount))
 
   // A busted player can leave immediately, even if the socket has since dropped.
   if (myStatus === 'eliminated') {
@@ -261,14 +266,9 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, seq, acti
     )
   }
 
-  // No buttons when folded
-  if (myStatus === 'folded') {
-    return <div style={{ minHeight: 64 }} />
-  }
-
-  // Pre-action bar when it's not our turn
-  if (!isMyTurn) {
-    return <PreActionBar />
+  // Keep the bar's height so the table doesn't jump between turns.
+  if (myStatus === 'folded' || !isMyTurn) {
+    return <div style={{ minHeight: 68 }} />
   }
 
   // Main action bar
@@ -309,7 +309,7 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, seq, acti
           >
             Action sent…
           </div>
-        ) : view.legalActions.filter((la) => la.action !== 'allin').map((la) => {
+        ) : buttons.map((la) => {
           const { action, minAmount } = la
           const isFold = action === 'fold'
           const label = isFold
