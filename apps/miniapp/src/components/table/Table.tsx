@@ -14,6 +14,8 @@ import { haptic } from '../../lib/haptics.js'
 import { T } from '../../lib/tokens.js'
 import { MS } from '../../lib/motion.js'
 
+export const ACTION_BAR_H = 69
+
 interface TableProps {
   view: ClientView
   wsStatus: WsStatus
@@ -151,6 +153,7 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
                   settled={winnerIds.size > 0}
                   cue={seatCue(player.userId)}
                   muck={{ x: geo.board.x - s.x, y: geo.board.y - s.y }}
+                  handAt={geo.shownHand(player.userId)}
                 />
               </div>
             )
@@ -174,9 +177,10 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
           {logOpen && <GameLog entries={gameLog} onClose={() => setLogOpen(false)} />}
         </div>
 
-        <div style={{ flexShrink: 0 }}>
+        {/* One fixed height for every bar state, so the felt (and every seat) never moves. */}
+        <div style={{ flexShrink: 0, height: ACTION_BAR_H, position: 'relative', zIndex: 50 }}>
           {dealing
-            ? <div style={{ minHeight: 68 }} />
+            ? null
             : <ActionBar view={view} wsStatus={wsStatus} onAction={onAction} onExitAfterBust={onExitAfterBust} seq={lastSeq} actionResultVersion={actionResultVersion} />}
         </div>
       </div>

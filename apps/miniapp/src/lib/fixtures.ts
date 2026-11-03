@@ -144,13 +144,15 @@ export const MOCK_VIEW: ClientView = {
   ],
 }
 
+/** Every live seat shows its hand, so the dev preview exercises each seat's showdown layout. */
 export const MOCK_VIEW_SHOWDOWN: ClientView = {
   ...MOCK_VIEW,
-  street: 'finished',
-  status: 'finished',
+  street: 'showdown',
   actingUserId: null,
   actingDeadline: null,
   legalActions: [],
+  potTotal: 0,
+  players: MOCK_VIEW.players.map((p) => ({ ...p, currentBet: 0, status: p.status === 'eliminated' ? p.status : 'active', stack: p.userId === 'usr_004' ? 6200 : p.stack })),
   finishPlacements: [
     { userId: 'usr_001', place: 1 },
     { userId: 'usr_004', place: 2 },
@@ -159,18 +161,12 @@ export const MOCK_VIEW_SHOWDOWN: ClientView = {
     { userId: 'usr_002', place: 5 },
     { userId: 'usr_006', place: 6 },
   ],
+  roundAwards: [{ userId: 'usr_004', amount: 3100, handName: 'Three of a Kind, Q\'s' }],
   revealedHands: [
-    {
-      userId: 'usr_001',
-      cards: ['Ah', 'Kd'],
-      handName: 'One Pair',
-      bestFive: ['Ah', 'Kd', 'Qc', '9s', '3h'],
-    },
-    {
-      userId: 'usr_004',
-      cards: ['Qd', 'Qh'],
-      handName: 'Three of a Kind',
-      bestFive: ['Qd', 'Qh', 'Qc', 'Ah', 'Kd'],
-    },
+    { userId: 'usr_001', cards: ['Ah', 'Kd'], handName: 'A High', bestFive: ['Ah', 'Kd', 'Qc', '9s', '7d'] },
+    { userId: 'usr_002', cards: ['9d', '9c'], handName: 'Three of a Kind, 9\'s', bestFive: ['9d', '9c', '9s', 'Qc', '7d'] },
+    { userId: 'usr_003', cards: ['Qs', 'Jc'], handName: 'Pair, Q\'s', bestFive: ['Qs', 'Qc', 'Jc', '9s', '7d'] },
+    { userId: 'usr_004', cards: ['Qd', 'Qh'], handName: 'Three of a Kind, Q\'s', bestFive: ['Qd', 'Qh', 'Qc', '9s', '7d'] },
+    { userId: 'usr_005', cards: ['7h', '7s'], handName: 'Three of a Kind, 7\'s', bestFive: ['7h', '7s', '7d', 'Qc', '9s'] },
   ],
 }

@@ -107,7 +107,7 @@ describe('Table components - no ATOM branding', () => {
 
   it('CommunityCards and the pot render plain numbers, no ATOM', () => {
     const { container } = render(<CommunityCards cards={['2h', '7d', 'Qc']} handNumber={1} />)
-    expect(container.querySelectorAll('img')).toHaveLength(3)
+    expect(container.querySelectorAll('[role="img"]')).toHaveLength(3)
     expect(hasAtomBranding(container)).toBe(false)
 
     const view = makeView({ potTotal: 800 })

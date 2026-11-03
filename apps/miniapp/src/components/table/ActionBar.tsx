@@ -47,8 +47,16 @@ function SliderPanel({ legalAction, potTotal, onConfirm, onCancel }: SliderPanel
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.15, ease: 'easeOut' }}
       style={{
+        // Floats over the bottom of the felt: opening it must not resize the table.
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        bottom: '100%',
+        zIndex: 50,
         padding: '12px 16px',
-        background: 'rgba(26, 16, 96, 0.9)',
+        background: 'rgba(22, 14, 78, 0.97)',
+        backdropFilter: 'blur(8px)',
+        borderRadius: '16px 16px 0 0',
         borderTop: '1px solid rgba(167, 139, 250, 0.2)',
       }}
     >
@@ -241,7 +249,7 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, seq, acti
   }
 
   // The game is over and I won: the result screen is on its way.
-  if (myStatus === 'won') return <div style={{ minHeight: 68 }} />
+  if (myStatus === 'won') return null
 
   // Disconnected state
   if (!isConnected) {
@@ -249,11 +257,10 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, seq, acti
       <div
         data-testid="action-bar-disconnected"
         style={{
-          padding: '12px 16px',
+          height: '100%',
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
-          minHeight: 64,
           borderTop: '1px solid rgba(255,255,255,0.1)',
         }}
       >
@@ -273,12 +280,12 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, seq, acti
 
   // Keep the bar's height so the table doesn't jump between turns.
   if (myStatus === 'folded' || !isMyTurn) {
-    return <div style={{ minHeight: 68 }} />
+    return null
   }
 
   // Main action bar
   return (
-    <div data-testid="action-bar" style={{ borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+    <div data-testid="action-bar" style={{ position: 'relative', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
       <AnimatePresence>
         {expandedAction && (
           <SliderPanel

@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import type { Card, RevealedHand } from '../../types.js'
-import { FlippingCard, CARD_DIMS } from '../ui/FlippingCard.js'
+import { FlippingCard } from '../ui/FlippingCard.js'
+import { CARD_DIMS, CARD_RADIUS } from '../ui/Card.js'
 import { MS, sec } from '../../lib/motion.js'
 
 interface CommunityCardsProps {
@@ -16,7 +17,7 @@ interface CommunityCardsProps {
 }
 
 const { w: W, h: H } = CARD_DIMS.sm
-const GAP = 4
+const GAP = 5
 
 export function CommunityCards({ cards, handNumber, revealedHands, winnerIds, dealAt = {}, emphasisMs = 0 }: CommunityCardsProps) {
   const best = new Set<Card>()
@@ -32,7 +33,7 @@ export function CommunityCards({ cards, handNumber, revealedHands, winnerIds, de
         return (
           <div key={i} style={{ position: 'relative', width: W, height: H }}>
             {/* An empty place on the felt, not a face-down card */}
-            <div style={{ position: 'absolute', inset: 0, borderRadius: 5, border: '1px solid rgba(167,139,250,0.14)', background: 'rgba(255,255,255,0.02)' }} />
+            <div style={{ position: 'absolute', inset: 0, borderRadius: CARD_RADIUS, border: '1px solid rgba(167,139,250,0.16)', background: 'rgba(255,255,255,0.025)' }} />
             <AnimatePresence>
               {card && (
                 <motion.div

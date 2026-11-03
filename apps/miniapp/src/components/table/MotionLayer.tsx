@@ -6,8 +6,7 @@ import type { ClientView } from '../../types.js'
 import type { Cue, Flight, Float } from './director.js'
 import type { Geometry } from './geometry.js'
 import { ChipStack } from './Chips.js'
-import { CardBack } from '../ui/CardBack.js'
-import { CARD_DIMS } from '../ui/FlippingCard.js'
+import { CARD_DIMS, CardBack } from '../ui/Card.js'
 import { AnimatedNumber } from '../ui/AnimatedNumber.js'
 import { EASE_IN_OUT, EASE_OUT, MS, sec } from '../../lib/motion.js'
 import { T } from '../../lib/tokens.js'
@@ -36,19 +35,16 @@ export function Flights({ cue, geo, myUserId }: { cue: Cue; geo: Geometry; myUse
     <div style={{ ...layer, zIndex: 30 }}>
       {items.map((item) => {
         if (item.type === 'float') {
-          // Rises on the felt in front of the winner, where the chips arrived.
-          const b = geo.bet(item.userId)
+          // Rises from the winner's seat, over the avatar, as their stack counts up.
           const s = geo.seat(item.userId)
-          const ux = (s.x - b.x) * 0.25
-          const uy = (s.y - b.y) * 0.25
           return (
             <motion.div
               key={item.id}
-              initial={{ opacity: 0, x: 0, y: 6 }}
-              animate={{ opacity: [0, 1, 1, 0], x: [0, 0, ux * 0.6, ux], y: [6, 0, uy * 0.6 - 6, uy - 12] }}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: [0, 1, 1, 0], y: [4, -6, -22, -34] }}
               transition={{ delay: sec(item.delay), duration: sec(MS.float), times: [0, 0.18, 0.7, 1], ease: 'easeOut' }}
               onAnimationComplete={() => done(item.id)}
-              style={{ ...at(b.x, b.y), translate: '-50% -50%', fontFamily: T.mono, fontWeight: 700, fontSize: 15, color: T.textAmberBright, textShadow: '0 1px 8px rgba(245,158,11,0.6), 0 1px 2px rgba(0,0,0,0.8)', whiteSpace: 'nowrap' }}
+              style={{ ...at(s.x, Math.max(14, s.y - 24)), translate: '-50% -50%', zIndex: 40, fontFamily: T.mono, fontWeight: 700, fontSize: 15, color: T.textAmberBright, textShadow: '0 1px 8px rgba(245,158,11,0.6), 0 1px 2px rgba(0,0,0,0.8)', whiteSpace: 'nowrap' }}
             >
               +{item.amount.toLocaleString()}
             </motion.div>
@@ -66,9 +62,9 @@ export function Flights({ cue, geo, myUserId }: { cue: Cue; geo: Geometry; myUse
               animate={{ x: to.x - w / 2, y: to.y - h / 2, rotate: 0, scale: 1, opacity: [0, 1, 1, 0] }}
               transition={{ delay: sec(item.delay), duration: sec(item.duration), ease: EASE_OUT, opacity: { delay: sec(item.delay), duration: sec(item.duration), times: [0, 0.1, 0.85, 1] } }}
               onAnimationComplete={() => done(item.id)}
-              style={{ ...at(0, 0), width: w, height: h, borderRadius: 3, overflow: 'hidden', boxShadow: '0 4px 10px rgba(0,0,0,0.5)' }}
+              style={{ ...at(0, 0), width: w, height: h }}
             >
-              <CardBack width={w} height={h} />
+              <CardBack size={mine ? 'sm' : 'xs'} />
             </motion.div>
           )
         }

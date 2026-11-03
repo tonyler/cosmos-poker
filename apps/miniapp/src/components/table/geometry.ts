@@ -46,11 +46,21 @@ export interface Geometry {
   deck: Point
   board: Point
   resolve: (a: Anchor) => Point
+  /** Where an opponent's shown hand sits, relative to their seat centre. */
+  shownHand: (userId: string) => Point
 }
 
-/** Half-size of a seat box, for keeping bet spots just outside it. */
-const SEAT_HALF = { w: 46, h: 44 }
-const MY_SEAT_HALF = { w: 52, h: 94 } // my seat also holds my two cards
+/** Seat boxes never change size; everything that comes and goes has its own place. */
+export const SEAT_BOX = { w: 88, h: 96 }
+export const MY_SEAT_BOX = { w: 112, h: 172 } // also holds my two cards
+/** An opponent's two cards shown at showdown, outside the box (the hand name is the badge). */
+export const SHOWN_HAND = { w: 97, h: 64 }
+
+/** Distance from a box's centre to its edge along a unit direction. */
+function toEdge(half: { w: number; h: number }, ux: number, uy: number): number {
+  return Math.min(Math.abs(ux) > 1e-6 ? half.w / Math.abs(ux) : Infinity, Math.abs(uy) > 1e-6 ? half.h / Math.abs(uy) : Infinity)
+}
+const half = (b: { w: number; h: number }) => ({ w: b.w / 2, h: b.h / 2 })
 
 export function makeGeometry(width: number, height: number, seats: Map<string, Point>, playerCount: number, myUserId: string): Geometry {
   const px = (p: Point): Point => ({ x: (p.x / 100) * width, y: (p.y / 100) * height })
@@ -59,22 +69,36 @@ export function makeGeometry(width: number, height: number, seats: Map<string, P
   const deck = { x: board.x, y: board.y }
   const seat = (userId: string) => px(seats.get(userId) ?? { x: 50, y: 50 })
 
-  // A bet sits on the line from the seat to the board, just past the seat's edge.
-  const bet = (userId: string): Point => {
+  const toBoard = (userId: string) => {
     const s = seat(userId)
     const dx = board.x - s.x
     const dy = board.y - s.y
     const len = Math.hypot(dx, dy) || 1
-    const ux = dx / len
-    const uy = dy / len
-    const half = userId === myUserId ? MY_SEAT_HALF : SEAT_HALF
-    const edge = Math.min(Math.abs(ux) > 1e-6 ? half.w / Math.abs(ux) : Infinity, Math.abs(uy) > 1e-6 ? half.h / Math.abs(uy) : Infinity)
-    const d = Math.min(edge + 22, len * 0.6)
+    return { s, ux: dx / len, uy: dy / len, len }
+  }
+
+  // A bet sits on the line from the seat to the board, just past the seat's edge.
+  const bet = (userId: string): Point => {
+    const { s, ux, uy, len } = toBoard(userId)
+    const box = half(userId === myUserId ? MY_SEAT_BOX : SEAT_BOX)
+    const d = Math.min(toEdge(box, ux, uy) + 32, len * 0.6)
     return { x: s.x + ux * d, y: s.y + uy * d }
+  }
+
+  // A shown hand sits just outside the seat box, on the board side, kept
+  // mostly above or below the seat so it clearly belongs to it.
+  const shownHand = (userId: string): Point => {
+    const d0 = toBoard(userId)
+    const k = Math.hypot(d0.ux * 0.45, d0.uy) || 1
+    const ux = (d0.ux * 0.45) / k
+    const uy = d0.uy / k
+    // +14 clears the badge on the seat's bottom edge
+    const d = toEdge(half(SEAT_BOX), ux, uy) + toEdge(half(SHOWN_HAND), ux, uy) + 14
+    return { x: ux * d, y: uy * d }
   }
 
   const resolve = (a: Anchor): Point =>
     a.at === 'seat' ? seat(a.userId) : a.at === 'bet' ? bet(a.userId) : a.at === 'pot' ? pot : deck
 
-  return { width, height, seat, bet, pot, deck, board, resolve }
+  return { width, height, seat, bet, pot, deck, board, resolve, shownHand }
 }
