@@ -213,7 +213,9 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, seq, acti
 
   const isMyTurn = view.actingUserId === view.myUserId
   const isConnected = wsStatus === 'connected'
-  const myStatus = view.players.find(p => p.userId === view.myUserId)?.status
+  const me = view.players.find(p => p.userId === view.myUserId)
+  // The engine marks the winner eliminated too; they're about to see the result screen.
+  const myStatus = me?.status === 'eliminated' && me.finishPlace === 1 ? 'won' : me?.status
   const pot = view.potTotal
   // All-in lives in the bet/raise panel. When a short stack can't make a
   // minimum raise there's no panel, so all-in gets its own button.
@@ -237,6 +239,9 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, seq, acti
       </div>
     )
   }
+
+  // The game is over and I won: the result screen is on its way.
+  if (myStatus === 'won') return <div style={{ minHeight: 68 }} />
 
   // Disconnected state
   if (!isConnected) {

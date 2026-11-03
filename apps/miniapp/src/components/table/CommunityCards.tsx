@@ -1,104 +1,62 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import type { Card, Street, RevealedHand } from '../../types.js'
-import { FlippingCard } from '../ui/FlippingCard.js'
+import { AnimatePresence, motion } from 'framer-motion'
+import type { Card, RevealedHand } from '../../types.js'
+import { FlippingCard, CARD_DIMS } from '../ui/FlippingCard.js'
+import { MS, sec } from '../../lib/motion.js'
 
 interface CommunityCardsProps {
   cards: Card[]
-  street: Street
+  handNumber: number
   revealedHands?: RevealedHand[]
-  potTotal: number
+  /** Winners of this hand, once known: their best five lift, the rest dim. */
   winnerIds?: Set<string>
+  /** When each newly dealt card turns, by index (from the director). */
+  dealAt?: Record<number, number>
+  /** When the winning cards light up. */
+  emphasisMs?: number
 }
 
-export function CommunityCards({ cards, street, revealedHands, potTotal, winnerIds }: CommunityCardsProps) {
-  // Track which indices should animate on next render
-  const [animatingIndices, setAnimatingIndices] = useState<ReadonlySet<number>>(new Set())
-  // Bump this key when a new hand resets the board so FlippingCard keys change
-  const [flipGeneration, setFlipGeneration] = useState(0)
-  const prevCardsRef = useRef<Card[]>([])
-  const mountedRef = useRef(false)
+const { w: W, h: H } = CARD_DIMS.sm
+const GAP = 4
 
-  // This must run before the browser paints. A normal effect briefly renders a
-  // newly dealt card face-up, then replaces it with its back for the flip.
-  useLayoutEffect(() => {
-    if (!mountedRef.current) {
-      // First render — cards already on board (reconnect mid-game). Don't animate.
-      mountedRef.current = true
-      prevCardsRef.current = cards
-      return
-    }
-
-    const prev = prevCardsRef.current
-    const curr = cards
-
-    if (curr.length > prev.length) {
-      // New cards arrived — animate exactly the new ones
-      const newIdxs = new Set<number>()
-      for (let i = prev.length; i < curr.length; i++) newIdxs.add(i)
-      setAnimatingIndices(newIdxs)
-    } else if (curr.length < prev.length) {
-      // Hand reset — clear animation state and bump generation key
-      setAnimatingIndices(new Set())
-      setFlipGeneration((g) => g + 1)
-    }
-
-    prevCardsRef.current = curr
-  }, [cards])
-
-  // Which community cards are in any winning best-five hand?
-  // If winnerIds is provided, only highlight cards from winners' hands.
-  const bestFiveSet = new Set<Card>()
-  if ((street === 'showdown' || street === 'finished') && revealedHands) {
-    for (const hand of revealedHands) {
-      if (!winnerIds || winnerIds.size === 0 || winnerIds.has(hand.userId)) {
-        for (const card of hand.bestFive) bestFiveSet.add(card)
-      }
-    }
+export function CommunityCards({ cards, handNumber, revealedHands, winnerIds, dealAt = {}, emphasisMs = 0 }: CommunityCardsProps) {
+  const best = new Set<Card>()
+  const settled = Boolean(winnerIds?.size && revealedHands?.length)
+  if (settled) {
+    for (const hand of revealedHands!) if (winnerIds!.has(hand.userId)) hand.bestFive.forEach((c) => best.add(c))
   }
 
   return (
-    <div
-      data-testid="community-cards"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: 6,
-      }}
-    >
-      {/* Pot total */}
-      <div
-        style={{
-          fontFamily: 'DM Mono, monospace',
-          fontSize: 13,
-          fontWeight: 500,
-          color: '#e2e8f0',
-        }}
-      >
-        Pot {potTotal.toLocaleString()}
-      </div>
-
-      {/* Cards row — always 5 slots */}
-      <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-        {Array.from({ length: 5 }, (_, i) => {
-          const card = cards[i] ?? null
-          const isAnimating = animatingIndices.has(i)
-          return (
-            <FlippingCard
-              key={`gen${flipGeneration}-slot${i}`}
-              card={card}
-              size="sm"
-              highlighted={card !== null && bestFiveSet.has(card)}
-              shouldAnimate={isAnimating}
-              // A board arrives as one server update, so reveal the whole
-              // batch together. Per-card staggering made the last flop card
-              // visibly late and felt like a network/rendering delay.
-              delayMs={0}
-            />
-          )
-        })}
-      </div>
-
+    <div data-testid="community-cards" style={{ display: 'flex', gap: GAP, alignItems: 'center' }}>
+      {Array.from({ length: 5 }, (_, i) => {
+        const card = cards[i]
+        return (
+          <div key={i} style={{ position: 'relative', width: W, height: H }}>
+            {/* An empty place on the felt, not a face-down card */}
+            <div style={{ position: 'absolute', inset: 0, borderRadius: 5, border: '1px solid rgba(167,139,250,0.14)', background: 'rgba(255,255,255,0.02)' }} />
+            <AnimatePresence>
+              {card && (
+                <motion.div
+                  key={`${handNumber}-${i}-${card}`}
+                  exit={{ opacity: 0, y: -10, scale: 0.92, transition: { duration: sec(MS.clear) } }}
+                  style={{ position: 'absolute', inset: 0 }}
+                >
+                  <FlippingCard
+                    card={card}
+                    size="sm"
+                    {...(dealAt[i] !== undefined
+                      // Dealt from the middle of the board out to its place, then turned.
+                      ? { appearMs: Math.max(0, dealAt[i]! - MS.dealFlight), flipMs: dealAt[i]!, from: { x: (2 - i) * (W + GAP), y: -6 } }
+                      : {})}
+                    highlighted={settled && best.has(card)}
+                    dim={settled && !best.has(card)}
+                    emphasisMs={emphasisMs}
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        )
+      })}
     </div>
   )
 }

@@ -192,7 +192,11 @@ function advanceStreet(state: TableState, now: number): TableState {
   }
 }
 
-function resolveShowdown(state: TableState, now: number): TableState {
+/**
+ * @param extraHoldMs added to the post-showdown pause. A run-out deals several
+ *   streets in one step; clients reveal them one at a time inside this pause.
+ */
+function resolveShowdown(state: TableState, now: number, extraHoldMs = 0): TableState {
   let events = addEvent(state.events, 'street_start', {
     street: 'showdown',
     communityCards: state.communityCards,
@@ -306,7 +310,7 @@ function resolveShowdown(state: TableState, now: number): TableState {
     events,
   }
   return state.showdownTransitionMs > 0
-    ? { ...resolved, street: 'showdown' as const, transition: { kind: 'next_hand', deadline: now + state.showdownTransitionMs } }
+    ? { ...resolved, street: 'showdown' as const, transition: { kind: 'next_hand', deadline: now + state.showdownTransitionMs + extraHoldMs } }
     : startNextHand({ ...resolved, transition: null }, now)
 }
 
@@ -1100,6 +1104,9 @@ function runOutBoard(state: TableState, now: number): TableState {
     }
   }
 
+  // One street pause per street dealt here (flop, turn, river), so clients
+  // can reveal a run-out a street at a time.
+  const streetsDealt = ({ 0: 3, 3: 2, 4: 1 } as Record<number, number>)[state.communityCards.length] ?? 0
   return resolveShowdown({
     ...state,
     players,
@@ -1108,7 +1115,7 @@ function runOutBoard(state: TableState, now: number): TableState {
     communityCards,
     events,
     street: 'river',
-  }, now)
+  }, now, streetsDealt * state.streetTransitionMs)
 }
 
 // ---------------------------------------------------------------------------

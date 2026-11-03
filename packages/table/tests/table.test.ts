@@ -812,3 +812,27 @@ describe('Commit-reveal fairness', () => {
     expect(result.reason).toContain('mismatch')
   })
 })
+
+describe('Run-out pacing', () => {
+  it('holds a preflop all-in run-out one street pause longer per street dealt', () => {
+    const config: TableConfig = {
+      sngId: 'test',
+      seats: [
+        { seatIndex: 0, userId: 'p0', startingChips: 1 },
+        { seatIndex: 1, userId: 'p1', startingChips: 1 },
+      ],
+      blindStructure: [{ level: 0, smallBlind: 1, bigBlind: 2, ante: 1, durationMs: 600_000 }],
+      buttonSeat: 0,
+      turnTimeoutMs: 30_000,
+      streetTransitionMs: 1_000,
+      showdownTransitionMs: 2_500,
+    }
+    // Both are all-in from the ante, so the whole board is run out at once. A
+    // bust ends the game (no pause), so deal until a split (~4% of deals).
+    let state = tick(createTable(config, 0), 0)
+    for (let i = 0; state.status === 'finished' && i < 2_000; i++) state = tick(createTable(config, 0), 0)
+    expect(state.status).toBe('running')
+    expect(state.communityCards).toHaveLength(5)
+    expect(state.transition).toEqual({ kind: 'next_hand', deadline: 2_500 + 3 * 1_000 })
+  })
+})
