@@ -627,7 +627,7 @@ describe('Heads-up blind rules', () => {
 describe('Elimination ordering', () => {
   it('two players bust same hand: larger starting stack finishes higher', () => {
     // Create a scenario where 2 players bust in the same hand
-    // Use a tournament where after bustout, placements are ordered by bustStartingStack
+    // Use a game where after bustout, placements are ordered by bustStartingStack
     const config: TableConfig = {
       sngId: 'test',
       seats: [

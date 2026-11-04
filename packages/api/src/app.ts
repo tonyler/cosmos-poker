@@ -89,7 +89,7 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
       return reply.status(400).send({ error: 'Validation failed', issues: error.flatten() })
     }
     if (error instanceof sng.SngError) {
-      request.log.warn({ code: error.code, message: error.message }, 'Tournament request rejected')
+      request.log.warn({ code: error.code, message: error.message }, 'Table request rejected')
       return reply.status(400).send({ error: error.message, code: error.code })
     }
     // Fastify wraps validation errors with statusCode

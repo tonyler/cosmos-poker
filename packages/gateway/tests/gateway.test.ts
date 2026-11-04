@@ -580,7 +580,7 @@ describe('Gateway', () => {
   })
 
   it('crash recovery: no hand history or snapshot → SNG force-cancelled and refunded', async () => {
-    // Simulate crash mid-tournament: room_registry says 'running' but no hand was ever
+    // Simulate crash mid-game: room_registry says 'running' but no hand was ever
     // completed so there is no hand_history and no Redis snapshot.
     // recoverRooms must force-cancel the SNG (refunding players) instead of leaving it stuck.
     const { tableId, sngId } = await createRoomWithUsers(gateway)

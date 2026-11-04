@@ -29,13 +29,6 @@ async function recoverOne(
   log: Logger,
   gateway: Gateway,
 ): Promise<void> {
-  // Fetch room type upfront — needed to branch SNG vs MTT recovery paths
-  const { rows: [roomRow] } = await pool.query<{ tournament_type: string }>(
-    `SELECT tournament_type FROM room_registry WHERE table_id = $1`,
-    [tableId],
-  )
-  const tournamentType = roomRow?.tournament_type ?? 'sng'
-
   // 1. Hand history exists → table finished before crash
   const { rows } = await pool.query<{ placements: { userId: string; place: number }[] }>(
     `SELECT placements FROM hand_histories WHERE table_id = $1`,
@@ -44,17 +37,6 @@ async function recoverOne(
 
   if (rows.length > 0) {
     log.info({ tableId, sngId }, 'Recovery: found hand history')
-
-    // For MTT tables, results are recorded at tournament-level by the coordinator;
-    // single-table placements are not the final payout. Just mark the room finished.
-    if (tournamentType === 'mtt') {
-      log.info({ tableId, sngId }, 'Recovery: MTT table — skipping single-table payout')
-      await pool.query(
-        `UPDATE room_registry SET status = 'finished', updated_at = now() WHERE table_id = $1`,
-        [tableId],
-      )
-      return
-    }
 
     try {
       await sngService.recordResults(sngId, rows[0]!.placements)

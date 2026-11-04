@@ -10,7 +10,7 @@ interface AppStore {
   screen: Screen
   sngId: string | null
   tableId: string | null
-  lobbyTab: 'games' | 'tournaments' | 'create'
+  lobbyTab: 'games' | 'create'
 
   // Table state (always REPLACED, never merged)
   view: ClientView | null
@@ -53,7 +53,7 @@ interface AppStore {
   setToken: (token: string) => void
   setMe: (me: MeResponse) => void
   setScreen: (screen: Screen, opts?: { sngId?: string; tableId?: string }) => void
-  setLobbyTab: (tab: 'games' | 'tournaments' | 'create') => void
+  setLobbyTab: (tab: 'games' | 'create') => void
   clearTable: () => void
   replaceView: (view: ClientView, seq: number) => void
   setWsStatus: (status: WsStatus) => void

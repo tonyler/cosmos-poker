@@ -57,8 +57,8 @@ describe('BigInt serialization — SNG routes', () => {
       ON CONFLICT DO NOTHING
     `)
     await pool.query(`
-      INSERT INTO sngs (id, template_id, prize_pool_uatom, tournament_type)
-      VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 9999999999999, 'sng')
+      INSERT INTO sngs (id, template_id, prize_pool_uatom)
+      VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 9999999999999)
       ON CONFLICT DO NOTHING
     `)
   })

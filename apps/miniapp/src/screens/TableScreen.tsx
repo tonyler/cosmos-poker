@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { SocketManager } from '../lib/socket.js'
 import { useStore } from '../store/index.js'
+import { api } from '../lib/api.js'
 import { Table } from '../components/table/Table.js'
 import type { ActionType, ServerMsg, WsEvent } from '../types.js'
 
@@ -55,7 +56,6 @@ const WS_URL: string = (typeof import.meta !== 'undefined' && (import.meta as { 
 
 export function TableScreen() {
   const token = useStore((s) => s.token)!
-  const sngId = useStore((s) => s.sngId)
   const tableId = useStore((s) => s.tableId)!
   const view = useStore((s) => s.view)
   const lastSeq = useStore((s) => s.lastSeq)
@@ -137,7 +137,7 @@ export function TableScreen() {
           setPhotoMap(photos)
           setPhotoMapStore(photos)
         }
-        // A tournament becomes `running` just before the gateway creates its
+        // A game becomes `running` just before the gateway creates its
         // room. Do not leave this screen when that narrow startup window makes
         // the initial ready list empty: the gateway subscribes this socket as
         // soon as the room exists and sends the state snapshot.
@@ -223,13 +223,14 @@ export function TableScreen() {
   // Navigate to result when finished — wait for showdown popup to clear first
   useEffect(() => {
     if (view?.status === 'finished' && !showdownActive) {
-      // Phase tables belong to a scheduled parent event. Return to its waiting
-      // state so the player can be assigned to the next round instead of being
-      // shown a misleading final-result screen.
-      if (sngId && sngId !== tableId) setScreen('waiting', { sngId })
-      else setScreen('result', { tableId })
+      // A tournament table hands back to its tournament; a table shows its result.
+      let active = true
+      api.sng(token, tableId)
+        .then((sng) => { if (active) setScreen(sng.parentId ? 'waiting' : 'result', sng.parentId ? { sngId: sng.parentId } : { tableId }) })
+        .catch(() => { if (active) setScreen('result', { tableId }) })
+      return () => { active = false }
     }
-  }, [view?.status, showdownActive, tableId, sngId, setScreen])
+  }, [view?.status, showdownActive, tableId, token, setScreen])
 
   const handleAction = useCallback(
     (action: ActionType, amount?: number): boolean => {
@@ -263,6 +264,7 @@ export function TableScreen() {
           photoMap={photoMap}
           onAction={handleAction}
           onExitAfterBust={exitAfterBust}
+          onBack={() => { socketRef.current?.send({ type: 'back', tableId }) }}
         />
       )}
       {!view && (

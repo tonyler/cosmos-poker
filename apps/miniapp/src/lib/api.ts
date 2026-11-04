@@ -28,22 +28,14 @@ export const api = {
   createSng: (token: string, buyInAtom: string, addBots = false, maxPlayers?: number) =>
     req<SngInfo>('/api/sngs', { method: 'POST', token, body: JSON.stringify({ buyInAtom, addBots, maxPlayers }) }),
 
-  createTournament: (token: string, input: {
-    buyInAtom: string; maxPlayers: number; scheduledStartAt: string; registrationClosesAt: string; checkinOpensAt: string; checkinClosesAt: string
-    phases: { maxPlayersPerTable: number; advanceCount: number; startsAt?: string; breakAfterMs?: number }[]
-  }) => req<SngInfo>('/api/sngs/tournament', { method: 'POST', token, body: JSON.stringify(input) }),
+  createTournament: (token: string, buyInAtom: string, startsAt: string) =>
+    req<SngInfo>('/api/sngs', { method: 'POST', token, body: JSON.stringify({ buyInAtom, startsAt }) }),
 
   sng: (token: string, id: string) =>
     req<SngInfo>('/api/sngs/' + id, { token }),
 
   register: (token: string, id: string) =>
     req<unknown>(`/api/sngs/${id}/register`, { method: 'POST', token, body: '{}' }),
-
-  checkIn: (token: string, id: string) =>
-    req<{ ok: boolean }>(`/api/sngs/${id}/checkin`, { method: 'POST', token, body: '{}' }),
-
-  activeTournamentTable: (token: string, id: string) =>
-    req<{ tableId: string }>(`/api/sngs/${id}/play`, { token }),
 
   unregister: (token: string, id: string) =>
     req<{ ok: boolean }>(`/api/sngs/${id}/register`, { method: 'DELETE', token }),

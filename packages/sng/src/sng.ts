@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { withSerializable } from '@poker/ledger'
-import type { SngTemplate, Sng, SngRegistration, SngDetail, BlindLevelSpec, PayoutSpec, TournamentPhaseSpec, TournamentFormat } from './types.js'
+import type { SngTemplate, Sng, SngRegistration, SngDetail, BlindLevelSpec, PayoutSpec } from './types.js'
 import { SngError } from './types.js'
 
 // ── Row mappers ───────────────────────────────────────────────────────────────
@@ -13,7 +13,6 @@ function rowToTemplate(row: any): SngTemplate {
     buyin_uatom: BigInt(row.buyin_uatom),
     fee_uatom: BigInt(row.fee_uatom),
     max_players: row.max_players,
-    max_per_table: row.max_per_table ?? 6,
     starting_chips: row.starting_chips,
     blind_structure: row.blind_structure as BlindLevelSpec[],
     payout_structure: row.payout_structure as PayoutSpec[],
@@ -22,28 +21,20 @@ function rowToTemplate(row: any): SngTemplate {
   }
 }
 
-function rowToSng(row: any): Sng {
+export function rowToSng(row: any): Sng {
   return {
     id: row.id,
     template_id: row.template_id,
     status: row.status,
-    tournament_type: row.tournament_type ?? 'sng',
     prize_pool_uatom: BigInt(row.prize_pool_uatom),
     allow_bots: Boolean(row.allow_bots),
-    current_blind_level: row.current_blind_level ?? 0,
-    blind_level_started_at: row.blind_level_started_at ?? null,
+    starts_at: row.starts_at ?? null,
+    parent_id: row.parent_id ?? null,
+    round: row.round ?? null,
     created_at: row.created_at,
     started_at: row.started_at ?? null,
     finished_at: row.finished_at ?? null,
     cancelled_at: row.cancelled_at ?? null,
-    organizer_user_id: row.organizer_user_id ?? null,
-    scheduled_start_at: row.scheduled_start_at ?? null,
-    checkin_opens_at: row.checkin_opens_at ?? null,
-    checkin_closes_at: row.checkin_closes_at ?? null,
-    registration_closes_at: row.registration_closes_at ?? null,
-    tournament_format: row.tournament_format ?? null,
-    parent_tournament_id: row.parent_tournament_id ?? null,
-    phase_index: row.phase_index ?? null,
   }
 }
 
@@ -53,12 +44,10 @@ function rowToRegistration(row: any): SngRegistration {
     sng_id: row.sng_id,
     user_id: row.user_id,
     seat_index: row.seat_index ?? null,
-    tournament_table_id: row.tournament_table_id ?? null,
     registered_at: row.registered_at,
     unregistered_at: row.unregistered_at ?? null,
     finish_place: row.finish_place ?? null,
     payout_uatom: row.payout_uatom != null ? BigInt(row.payout_uatom) : null,
-    checked_in_at: row.checked_in_at ?? null,
   }
 }
 
@@ -69,333 +58,11 @@ export interface CreateTemplateSpec {
   buyin_uatom: bigint
   fee_uatom: bigint
   max_players: number
-  /** Max players per physical table. Must be 2–6. Defaults to 6. */
-  max_per_table?: number
   starting_chips: number
   blind_structure: BlindLevelSpec[]
   payout_structure: PayoutSpec[]
   /** Player-created templates are kept out of the default-template picker. */
   active?: boolean
-}
-
-export interface CreateScheduledTournamentSpec extends CreateTemplateSpec {
-  organizerUserId: string
-  scheduledStartAt: Date
-  checkinOpensAt: Date
-  checkinClosesAt: Date
-  /** Defaults to check-in opening for backwards-compatible callers. */
-  registrationClosesAt?: Date
-  phases: TournamentPhaseSpec[]
-}
-
-/** A scheduled event is an organizer-owned parent. Its games are ordinary SNG
- * children, created only after the checked-in field is known. */
-export async function createScheduledTournament(pool: Pool, spec: CreateScheduledTournamentSpec): Promise<Sng> {
-  const registrationClosesAt = spec.registrationClosesAt ?? spec.checkinOpensAt
-  if (registrationClosesAt > spec.checkinOpensAt || spec.checkinOpensAt > spec.checkinClosesAt || spec.checkinClosesAt > spec.scheduledStartAt) {
-    throw new SngError('Registration must close before check-in, which must close by the scheduled start', 'INVALID_SCHEDULE')
-  }
-  if (spec.phases.length === 0 || spec.phases.at(-1)!.advanceCount !== 0) {
-    throw new SngError('At least one phase is required and the final phase must advance 0 players', 'INVALID_PHASES')
-  }
-  // Validate the worst-case field all the way to a single final table before
-  // accepting any money. Each preceding phase advances N from every table.
-  let possiblePlayers = spec.max_players
-  for (const phase of spec.phases) {
-    if (!Number.isInteger(phase.maxPlayersPerTable) || phase.maxPlayersPerTable < 2 || phase.maxPlayersPerTable > 6 ||
-      !Number.isInteger(phase.advanceCount) || phase.advanceCount < 0 || phase.advanceCount >= phase.maxPlayersPerTable) {
-      throw new SngError('Each phase needs a table size of 2–9 and a valid advancement count', 'INVALID_PHASES')
-    }
-    if (phase.startsAt && Number.isNaN(phase.startsAt.getTime()) ||
-      !Number.isInteger(phase.breakAfterMs ?? 0) || (phase.breakAfterMs ?? 0) < 0 || (phase.breakAfterMs ?? 0) > 86_400_000) {
-      throw new SngError('Phase timing is invalid', 'INVALID_PHASES')
-    }
-    const tables = Math.ceil(possiblePlayers / phase.maxPlayersPerTable)
-    if (phase.advanceCount === 0 && tables !== 1) {
-      throw new SngError('The final phase must fit all possible finalists at one table', 'INVALID_PHASES')
-    }
-    possiblePlayers = tables * phase.advanceCount
-  }
-  const finalCapacity = spec.phases.at(-1)!.maxPlayersPerTable
-  if (spec.payout_structure.some(p => p.place > finalCapacity)) {
-    throw new SngError('Every paid place must be available at the final table', 'INVALID_PAYOUT_STRUCTURE')
-  }
-  const template = await createTemplate(pool, { ...spec, active: false, max_per_table: spec.phases[0]!.maxPlayersPerTable })
-  const format: TournamentFormat = {
-    version: 1,
-    table: { maxPlayers: spec.max_players },
-    phases: spec.phases.map(phase => ({
-      maxPlayersPerTable: phase.maxPlayersPerTable,
-      advanceCount: phase.advanceCount,
-      breakAfterMs: phase.breakAfterMs ?? 0,
-    })),
-    payouts: spec.payout_structure,
-  }
-  const { rows: [row] } = await pool.query(
-    `INSERT INTO sngs (template_id, status, tournament_type, organizer_user_id, scheduled_start_at, registration_closes_at, checkin_opens_at, checkin_closes_at, tournament_format)
-     VALUES ($1, 'registering', 'event', $2, $3, $4, $5, $6, $7) RETURNING *`,
-    [template.id, spec.organizerUserId, spec.scheduledStartAt, registrationClosesAt, spec.checkinOpensAt, spec.checkinClosesAt, JSON.stringify(format)],
-  )
-  for (const [index, phase] of spec.phases.entries()) {
-    await pool.query(
-      `INSERT INTO tournament_phases (tournament_id, phase_index, max_players_per_table, advance_count, starts_at, break_after_ms)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [row.id, index, phase.maxPlayersPerTable, phase.advanceCount, phase.startsAt ?? null, phase.breakAfterMs ?? 0],
-    )
-  }
-  return rowToSng(row)
-}
-
-export async function checkIn(pool: Pool, tournamentId: string, userId: string, now = new Date()): Promise<void> {
-  const result = await pool.query(
-    `UPDATE sng_registrations r SET checked_in_at = $3
-     FROM sngs s
-     WHERE r.sng_id = $1 AND r.user_id = $2 AND r.unregistered_at IS NULL
-       AND s.id = r.sng_id AND s.tournament_type = 'event' AND s.status = 'checkin'
-       AND $3 >= s.checkin_opens_at AND $3 <= s.checkin_closes_at
-     RETURNING r.id`,
-    [tournamentId, userId, now],
-  )
-  if (result.rows.length === 0) throw new SngError('Check-in is not currently open for this tournament', 'CHECKIN_CLOSED')
-}
-
-export interface PhaseLaunch { childSngId: string }
-
-function balancedGroups<T>(items: T[], maxPerTable: number): T[][] {
-  const tables = Math.ceil(items.length / maxPerTable)
-  return Array.from({ length: tables }, (_, i) => items.filter((_, index) => index % tables === i))
-}
-
-/** Advances event orchestration without ever touching a live poker table.
- *
- * Money becomes final at registration close. Check-in merely decides which of
- * those paid registrants will be assigned to the first phase. */
-export async function processScheduledTournaments(pool: Pool, now = new Date()): Promise<PhaseLaunch[]> {
-  const firstPhaseLaunches = await withSerializable(pool, async client => {
-    // Registration close is the single financial boundary. Lock each event so
-    // a scheduler retry cannot charge twice or change its published pool.
-    const { rows: registrationDue } = await client.query<any>(
-      `SELECT s.*, t.buyin_uatom, t.fee_uatom FROM sngs s
-       JOIN sng_templates t ON t.id = s.template_id
-       WHERE s.tournament_type = 'event' AND s.status = 'registering'
-         AND s.registration_closes_at <= $1
-       FOR UPDATE`, [now],
-    )
-    for (const event of registrationDue) {
-      const { rows: registrations } = await client.query<any>(
-        `SELECT user_id FROM sng_registrations
-         WHERE sng_id = $1 AND unregistered_at IS NULL`, [event.id],
-      )
-      const buyin = BigInt(event.buyin_uatom)
-      await client.query(
-        `UPDATE sngs SET prize_pool_uatom = $2, status = 'checkin'
-         WHERE id = $1`, [event.id, String(buyin * BigInt(registrations.length))],
-      )
-    }
-
-    const { rows: due } = await client.query<any>(
-      `SELECT s.*, t.buyin_uatom, t.fee_uatom FROM sngs s JOIN sng_templates t ON t.id = s.template_id
-       WHERE s.tournament_type = 'event' AND s.status = 'checkin' AND s.checkin_closes_at <= $1
-         AND COALESCE((SELECT p.starts_at FROM tournament_phases p WHERE p.tournament_id=s.id AND p.phase_index=0), s.scheduled_start_at) <= $1
-       FOR UPDATE`, [now],
-    )
-    const launches: PhaseLaunch[] = []
-    for (const event of due) {
-      const { rows: entrants } = await client.query<any>(
-        `SELECT user_id, checked_in_at FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL`, [event.id],
-      )
-      // The prize pool was fixed at registration close. Do not alter it when
-      // a player misses check-in: a no-show forfeits their already-paid entry.
-      await client.query(`UPDATE sngs SET status = 'running', started_at = now() WHERE id = $1`, [event.id])
-      const checkedIn = entrants.filter((r: any) => r.checked_in_at).map((r: any) => r.user_id)
-      // A lone attendee wins the collected pool; zero attendees forfeit it to
-      // the house. Settlement happens after this transaction commits.
-      if (checkedIn.length < 2) { await client.query(`UPDATE sngs SET status = 'starting' WHERE id = $1`, [event.id]); continue }
-      const { rows: [phase] } = await client.query<any>(`SELECT * FROM tournament_phases WHERE tournament_id = $1 AND phase_index = 0 FOR UPDATE`, [event.id])
-      const shuffled = [...checkedIn].sort(() => crypto.randomBytes(4).readUInt32BE(0) - 0x80000000)
-      const groups = balancedGroups(shuffled, phase.max_players_per_table)
-      await client.query(`UPDATE tournament_phases SET status = 'running', started_at = now() WHERE id = $1`, [phase.id])
-      for (const [tableIndex, group] of groups.entries()) {
-        const { rows: [child] } = await client.query<any>(
-          `INSERT INTO sngs (template_id,status,tournament_type,parent_tournament_id,phase_index)
-           VALUES ($1,'starting','phase',$2,0) RETURNING id`, [event.template_id, event.id],
-        )
-        for (const [seatIndex, userId] of group.entries()) await client.query(
-          `INSERT INTO sng_registrations (sng_id,user_id,seat_index) VALUES ($1,$2,$3)`, [child.id, userId, seatIndex],
-        )
-        await client.query(`INSERT INTO tournament_phase_tables (phase_id,child_sng_id,table_index) VALUES ($1,$2,$3)`, [phase.id, child.id, tableIndex])
-        launches.push({ childSngId: child.id })
-      }
-    }
-    return launches
-  })
-  await settleUnderfilledEvents(pool)
-  return [...firstPhaseLaunches, ...await processTournamentPhases(pool)]
-}
-
-async function settleUnderfilledEvents(pool: Pool): Promise<void> {
-  const { rows: events } = await pool.query<any>(
-    `SELECT s.* FROM sngs s WHERE s.tournament_type = 'event' AND s.status = 'starting'
-     AND NOT EXISTS (SELECT 1 FROM tournament_phases p WHERE p.tournament_id = s.id AND p.status IN ('running','completed'))`,
-  )
-  for (const event of events) {
-    const { rows: regs } = await pool.query<any>(`SELECT user_id, checked_in_at FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL ORDER BY registered_at`, [event.id])
-    const checked = regs.filter(r => r.checked_in_at)
-    if (checked.length === 1) {
-      await settleNoShowWinner(pool, event.id, checked[0]!.user_id)
-    } else if (checked.length === 0) {
-      const { rows: [template] } = await pool.query<any>(`SELECT t.buyin_uatom FROM sngs s JOIN sng_templates t ON t.id=s.template_id WHERE s.id=$1`, [event.id])
-      const { rows: [house] } = await pool.query<any>(`SELECT id FROM users WHERE telegram_id = 0`)
-      for (const reg of regs) await pool.query(
-        `INSERT INTO ledger_entries (user_id,amount_uatom,reason,ref_type,ref_id,idempotency_key)
-         VALUES ($1,$2,'buyin','sng_id',$3,$4) ON CONFLICT (idempotency_key) DO NOTHING`,
-        [house.id, String(template.buyin_uatom), event.id, `buyin_pool:${event.id}:${reg.user_id}`],
-      )
-      await pool.query(`UPDATE sngs SET status = 'finished', finished_at = now() WHERE id = $1 AND status = 'starting'`, [event.id])
-    }
-  }
-}
-
-/** Settlement for exactly one check-in: that player receives the whole pool,
- * regardless of the normal multi-place payout template. */
-async function settleNoShowWinner(pool: Pool, eventId: string, winnerId: string): Promise<void> {
-  await withSerializable(pool, async client => {
-    const { rows: [event] } = await client.query<any>(
-      `SELECT s.*, t.buyin_uatom FROM sngs s JOIN sng_templates t ON t.id=s.template_id WHERE s.id=$1 FOR UPDATE`, [eventId],
-    )
-    if (!event || event.status !== 'starting') return
-    const { rows: regs } = await client.query<any>(`SELECT user_id FROM sng_registrations WHERE sng_id=$1 AND unregistered_at IS NULL ORDER BY registered_at`, [eventId])
-    const { rows: [house] } = await client.query<any>(`SELECT id FROM users WHERE telegram_id=0`)
-    const poolAmount = BigInt(event.prize_pool_uatom)
-    for (const reg of regs) await client.query(
-      `INSERT INTO ledger_entries (user_id,amount_uatom,reason,ref_type,ref_id,idempotency_key)
-       VALUES ($1,$2,'buyin','sng_id',$3,$4) ON CONFLICT (idempotency_key) DO NOTHING`,
-      [house.id, String(event.buyin_uatom), eventId, `buyin_pool:${eventId}:${reg.user_id}`],
-    )
-    if (poolAmount > 0n) await client.query(
-      `INSERT INTO ledger_entries (user_id,amount_uatom,reason,ref_type,ref_id,idempotency_key)
-       VALUES ($1,$2,'payout','sng_id',$3,$4),($5,$6,'payout','sng_id',$3,$7)
-       ON CONFLICT (idempotency_key) DO NOTHING`,
-      [winnerId, String(poolAmount), eventId, `payout:${eventId}:${winnerId}`, house.id, String(-poolAmount), `payout_house:${eventId}:${winnerId}`],
-    )
-    let nextPlace = 2
-    for (const reg of regs) {
-      const place = reg.user_id === winnerId ? 1 : nextPlace++
-      await client.query(
-      `UPDATE sng_registrations SET finish_place=$3,payout_uatom=$4 WHERE sng_id=$1 AND user_id=$2`,
-      [eventId, reg.user_id, place, reg.user_id === winnerId ? String(poolAmount) : '0'],
-      )
-    }
-    await client.query(`UPDATE sngs SET status='finished',finished_at=now() WHERE id=$1`, [eventId])
-  })
-}
-
-/** Starts the next configured phase once every table in the current phase has
- * settled. Final phases use the normal parent SNG payout transaction. */
-async function processTournamentPhases(pool: Pool): Promise<PhaseLaunch[]> {
-  const launches = await withSerializable(pool, async client => {
-    const { rows: phases } = await client.query<any>(
-      `SELECT p.*, s.template_id, s.id AS tournament_id
-       FROM tournament_phases p JOIN sngs s ON s.id = p.tournament_id
-       WHERE p.status = 'running' FOR UPDATE`,
-    )
-    const launches: PhaseLaunch[] = []
-    for (const phase of phases) {
-      const { rows: tableRows } = await client.query<any>(
-        `SELECT pt.child_sng_id, child.status FROM tournament_phase_tables pt
-         JOIN sngs child ON child.id = pt.child_sng_id WHERE pt.phase_id = $1`, [phase.id],
-      )
-      if (tableRows.length === 0 || tableRows.some(t => t.status !== 'finished')) continue
-
-      if (phase.advance_count === 0) {
-        await client.query(`UPDATE tournament_phases SET status = 'completed', completed_at = now() WHERE id = $1`, [phase.id])
-        if (tableRows.length !== 1) {
-          await client.query(`UPDATE sngs SET status = 'needs_review' WHERE id = $1`, [phase.tournament_id])
-          continue
-        }
-        const finalId = tableRows[0]!.child_sng_id
-        const { rows: finalists } = await client.query<any>(
-          `SELECT user_id, finish_place FROM sng_registrations WHERE sng_id = $1 ORDER BY finish_place`, [finalId],
-        )
-        const finalSet = new Set(finalists.map(r => r.user_id))
-        const { rows: others } = await client.query<any>(
-          `SELECT user_id FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL AND NOT (user_id = ANY($2::uuid[])) ORDER BY registered_at`,
-          [phase.tournament_id, [...finalSet]],
-        )
-        const placements = [
-          ...finalists.map(r => ({ userId: r.user_id, place: Number(r.finish_place) })),
-          ...others.map((r, i) => ({ userId: r.user_id, place: finalists.length + i + 1 })),
-        ]
-        // Parent settlement is deliberately done after this transaction commits;
-        // recordResults takes its own serializable lock on the parent row.
-        await client.query(`UPDATE sngs SET status = 'starting' WHERE id = $1`, [phase.tournament_id])
-        await client.query(`UPDATE tournament_phases SET completed_at = now() WHERE id = $1`, [phase.id])
-        continue
-      }
-
-      const { rows: advancing } = await client.query<any>(
-        `SELECT r.user_id FROM tournament_phase_tables pt
-         JOIN sng_registrations r ON r.sng_id = pt.child_sng_id
-         WHERE pt.phase_id = $1 AND r.finish_place <= $2 ORDER BY pt.table_index, r.finish_place`,
-        [phase.id, phase.advance_count],
-      )
-      const { rows: [next] } = await client.query<any>(
-        `SELECT * FROM tournament_phases WHERE tournament_id = $1 AND phase_index = $2 FOR UPDATE`,
-        [phase.tournament_id, Number(phase.phase_index) + 1],
-      )
-      if (!next || advancing.length < 2 || (next.advance_count === 0 && advancing.length > next.max_players_per_table)) {
-        await client.query(`UPDATE sngs SET status = 'needs_review' WHERE id = $1`, [phase.tournament_id])
-        continue
-      }
-      if (!phase.completed_at) {
-        await client.query(`UPDATE tournament_phases SET completed_at = now() WHERE id = $1 AND completed_at IS NULL`, [phase.id])
-      }
-      const phaseEndedAt = phase.completed_at ? new Date(phase.completed_at).getTime() : Date.now()
-      const relativeStart = phaseEndedAt + Number(phase.break_after_ms ?? 0)
-      const absoluteStart = next.starts_at ? new Date(next.starts_at).getTime() : 0
-      if (Math.max(relativeStart, absoluteStart) > Date.now()) continue
-      await client.query(`UPDATE tournament_phases SET status = 'completed', completed_at = now() WHERE id = $1`, [phase.id])
-      const shuffled = advancing.map(r => r.user_id).sort(() => crypto.randomBytes(4).readUInt32BE(0) - 0x80000000)
-      const groups = balancedGroups(shuffled, next.max_players_per_table)
-      await client.query(`UPDATE tournament_phases SET status = 'running', started_at = now() WHERE id = $1`, [next.id])
-      for (const [tableIndex, group] of groups.entries()) {
-        const { rows: [child] } = await client.query<any>(
-          `INSERT INTO sngs (template_id,status,tournament_type,parent_tournament_id,phase_index)
-           VALUES ($1,'starting','phase',$2,$3) RETURNING id`, [phase.template_id, phase.tournament_id, next.phase_index],
-        )
-        for (const [seatIndex, userId] of group.entries()) await client.query(
-          `INSERT INTO sng_registrations (sng_id,user_id,seat_index) VALUES ($1,$2,$3)`, [child.id, userId, seatIndex],
-        )
-        await client.query(`INSERT INTO tournament_phase_tables (phase_id,child_sng_id,table_index) VALUES ($1,$2,$3)`, [next.id, child.id, tableIndex])
-        launches.push({ childSngId: child.id })
-      }
-    }
-    return launches
-  })
-  await settleFinals(pool)
-  return launches
-}
-
-async function settleFinals(pool: Pool): Promise<void> {
-  const { rows } = await pool.query<any>(
-    `SELECT p.id AS phase_id, p.tournament_id, pt.child_sng_id
-     FROM tournament_phases p
-     JOIN tournament_phase_tables pt ON pt.phase_id = p.id
-     JOIN sngs parent ON parent.id = p.tournament_id
-     WHERE p.status = 'completed' AND p.advance_count = 0 AND parent.status = 'starting'`,
-  )
-  for (const row of rows) {
-    const { rows: finalists } = await pool.query<any>(`SELECT user_id, finish_place FROM sng_registrations WHERE sng_id = $1 ORDER BY finish_place`, [row.child_sng_id])
-    const finalSet = finalists.map(r => r.user_id)
-    const { rows: others } = await pool.query<any>(
-      `SELECT user_id FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL AND NOT (user_id = ANY($2::uuid[])) ORDER BY registered_at`,
-      [row.tournament_id, finalSet],
-    )
-    const placements = [...finalists.map(r => ({ userId: r.user_id, place: Number(r.finish_place) })), ...others.map((r, i) => ({ userId: r.user_id, place: finalists.length + i + 1 }))]
-    // Parent must be running for the standard settlement function.
-    await pool.query(`UPDATE sngs SET status = 'running' WHERE id = $1 AND status = 'starting'`, [row.tournament_id])
-    await recordResults(pool, row.tournament_id, placements)
-  }
 }
 
 export async function createTemplate(pool: Pool, spec: CreateTemplateSpec): Promise<SngTemplate> {
@@ -405,12 +72,8 @@ export async function createTemplate(pool: Pool, spec: CreateTemplateSpec): Prom
   if (spec.buyin_uatom < 0n || spec.fee_uatom < 0n) {
     throw new SngError('Buy-in and fee cannot be negative', 'INVALID_TEMPLATE')
   }
-  if (!Number.isSafeInteger(spec.max_players) || spec.max_players < 2 || spec.max_players > 60) {
-    throw new SngError('max_players must be an integer between 2 and 60', 'INVALID_TEMPLATE')
-  }
-  const maxPerTable = spec.max_per_table ?? 6
-  if (!Number.isSafeInteger(maxPerTable) || maxPerTable < 2 || maxPerTable > 6) {
-    throw new SngError('max_per_table must be an integer between 2 and 6', 'INVALID_TEMPLATE')
+  if (!Number.isSafeInteger(spec.max_players) || spec.max_players < 2 || spec.max_players > 6) {
+    throw new SngError('max_players must be an integer between 2 and 6', 'INVALID_TEMPLATE')
   }
   if (!Number.isSafeInteger(spec.starting_chips) || spec.starting_chips <= 0) {
     throw new SngError('starting_chips must be a positive integer', 'INVALID_TEMPLATE')
@@ -453,15 +116,14 @@ export async function createTemplate(pool: Pool, spec: CreateTemplateSpec): Prom
 
   const { rows } = await pool.query(
     `INSERT INTO sng_templates
-       (name, buyin_uatom, fee_uatom, max_players, max_per_table, starting_chips, blind_structure, payout_structure, active)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       (name, buyin_uatom, fee_uatom, max_players, starting_chips, blind_structure, payout_structure, active)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING *`,
     [
       spec.name,
       String(spec.buyin_uatom),
       String(spec.fee_uatom),
       spec.max_players,
-      maxPerTable,
       spec.starting_chips,
       JSON.stringify(spec.blind_structure),
       JSON.stringify(spec.payout_structure),
@@ -474,23 +136,43 @@ export async function createTemplate(pool: Pool, spec: CreateTemplateSpec): Prom
 export async function createSng(
   pool: Pool,
   templateId: string,
-  opts: { allowBots?: boolean; tournamentType?: 'sng' | 'event' | 'phase' } = {},
+  opts: { allowBots?: boolean } = {},
 ): Promise<Sng> {
   const { rows } = await pool.query(
-    `INSERT INTO sngs (template_id, status, allow_bots, tournament_type)
-     VALUES ($1, 'registering', $2, $3) RETURNING *`,
-    [templateId, opts.allowBots ?? false, opts.tournamentType ?? 'sng'],
+    `INSERT INTO sngs (template_id, status, allow_bots)
+     VALUES ($1, 'registering', $2) RETURNING *`,
+    [templateId, opts.allowBots ?? false],
   )
   return rowToSng(rows[0])
 }
 
-/** Record a bust as it happens so the player may join a new table. */
+/** Record a bust as it happens so the player may join a new table. At a
+ * tournament table, anyone but the table's winner is also out of the tournament. */
 export async function markEliminated(pool: Pool, sngId: string, userId: string, place: number): Promise<void> {
-  await pool.query(
-    `UPDATE sng_registrations SET finish_place = $3
-     WHERE sng_id = $1 AND user_id = $2 AND finish_place IS NULL`,
+  const { rows: [table] } = await pool.query<{ parent_id: string | null }>(
+    `UPDATE sng_registrations r SET finish_place = $3 FROM sngs s
+     WHERE r.sng_id = $1 AND r.user_id = $2 AND r.finish_place IS NULL AND s.id = r.sng_id
+     RETURNING s.parent_id`,
     [sngId, userId, place],
   )
+  if (!table?.parent_id || place === 1) return
+  await withSerializable(pool, async (client) => {
+    await client.query(`SELECT 1 FROM sngs WHERE id = $1 FOR UPDATE`, [table.parent_id])
+    await placeOut(client, table.parent_id!, [userId])
+  })
+}
+
+/** Give each player (in the order they went out) the worst place still free. */
+export async function placeOut(client: PoolClient, tournamentId: string, userIds: string[]): Promise<void> {
+  for (const userId of userIds) {
+    await client.query(
+      `UPDATE sng_registrations SET finish_place = (
+         SELECT COUNT(*) FROM sng_registrations
+         WHERE sng_id = $1 AND unregistered_at IS NULL AND finish_place IS NULL)
+       WHERE sng_id = $1 AND user_id = $2 AND unregistered_at IS NULL AND finish_place IS NULL`,
+      [tournamentId, userId],
+    )
+  }
 }
 
 /** Create a table from the current active rules with a creator-selected buy-in.
@@ -556,29 +238,13 @@ export async function register(
     if (!sng || sng.status !== 'registering') {
       throw new SngError('Not open for registration', 'NOT_REGISTERING')
     }
-    if (sng.tournament_type === 'event' && sng.registration_closes_at && new Date(sng.registration_closes_at).getTime() <= Date.now()) {
-      throw new SngError('Tournament registration has closed', 'REGISTRATION_CLOSED')
-    }
 
-    // Enforce one pending or live tournament per player. This belongs in the
-    // transaction, rather than only in the HTTP route, so concurrent requests
-    // and non-HTTP callers cannot bypass it.
-    const { rows: activeElsewhere } = await client.query(
-      `SELECT 1
-       FROM sng_registrations r
-       JOIN sngs existing_sng ON existing_sng.id = r.sng_id
-       WHERE r.user_id = $1
-         AND r.sng_id <> $2
-         AND r.unregistered_at IS NULL
-         AND (existing_sng.status IN ('registering', 'starting')
-           OR (existing_sng.status = 'checkin')
-           OR (existing_sng.status = 'running' AND r.finish_place IS NULL))
-       LIMIT 1`,
-      [userId, sngId],
-    )
-    if (activeElsewhere.length > 0) {
-      throw new SngError('You already have an active table', 'ACTIVE_TABLE')
-    }
+    // One table at a time, and one tournament at a time. A tournament never
+    // blocks a table (it may start days later), nor a table a tournament.
+    // This belongs in the transaction, rather than only in the HTTP route, so
+    // concurrent requests and non-HTTP callers cannot bypass it.
+    const conflict = await activeConflict(client, userId, sng.starts_at ? 'tournament' : 'table', sngId)
+    if (conflict) throw new SngError(conflict, 'ACTIVE_TABLE')
 
     // 3. Get template
     const { rows: templateRows } = await client.query(
@@ -600,7 +266,7 @@ export async function register(
       `SELECT COUNT(*)::text AS count FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL`, [sngId],
     )
     if (Number(existingCount) >= Number(template.max_players)) {
-      throw new SngError('Tournament is full', 'TOURNAMENT_FULL')
+      throw new SngError('Game is full', 'GAME_FULL')
     }
 
     // 5. Check available balance within the serializable tx. Existing open
@@ -617,10 +283,7 @@ export async function register(
            FROM sng_registrations r
            JOIN sngs rs ON rs.id = r.sng_id
            JOIN sng_templates t ON t.id = rs.template_id
-           WHERE r.user_id = $1 AND r.unregistered_at IS NULL AND rs.status IN ('registering', 'checkin')
-             -- Event entries are paid immediately; ordinary SNG entries are
-             -- reservations until their table fills.
-             AND rs.tournament_type <> 'event'
+           WHERE r.user_id = $1 AND r.unregistered_at IS NULL AND rs.status = 'registering'
          ), 0)::bigint AS available`,
       [userId],
     )
@@ -639,51 +302,82 @@ export async function register(
       [sngId],
     )
 
-    // An event entry is an immediate purchase, distinct from check-in. It is
-    // refundable only while registration remains open; the scheduler later
-    // freezes the paid field and its prize pool at registration close.
-    if (sng.tournament_type === 'event') {
-      if (!opts.skipBalanceCheck && total > 0n) {
-        const { rows: [house] } = await client.query<{ id: string }>(`SELECT id FROM users WHERE telegram_id = 0`)
-        await client.query(
-          `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
-           VALUES ($1,$2,'buyin','sng_id',$3,$4),($5,$6,'entry_fee','sng_id',$3,$7)
-           ON CONFLICT (idempotency_key) DO NOTHING`,
-          [userId, String(-total), sngId, `buyin:${sngId}:${userId}`, house.id, String(fee), `entry_fee:${sngId}:${userId}`],
-        )
-      }
-      return { started: false }
-    }
-
     // 7. Charge every reserved player atomically when the table fills.
-    if (Number(count) === template.max_players) {
-      const { rows: regs } = await client.query<{ user_id: string }>(
-        `SELECT user_id FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL`,
-        [sngId],
-      )
-      // ponytail: free-play mode skips all ledger debits/credits — no real money moves
-      if (!opts.skipBalanceCheck && total > 0n) {
-        const { rows: [houseRow] } = await client.query<{ id: string }>(
-          `SELECT id FROM users WHERE telegram_id = 0`,
-        )
-        for (const reg of regs) {
-          await client.query(
-            `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
-             VALUES ($1, $2, 'buyin', 'sng_id', $3, $4),
-                    ($5, $6, 'entry_fee', 'sng_id', $3, $7)`,
-            [reg.user_id, String(-total), sngId, `buyin:${sngId}:${reg.user_id}`, houseRow.id, String(fee), `entry_fee:${sngId}:${reg.user_id}`],
-          )
-        }
-      }
-      await client.query(
-        `UPDATE sngs SET prize_pool_uatom = $2, status = 'starting', started_at = now() WHERE id = $1`,
-        // Free-play: prize pool is 0 (no real money, no payouts)
-        [sngId, opts.skipBalanceCheck ? '0' : String(buyin * BigInt(regs.length))],
-      )
+    // A tournament starts at its start time instead (see tournament.ts).
+    if (sng.starts_at == null && Number(count) === template.max_players) {
+      await chargeEntries(client, sngId, 'starting', !opts.skipBalanceCheck)
       return { started: true }
     }
     return { started: false }
   })
+}
+
+/** Why this player can't join another game of this kind right now, if they can't. */
+export async function activeConflict(
+  db: Pool | PoolClient,
+  userId: string,
+  kind: 'table' | 'tournament',
+  exceptSngId?: string,
+): Promise<string | null> {
+  const { rows } = await db.query(
+    `SELECT 1
+     FROM sng_registrations r
+     JOIN sngs s ON s.id = r.sng_id
+     WHERE r.user_id = $1 AND r.sng_id IS DISTINCT FROM $2 AND r.unregistered_at IS NULL
+       AND (s.starts_at IS NOT NULL) = $3
+       AND (s.status IN ('registering', 'starting') OR (s.status = 'running' AND r.finish_place IS NULL))
+     LIMIT 1`,
+    [userId, exceptSngId ?? null, kind === 'tournament'],
+  )
+  if (rows.length === 0) return null
+  return kind === 'tournament' ? 'You are already in a tournament' : 'You already have an active table'
+}
+
+/** Leave every game that hasn't started yet (used on self-exclusion). */
+export async function unregisterAll(pool: Pool, userId: string): Promise<string[]> {
+  const { rows } = await pool.query<{ sng_id: string }>(
+    `SELECT r.sng_id FROM sng_registrations r JOIN sngs s ON s.id = r.sng_id
+     WHERE r.user_id = $1 AND r.unregistered_at IS NULL AND s.status = 'registering'`,
+    [userId],
+  )
+  for (const { sng_id } of rows) await unregister(pool, sng_id, userId)
+  return rows.map(r => r.sng_id)
+}
+
+/** Turn every open reservation into a paid entry and move the game to `status`.
+ * Without `charge` (free play) no money moves and the prize pool stays 0. */
+export async function chargeEntries(
+  client: PoolClient,
+  sngId: string,
+  status: 'starting' | 'running',
+  charge: boolean,
+): Promise<string[]> {
+  const { rows: [t] } = await client.query<{ buyin_uatom: string; fee_uatom: string }>(
+    `SELECT t.buyin_uatom, t.fee_uatom FROM sngs s JOIN sng_templates t ON t.id = s.template_id WHERE s.id = $1`,
+    [sngId],
+  )
+  const buyin = BigInt(t!.buyin_uatom)
+  const fee = BigInt(t!.fee_uatom)
+  const { rows: regs } = await client.query<{ user_id: string }>(
+    `SELECT user_id FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL ORDER BY registered_at`,
+    [sngId],
+  )
+  if (charge && buyin + fee > 0n) {
+    const { rows: [house] } = await client.query<{ id: string }>(`SELECT id FROM users WHERE telegram_id = 0`)
+    for (const reg of regs) {
+      await client.query(
+        `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
+         VALUES ($1, $2, 'buyin', 'sng_id', $3, $4),
+                ($5, $6, 'entry_fee', 'sng_id', $3, $7)`,
+        [reg.user_id, String(-(buyin + fee)), sngId, `buyin:${sngId}:${reg.user_id}`, house!.id, String(fee), `entry_fee:${sngId}:${reg.user_id}`],
+      )
+    }
+  }
+  await client.query(
+    `UPDATE sngs SET prize_pool_uatom = $2, status = $3, started_at = now() WHERE id = $1`,
+    [sngId, charge ? String(buyin * BigInt(regs.length)) : '0', status],
+  )
+  return regs.map(r => r.user_id)
 }
 
 export async function unregister(pool: Pool, sngId: string, userId: string): Promise<void> {
@@ -698,9 +392,6 @@ export async function unregister(pool: Pool, sngId: string, userId: string): Pro
     if (!sng || sng.status !== 'registering') {
       throw new SngError('Not open for unregistration', 'NOT_REGISTERING')
     }
-    if (sng.tournament_type === 'event' && sng.registration_closes_at && new Date(sng.registration_closes_at).getTime() <= Date.now()) {
-      throw new SngError('Tournament registration has closed', 'REGISTRATION_CLOSED')
-    }
 
     // Assert user is registered and active (unregistered_at IS NULL) with no seat
     const { rows: regRows } = await client.query(
@@ -714,22 +405,6 @@ export async function unregister(pool: Pool, sngId: string, userId: string): Pro
     const reg = regRows[0]
     if (reg.seat_index != null) {
       throw new SngError('Cannot unregister after seat assignment', 'SEAT_ASSIGNED')
-    }
-
-    // Event entries are paid immediately. Leaving before registration closes
-    // restores the entry and fee; after close this route is unavailable.
-    if (sng.tournament_type === 'event') {
-      const { rows: [template] } = await client.query(`SELECT buyin_uatom, fee_uatom FROM sng_templates WHERE id = $1`, [sng.template_id])
-      const total = BigInt(template.buyin_uatom) + BigInt(template.fee_uatom)
-      if (total > 0n) {
-        const { rows: [house] } = await client.query<{ id: string }>(`SELECT id FROM users WHERE telegram_id = 0`)
-        await client.query(
-          `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
-           VALUES ($1,$2,'adjustment','sng_id',$3,$4),($5,$6,'adjustment','sng_id',$3,$7)
-           ON CONFLICT (idempotency_key) DO NOTHING`,
-          [userId, String(total), sngId, `unregister_refund:${sngId}:${userId}`, house.id, String(-BigInt(template.fee_uatom)), `unregister_fee_refund:${sngId}:${userId}`],
-        )
-      }
     }
 
     // Mark registration as unregistered (audit trail preserved)
@@ -763,7 +438,7 @@ export async function cancelSng(pool: Pool, sngId: string, reason?: string, forc
     if (sng.status === 'cancelled') return
 
     // ponytail: force=true allows disaster-recovery cancellation of running/needs_review SNGs
-    if (!force && sng.status !== 'registering' && sng.status !== 'checkin' && sng.status !== 'starting') {
+    if (!force && sng.status !== 'registering' && sng.status !== 'starting') {
       throw new SngError('Cannot cancel SNG in current status', 'INVALID_STATUS')
     }
 
@@ -796,7 +471,7 @@ export async function cancelSng(pool: Pool, sngId: string, reason?: string, forc
     for (const reg of regs) {
       const uid = reg.user_id
 
-      if (sng.status === 'registering' && sng.tournament_type !== 'event') {
+      if (sng.status === 'registering') {
         await client.query(
           `UPDATE sng_registrations SET unregistered_at = now() WHERE id = $1`,
           [reg.id],
@@ -867,15 +542,7 @@ export async function assignSeats(pool: Pool, sngId: string): Promise<SngRegistr
        ORDER BY seat_index`,
       [sngId],
     )
-    if (alreadyAssigned.length > 0) {
-      // Tournament orchestration assigns a balanced batch of seats before the
-      // gateway launches each child SNG. Treat that as a normal seat assignment
-      // and complete the same starting → running transition exactly once.
-      if (sng.status === 'starting') {
-        await client.query(`UPDATE sngs SET status = 'running' WHERE id = $1`, [sngId])
-      }
-      return alreadyAssigned.map(rowToRegistration)
-    }
+    if (alreadyAssigned.length > 0) return alreadyAssigned.map(rowToRegistration)
 
     if (sng.status !== 'starting') {
       throw new SngError('SNG is not in starting status', 'NOT_STARTING')
@@ -1068,15 +735,12 @@ export async function recordResults(
 /** Persist the room_registry row before the in-memory room is created.
  *  This is the crash-recovery anchor: if the process dies before the first
  *  snapshot, recoverRooms() can still detect the intent. */
-export async function registerRoom(
-  pool: Pool, tableId: string, sngId: string, config: object,
-  tournamentType: 'sng' | 'phase' = 'sng',
-): Promise<void> {
+export async function registerRoom(pool: Pool, tableId: string, sngId: string, config: object): Promise<void> {
   await pool.query(
-    `INSERT INTO room_registry (table_id, sng_id, table_config, tournament_type)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO room_registry (table_id, sng_id, table_config)
+     VALUES ($1, $2, $3)
      ON CONFLICT (table_id) DO NOTHING`,
-    [tableId, sngId, JSON.stringify(config), tournamentType],
+    [tableId, sngId, JSON.stringify(config)],
   )
 }
 
@@ -1098,7 +762,6 @@ export async function listOpenSngs(pool: Pool): Promise<SngDetail[]> {
   const { rows: sngRows } = await pool.query(
     `SELECT s.*, t.id AS t_id, t.name AS t_name, t.buyin_uatom AS t_buyin_uatom,
             t.fee_uatom AS t_fee_uatom, t.max_players AS t_max_players,
-            t.max_per_table AS t_max_per_table,
             t.starting_chips AS t_starting_chips, t.blind_structure AS t_blind_structure,
             t.payout_structure AS t_payout_structure, t.active AS t_active,
             t.created_at AS t_created_at,
@@ -1106,7 +769,7 @@ export async function listOpenSngs(pool: Pool): Promise<SngDetail[]> {
      FROM sngs s
      JOIN sng_templates t ON t.id = s.template_id
      LEFT JOIN sng_registrations r ON r.sng_id = s.id
-     WHERE s.status = 'registering' OR (s.tournament_type = 'event' AND s.status = 'checkin')
+     WHERE s.status = 'registering'
      GROUP BY s.id, t.id
      ORDER BY s.created_at DESC`,
   )
@@ -1120,7 +783,6 @@ export async function listOpenSngs(pool: Pool): Promise<SngDetail[]> {
       buyin_uatom: row.t_buyin_uatom,
       fee_uatom: row.t_fee_uatom,
       max_players: row.t_max_players,
-      max_per_table: row.t_max_per_table,
       starting_chips: row.t_starting_chips,
       blind_structure: row.t_blind_structure,
       payout_structure: row.t_payout_structure,
@@ -1172,7 +834,6 @@ export async function getSng(pool: Pool, sngId: string): Promise<SngDetail | nul
   const { rows: sngRows } = await pool.query(
     `SELECT s.*, t.id AS t_id, t.name AS t_name, t.buyin_uatom AS t_buyin_uatom,
             t.fee_uatom AS t_fee_uatom, t.max_players AS t_max_players,
-            t.max_per_table AS t_max_per_table,
             t.starting_chips AS t_starting_chips, t.blind_structure AS t_blind_structure,
             t.payout_structure AS t_payout_structure, t.active AS t_active,
             t.created_at AS t_created_at
@@ -1192,7 +853,6 @@ export async function getSng(pool: Pool, sngId: string): Promise<SngDetail | nul
     buyin_uatom: row.t_buyin_uatom,
     fee_uatom: row.t_fee_uatom,
     max_players: row.t_max_players,
-    max_per_table: row.t_max_per_table,
     starting_chips: row.t_starting_chips,
     blind_structure: row.t_blind_structure,
     payout_structure: row.t_payout_structure,

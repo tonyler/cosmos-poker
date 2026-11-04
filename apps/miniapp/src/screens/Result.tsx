@@ -63,12 +63,11 @@ export function Result() {
     api.me(token).then(setMe).catch(() => {})
   }
 
-  const eventSettlement = sng?.tournamentType === 'event' && sng.status === 'finished'
-  const placements = eventSettlement ? [] : view?.finishPlacements ?? []
+  const placements = view?.finishPlacements ?? []
   const myUserId = view?.myUserId
 
   const myPlacement = placements.find((p) => p.userId === myUserId)
-  const myPlace = eventSettlement ? sng.myFinishPlace ?? null : myPlacement?.place ?? null
+  const myPlace = myPlacement?.place ?? null
   const placeLabel = (place: number) => PLACE_LABELS[place - 1] ?? `#${place}`
 
   return (
@@ -109,18 +108,11 @@ export function Result() {
         </div>
       ) : (
         <div style={{ fontFamily: T.syne, fontSize: 24, fontWeight: 800, color: T.textPrimary, textAlign: 'center' }}>
-          {myPlace ? `You finished ${placeLabel(myPlace)}` : 'Tournament Over'}
+          {myPlace ? `You finished ${placeLabel(myPlace)}` : 'Game over'}
         </div>
       )}
 
       {/* Placements list */}
-      {eventSettlement && myPlace !== null && (
-        <div style={{ fontFamily: T.syne, fontSize: 13, color: T.textSecondary, textAlign: 'center' }}>
-          {sng.myPayoutUatom && BigInt(sng.myPayoutUatom) > 0n
-            ? `Prize: ${formatAtom(sng.myPayoutUatom)} ATOM`
-            : 'Thanks for playing'}
-        </div>
-      )}
       <div
         style={{
           width: '100%',

@@ -92,7 +92,7 @@ pnpm start
 
 ### Crash recovery
 
-If the gateway process dies mid-tournament, `recoverRooms()` runs on the next startup:
+If the gateway process dies mid-game, `recoverRooms()` runs on the next startup:
 
 - **Hand history exists** → extract placements, call `recordResults` (idempotent), mark room finished
 - **Usable Redis snapshot** → restore the room and resume play

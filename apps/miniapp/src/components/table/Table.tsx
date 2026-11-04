@@ -18,6 +18,7 @@ interface TableProps {
   photoMap: Record<string, string | null>
   onAction: (action: ActionType, amount?: number) => boolean
   onExitAfterBust?: () => void
+  onBack?: () => void
 }
 
 interface SeatPosition {
@@ -61,7 +62,7 @@ function computeSeatPositions(
   return result
 }
 
-export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfterBust }: TableProps) {
+export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfterBust, onBack }: TableProps) {
   const lastSeq = useStore((s) => s.lastSeq)
   const actionResultVersion = useStore((s) => s.actionResultVersion)
   const handAwards = useStore((s) => s.handAwards)
@@ -296,6 +297,7 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
           wsStatus={wsStatus}
           onAction={onAction}
           onExitAfterBust={onExitAfterBust}
+          onBack={onBack}
           seq={lastSeq}
           actionResultVersion={actionResultVersion}
         />

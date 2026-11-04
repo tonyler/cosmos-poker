@@ -26,7 +26,7 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
            FROM sng_registrations r
            JOIN sngs s ON s.id = r.sng_id
            JOIN sng_templates t ON t.id = s.template_id
-           WHERE r.user_id = $1 AND r.unregistered_at IS NULL AND s.status IN ('registering', 'checkin')`,
+           WHERE r.user_id = $1 AND r.unregistered_at IS NULL AND s.status = 'registering'`,
           [id],
         ).then(res => res.rows[0]?.reserved ?? 0n),
         pool.query<{ sng_id: string }>(

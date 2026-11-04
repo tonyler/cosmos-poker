@@ -312,6 +312,8 @@ function resolveShowdown(state: TableState, now: number): TableState {
 
 function startNextHand(state: TableState, now: number): TableState {
   const alivePlayers = state.players.filter(p => p.status !== 'eliminated' && p.stack > 0)
+  // Nobody left is playing: chips would only pass back and forth forever.
+  if (alivePlayers.every(isSittingOut)) return finishByChips(state, now)
 
   // Advance button clockwise among alive players
   const sortedAlive = [...alivePlayers].sort((a, b) => a.seatIndex - b.seatIndex)
@@ -715,7 +717,34 @@ function resolveNoActionableHand(state: TableState, now: number): TableState {
 // applyAction
 // ---------------------------------------------------------------------------
 
-export function applyAction(
+/** A player who lets time run out this many turns in a row sits out: their
+ * turns are played instantly (check or fold) until they act or come back. */
+export const SIT_OUT_AFTER = 3
+
+export function isSittingOut(player: PlayerState): boolean {
+  return (player.missedTurns ?? 0) >= SIT_OUT_AFTER
+}
+
+function setMissedTurns(state: TableState, userId: string, missedTurns: number): TableState {
+  return {
+    ...state,
+    players: state.players.map(p => p.userId === userId ? { ...p, missedTurns } : p),
+  }
+}
+
+/** The player is here: stop sitting them out. */
+export function markPresent(state: TableState, userId: string): TableState {
+  const player = state.players.find(p => p.userId === userId)
+  return player && (player.missedTurns ?? 0) > 0 ? setMissedTurns(state, userId, 0) : state
+}
+
+/** A player's own action. Acting also brings a sitting-out player back. */
+export function applyAction(state: TableState, action: PlayerAction, now: number): ActionResult {
+  const result = applyTurn(state, action, now)
+  return result.ok ? { ok: true, state: markPresent(result.state, action.userId) } : result
+}
+
+function applyTurn(
   state: TableState,
   action: PlayerAction,
   now: number,
@@ -1182,27 +1211,52 @@ export function tick(state: TableState, now: number): TableState {
     }
   }
 
-  // Handle turn timeout
+  // Handle turn timeout. A sitting-out player doesn't get the clock at all.
+  const actor = newState.players.find(p => p.userId === newState.actingUserId)
   if (
     newState.actingDeadline !== null &&
-    now >= newState.actingDeadline &&
-    newState.actingUserId !== null
+    actor?.status === 'active' &&
+    (now >= newState.actingDeadline || isSittingOut(actor))
   ) {
-    const player = newState.players.find(p => p.userId === newState.actingUserId)
-    if (player && player.status === 'active') {
-      const callAmount = newState.currentBet - player.currentBet
-      const timeoutAction: PlayerAction = callAmount > 0
-        ? { userId: newState.actingUserId, action: 'fold' }
-        : { userId: newState.actingUserId, action: 'check' }
-
-      const result = applyAction(newState, timeoutAction, now)
-      if (result.ok) {
-        newState = result.state
-      }
+    const callAmount = newState.currentBet - actor.currentBet
+    const timeoutAction: PlayerAction = { userId: actor.userId, action: callAmount > 0 ? 'fold' : 'check' }
+    const result = applyTurn(newState, timeoutAction, now)
+    if (result.ok) {
+      newState = setMissedTurns(result.state, actor.userId, (actor.missedTurns ?? 0) + 1)
     }
   }
 
   return newState
+}
+
+/** End the table between hands, ranking the remaining players by chips
+ * (ties: lower seat first). Used when everyone left is sitting out. */
+function finishByChips(state: TableState, now: number): TableState {
+  const alive = state.players
+    .filter(p => p.status !== 'eliminated' && p.stack > 0)
+    .sort((a, b) => b.stack - a.stack || a.seatIndex - b.seatIndex)
+  let events = state.events
+  const placed = alive.map((p, i) => ({ userId: p.userId, place: i + 1 }))
+  for (const { userId, place } of [...placed].reverse()) {
+    events = addEvent(events, 'player_eliminated', { finishPlace: place, reason: 'everyone_away' }, now, userId)
+  }
+  const finishPlacements = [...state.finishPlacements, ...[...placed].reverse()]
+  events = addEvent(events, 'table_finished', { placements: finishPlacements, reason: 'everyone_away' }, now)
+  return {
+    ...state,
+    players: state.players.map(p => {
+      const place = placed.find(x => x.userId === p.userId)
+      return place ? { ...p, status: 'eliminated' as const, finishPlace: place.place } : p
+    }),
+    pots: [],
+    street: 'finished',
+    actingUserId: null,
+    actingDeadline: null,
+    actingQueue: [],
+    finishPlacements,
+    status: 'finished',
+    events,
+  }
 }
 
 // ---------------------------------------------------------------------------

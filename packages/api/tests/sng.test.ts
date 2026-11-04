@@ -41,7 +41,7 @@ describe('POST /api/sngs/:id/register — launchRoom failure', () => {
     await pool.query(`DELETE FROM sng_registrations WHERE sng_id = $1`, [SNG_ID])
     await pool.query(`DELETE FROM room_registry WHERE table_id = $1`, [SNG_ID])
     await pool.query(`DELETE FROM sngs WHERE id = $1`, [SNG_ID])
-    await pool.query(`INSERT INTO sngs (id, template_id, status, tournament_type) VALUES ($1, $2, 'registering', 'sng')`, [SNG_ID, TEMPLATE_ID])
+    await pool.query(`INSERT INTO sngs (id, template_id, status) VALUES ($1, $2, 'registering')`, [SNG_ID, TEMPLATE_ID])
     await pool.query(`DELETE FROM ledger_entries WHERE user_id IN (SELECT id FROM users WHERE telegram_id IN ($1, $2))`, [TG_A, TG_B])
     await pool.query(`DELETE FROM users WHERE telegram_id IN ($1, $2)`, [TG_A, TG_B])
 

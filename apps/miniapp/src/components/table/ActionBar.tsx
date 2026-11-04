@@ -9,6 +9,7 @@ interface ActionBarProps {
   wsStatus: WsStatus
   onAction: (action: ActionType, amount?: number) => boolean
   onExitAfterBust?: () => void
+  onBack?: () => void
   seq: number
   actionResultVersion?: number
 }
@@ -174,7 +175,7 @@ function SliderPanel({ legalAction, potTotal, onConfirm, onCancel }: SliderPanel
   )
 }
 
-export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, seq, actionResultVersion = 0 }: ActionBarProps) {
+export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, seq, actionResultVersion = 0 }: ActionBarProps) {
   const [expandedAction, setExpandedAction] = useState<ActionType | null>(null)
   const [pending, setPending] = useState(false)
   const [foldPrimed, setFoldPrimed] = useState(false)
@@ -257,6 +258,23 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, seq, acti
         >
           Reconnecting...
         </span>
+      </div>
+    )
+  }
+
+  // Missed too many turns: one button to come back.
+  if (view.sittingOut && onBack) {
+    return (
+      <div data-testid="action-bar" style={{ borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+        <div style={{ display: 'flex', padding: '10px 12px' }}>
+          <button
+            data-testid="im-back"
+            onClick={onBack}
+            style={{ flex: 1, minHeight: 48, borderRadius: 12, border: 'none', background: '#7c3aed', color: '#fff', fontSize: 14, fontFamily: 'Syne, sans-serif', fontWeight: 800, cursor: 'pointer' }}
+          >
+            I'm back
+          </button>
+        </div>
       </div>
     )
   }

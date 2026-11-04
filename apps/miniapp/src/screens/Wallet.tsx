@@ -178,7 +178,7 @@ function ChipsTab() {
           Table Chips
         </div>
         <div style={{ fontFamily: T.syne, fontSize: 13, color: T.textSecondary, lineHeight: 1.6 }}>
-          Chips are used only inside a tournament. Every player receives the table’s configured starting stack when the game begins. They are not a wallet token, have no fixed ATOM exchange rate, and cannot be withdrawn.
+          Chips are used only inside a game. Every player receives the table’s configured starting stack when the game begins. They are not a wallet token, have no fixed ATOM exchange rate, and cannot be withdrawn.
         </div>
       </div>
     </div>
