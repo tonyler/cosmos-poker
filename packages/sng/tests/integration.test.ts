@@ -139,10 +139,6 @@ describe('SNG Gateway Integration', () => {
       blind_structure: [
         { level: 0, smallBlind: 10, bigBlind: 20, ante: 0, durationMs: 3_600_000 },
       ],
-      payout_structure: [
-        { place: 1, pctBps: 7000 },
-        { place: 2, pctBps: 3000 },
-      ],
     }
 
     const template = await createTemplate(pool, templateSpec)
@@ -256,15 +252,14 @@ describe('SNG Gateway Integration', () => {
       const finalSng = await getSng(pool, sng.id)
       expect(finalSng!.status).toBe('finished')
 
-      // Verify payouts were distributed
+      // Heads-up: the winner takes the whole pool
       const { rows: regs } = await pool.query(
-        `SELECT * FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL`,
+        `SELECT * FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL ORDER BY finish_place`,
         [sng.id],
       )
-      for (const reg of regs) {
-        expect(reg.finish_place).not.toBeNull()
-        expect(BigInt(reg.payout_uatom)).toBeGreaterThan(0n)
-      }
+      expect(regs.map((reg) => reg.finish_place)).toEqual([1, 2])
+      expect(BigInt(regs[1].payout_uatom)).toBe(0n)
+      expect(BigInt(regs[0].payout_uatom)).toBe(finalSng!.prize_pool_uatom)
 
       // Net balance delta should be zero
       const allIds = [houseId, user0.id, user1.id]
@@ -304,10 +299,6 @@ describe('SNG Gateway Integration', () => {
       max_players: 2,
       starting_chips: 1000,
       blind_structure: [{ level: 0, smallBlind: 10, bigBlind: 20, ante: 0, durationMs: 3_600_000 }],
-      payout_structure: [
-        { place: 1, pctBps: 7000 },
-        { place: 2, pctBps: 3000 },
-      ],
     }
 
     const template = await createTemplate(pool, templateSpec)

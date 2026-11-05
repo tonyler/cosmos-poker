@@ -10,8 +10,8 @@ let app: FastifyInstance
 beforeAll(async () => {
   pool = new pg.Pool({ connectionString: inject('databaseUrl') })
   await pool.query(`
-    INSERT INTO sng_templates (name, buyin_uatom, fee_uatom, max_players, starting_chips, blind_structure, payout_structure)
-    VALUES ('Tournament test', 0, 0, 6, 1000, '[{"level":0,"smallBlind":10,"bigBlind":20,"ante":0,"durationMs":600000}]', '[{"place":1,"pctBps":10000}]')
+    INSERT INTO sng_templates (name, buyin_uatom, fee_uatom, max_players, starting_chips, blind_structure)
+    VALUES ('Tournament test', 0, 0, 6, 1000, '[{"level":0,"smallBlind":10,"bigBlind":20,"ante":0,"durationMs":600000}]')
   `)
   app = await buildTestApp(inject('databaseUrl'), inject('redisUrl'))
 })

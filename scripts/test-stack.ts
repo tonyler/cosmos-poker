@@ -13,22 +13,13 @@ import { randomBytes } from 'node:crypto'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-/** Schema order matters: later packages reference earlier tables. */
-export const MIGRATIONS = {
-  ledger: 'packages/ledger/migrations',
-  sng: 'packages/sng/migrations',
-  chain: 'packages/chain/migrations',
-  gateway: 'packages/gateway/migrations',
-  bot: 'apps/bot/migrations',
-} as const
-
 export interface TestStack {
   databaseUrl: string
   redisUrl?: string
   stop: () => Promise<void>
 }
 
-export async function startTestStack(opts: { migrations: (keyof typeof MIGRATIONS)[]; redis?: boolean }): Promise<TestStack> {
+export async function startTestStack(opts: { redis?: boolean } = {}): Promise<TestStack> {
   const stops: (() => Promise<unknown>)[] = []
   const [databaseUrl, redisUrl] = await Promise.all([
     startPostgres(stops),
@@ -36,9 +27,7 @@ export async function startTestStack(opts: { migrations: (keyof typeof MIGRATION
   ])
 
   const { runner } = await import('node-pg-migrate')
-  for (const key of opts.migrations) {
-    await runner({ databaseUrl, dir: path.join(ROOT, MIGRATIONS[key]), direction: 'up', migrationsTable: 'pgmigrations', log: () => {} })
-  }
+  await runner({ databaseUrl, dir: path.join(ROOT, 'migrations'), direction: 'up', migrationsTable: 'pgmigrations', log: () => {} })
 
   return { databaseUrl, redisUrl, stop: async () => { for (const stop of stops.reverse()) await stop() } }
 }

@@ -25,8 +25,8 @@ beforeAll(async () => {
 
   // Seed the template (idempotent)
   await pool.query(`
-    INSERT INTO sng_templates (id, name, buyin_uatom, fee_uatom, max_players, starting_chips, blind_structure, payout_structure)
-    VALUES ($1, 'LaunchRoom Failure Test', $2, $3, 2, 1000, '[{"level":0,"smallBlind":10,"bigBlind":20,"ante":0,"durationMs":600000}]', '[{"place":1,"pctBps":7000},{"place":2,"pctBps":3000}]')
+    INSERT INTO sng_templates (id, name, buyin_uatom, fee_uatom, max_players, starting_chips, blind_structure)
+    VALUES ($1, 'LaunchRoom Failure Test', $2, $3, 2, 1000, '[{"level":0,"smallBlind":10,"bigBlind":20,"ante":0,"durationMs":600000}]')
     ON CONFLICT (id) DO NOTHING
   `, [TEMPLATE_ID, String(BUYIN), String(FEE)])
 })

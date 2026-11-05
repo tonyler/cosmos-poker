@@ -3,7 +3,8 @@ import { inject } from 'vitest'
 import pg from 'pg'
 import * as ledger from '@poker/ledger'
 import { createTemplate, createSngWithBuyIn, register, unregister, assignSeats, recordResults, getSng, markEliminated, unregisterAll, tablesToLaunch, registerRoom } from '../src/sng.js'
-import { createTournament, tickTournaments, payoutSplit } from '../src/tournament.js'
+import { createTournament, tickTournaments } from '../src/tournament.js'
+import { payoutSplit } from '../src/payouts.js'
 
 pg.types.setTypeParser(20, BigInt)
 
@@ -30,7 +31,6 @@ beforeEach(async () => {
   await createTemplate(pool, {
     name: 'Default', buyin_uatom: 1_000_000n, fee_uatom: 0n, max_players: 6, starting_chips: 1500,
     blind_structure: [{ level: 0, smallBlind: 10, bigBlind: 20, ante: 0, durationMs: 600_000 }],
-    payout_structure: [{ place: 1, pctBps: 6500 }, { place: 2, pctBps: 2500 }, { place: 3, pctBps: 1000 }],
   })
 })
 

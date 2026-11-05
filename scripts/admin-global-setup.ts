@@ -9,7 +9,7 @@ declare module 'vitest' {
 }
 
 export async function setup({ provide }: GlobalSetupContext) {
-  const stack = await startTestStack({ migrations: ['ledger', 'sng', 'chain', 'gateway'] })
+  const stack = await startTestStack()
   pg.types.setTypeParser(20, BigInt) // bigint columns as BigInt
   provide('adminDatabaseUrl', stack.databaseUrl)
   return stack.stop

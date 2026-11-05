@@ -38,5 +38,6 @@ export {
   activeConflict,
   unregisterAll,
 } from './sng.js'
-export { createTournament, tickTournaments, payoutSplit, TOURNAMENT_PLAYERS, TABLE_SIZE } from './tournament.js'
+export { createTournament, tickTournaments, TOURNAMENT_PLAYERS } from './tournament.js'
+export { payoutSplit, TABLE_SIZE } from './payouts.js'
 export * from './types.js'

@@ -147,8 +147,6 @@ migrate() {
   say "running migrations"
   (cd "$ROOT" && node --import tsx/esm scripts/migrate.ts >"$LOGS/migrate.log" 2>&1) \
     || { tail -20 "$LOGS/migrate.log"; die "migrations failed"; }
-  psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -f "$SB_DIR/seed.sql" >>"$LOGS/migrate.log" 2>&1 \
-    || { tail -20 "$LOGS/migrate.log"; die "seed failed"; }
 }
 
 build_ui() {

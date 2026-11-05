@@ -6,7 +6,6 @@ export interface SngTemplate {
   max_players: number
   starting_chips: number
   blind_structure: BlindLevelSpec[]
-  payout_structure: PayoutSpec[]
   active: boolean
   created_at: Date
 }

@@ -1,7 +1,8 @@
 import crypto from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { getAvailableBalance, getHouseUserId, withSerializable } from '@poker/ledger'
-import type { SngTemplate, Sng, SngRegistration, SngDetail, BlindLevelSpec, PayoutSpec } from './types.js'
+import type { SngTemplate, Sng, SngRegistration, SngDetail, BlindLevelSpec } from './types.js'
+import { payoutSplit } from './payouts.js'
 import { SngError } from './types.js'
 
 // ── Row mappers ───────────────────────────────────────────────────────────────
@@ -15,7 +16,6 @@ function rowToTemplate(row: any): SngTemplate {
     max_players: row.max_players,
     starting_chips: row.starting_chips,
     blind_structure: row.blind_structure as BlindLevelSpec[],
-    payout_structure: row.payout_structure as PayoutSpec[],
     active: row.active,
     created_at: row.created_at,
   }
@@ -60,7 +60,6 @@ export interface CreateTemplateSpec {
   max_players: number
   starting_chips: number
   blind_structure: BlindLevelSpec[]
-  payout_structure: PayoutSpec[]
   /** Player-created templates are kept out of the default-template picker. */
   active?: boolean
 }
@@ -92,32 +91,10 @@ export async function createTemplate(pool: Pool, spec: CreateTemplateSpec): Prom
       throw new SngError(`Invalid blind level at index ${index}`, 'INVALID_TEMPLATE')
     }
   }
-  if (spec.payout_structure.length === 0) {
-    throw new SngError('payout_structure must contain at least one payout', 'INVALID_PAYOUT_STRUCTURE')
-  }
-  const payoutPlaces = new Set<number>()
-  for (const payout of spec.payout_structure) {
-    if (
-      !Number.isSafeInteger(payout.place) || payout.place < 1 || payout.place > spec.max_players ||
-      !Number.isSafeInteger(payout.pctBps) || payout.pctBps <= 0 ||
-      payoutPlaces.has(payout.place)
-    ) {
-      throw new SngError('Payout places must be unique positive placements with positive integer bps', 'INVALID_PAYOUT_STRUCTURE')
-    }
-    payoutPlaces.add(payout.place)
-  }
-  const totalBps = spec.payout_structure.reduce((sum, p) => sum + p.pctBps, 0)
-  if (totalBps !== 10000) {
-    throw new SngError(
-      `payout_structure must sum to 10000 bps, got ${totalBps}`,
-      'INVALID_PAYOUT_STRUCTURE',
-    )
-  }
-
   const { rows } = await pool.query(
     `INSERT INTO sng_templates
-       (name, buyin_uatom, fee_uatom, max_players, starting_chips, blind_structure, payout_structure, active)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       (name, buyin_uatom, fee_uatom, max_players, starting_chips, blind_structure, active)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
      RETURNING *`,
     [
       spec.name,
@@ -126,7 +103,6 @@ export async function createTemplate(pool: Pool, spec: CreateTemplateSpec): Prom
       spec.max_players,
       spec.starting_chips,
       JSON.stringify(spec.blind_structure),
-      JSON.stringify(spec.payout_structure),
       spec.active ?? true,
     ],
   )
@@ -197,8 +173,8 @@ export async function createSngWithBuyIn(
   // Only the player-supplied amount is changed here, and it is validated above.
   const { rows } = await pool.query(
     `INSERT INTO sng_templates
-       (name, buyin_uatom, fee_uatom, max_players, starting_chips, blind_structure, payout_structure, active)
-     SELECT $1, $2, 0, COALESCE($3, max_players), starting_chips, blind_structure, payout_structure, false
+       (name, buyin_uatom, fee_uatom, max_players, starting_chips, blind_structure, active)
+     SELECT $1, $2, 0, COALESCE($3, max_players), starting_chips, blind_structure, false
        FROM sng_templates
       WHERE active = true
       ORDER BY created_at DESC
@@ -588,7 +564,6 @@ export async function recordResults(
     [sng.template_id],
   )
   const template = templateRows[0]
-  const payoutStructure = template.payout_structure as PayoutSpec[]
   const buyin = BigInt(template.buyin_uatom)
 
   // Load active registrations
@@ -627,7 +602,7 @@ export async function recordResults(
   const payouts = new Map<string, bigint>()
   let totalPayout = 0n
 
-  for (const spec of payoutStructure) {
+  for (const spec of payoutSplit(placements.length)) {
     const player = placements.find((p) => p.place === spec.place)
     if (!player) continue
     const rawPayout = (prizePool * BigInt(spec.pctBps)) / 10000n
@@ -771,7 +746,7 @@ export async function listOpenSngs(pool: Pool): Promise<SngDetail[]> {
     `SELECT s.*, t.id AS t_id, t.name AS t_name, t.buyin_uatom AS t_buyin_uatom,
             t.fee_uatom AS t_fee_uatom, t.max_players AS t_max_players,
             t.starting_chips AS t_starting_chips, t.blind_structure AS t_blind_structure,
-            t.payout_structure AS t_payout_structure, t.active AS t_active,
+            t.active AS t_active,
             t.created_at AS t_created_at,
             COUNT(r.id) FILTER (WHERE r.unregistered_at IS NULL)::int AS registrant_count
      FROM sngs s
@@ -793,7 +768,6 @@ export async function listOpenSngs(pool: Pool): Promise<SngDetail[]> {
       max_players: row.t_max_players,
       starting_chips: row.t_starting_chips,
       blind_structure: row.t_blind_structure,
-      payout_structure: row.t_payout_structure,
       active: row.t_active,
       created_at: row.t_created_at,
     })
@@ -843,7 +817,7 @@ export async function getSng(pool: Pool, sngId: string): Promise<SngDetail | nul
     `SELECT s.*, t.id AS t_id, t.name AS t_name, t.buyin_uatom AS t_buyin_uatom,
             t.fee_uatom AS t_fee_uatom, t.max_players AS t_max_players,
             t.starting_chips AS t_starting_chips, t.blind_structure AS t_blind_structure,
-            t.payout_structure AS t_payout_structure, t.active AS t_active,
+            t.active AS t_active,
             t.created_at AS t_created_at
      FROM sngs s
      JOIN sng_templates t ON t.id = s.template_id
@@ -863,7 +837,6 @@ export async function getSng(pool: Pool, sngId: string): Promise<SngDetail | nul
     max_players: row.t_max_players,
     starting_chips: row.t_starting_chips,
     blind_structure: row.t_blind_structure,
-    payout_structure: row.t_payout_structure,
     active: row.t_active,
     created_at: row.t_created_at,
   })

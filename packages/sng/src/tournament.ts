@@ -2,7 +2,8 @@ import crypto from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { withSerializable } from '@poker/ledger'
 import { SngError } from './types.js'
-import type { PayoutSpec, Sng } from './types.js'
+import type { Sng } from './types.js'
+import { TABLE_SIZE } from './payouts.js'
 import { chargeEntries, placeOut, recordResults, rowToSng } from './sng.js'
 
 /** A tournament is a game with a start time. At the start, entrants are split
@@ -13,19 +14,6 @@ import { chargeEntries, placeOut, recordResults, rowToSng } from './sng.js'
  * Players are placed the moment they go out: the earlier you go out, the worse
  * your place, wherever you were sitting. */
 export const TOURNAMENT_PLAYERS = 36
-export const TABLE_SIZE = 6
-
-const SPLITS: Record<number, number[]> = { 1: [10000], 2: [6500, 3500], 3: [5000, 3000, 2000] }
-
-/** How a tournament of this many players pays, in basis points by place:
- * 1 place up to 3 players, 2 up to two tables, then 3 (once the final has
- * at least three players). */
-export function payoutSplit(players: number): PayoutSpec[] {
-  let finalists = players
-  while (finalists > TABLE_SIZE) finalists = Math.ceil(finalists / TABLE_SIZE)
-  const paid = players <= 3 ? 1 : players <= 2 * TABLE_SIZE ? 2 : Math.min(3, finalists)
-  return SPLITS[paid]!.map((pctBps, i) => ({ place: i + 1, pctBps }))
-}
 
 export async function createTournament(pool: Pool, buyinUatom: bigint, startsAt: Date): Promise<Sng> {
   if (buyinUatom < 0n) throw new SngError('Buy-in cannot be negative', 'INVALID_BUYIN')
@@ -35,11 +23,11 @@ export async function createTournament(pool: Pool, buyinUatom: bigint, startsAt:
   if (startsAt.getTime() > Date.now() + 7 * 24 * 60 * 60 * 1000) {
     throw new SngError('Start time must be within a week', 'INVALID_START')
   }
-  // Same chips, blinds and payouts as a table; only the field size differs.
+  // Same chips and blinds as a table; only the field size differs.
   const { rows: [template] } = await pool.query(
     `INSERT INTO sng_templates
-       (name, buyin_uatom, fee_uatom, max_players, starting_chips, blind_structure, payout_structure, active)
-     SELECT 'Tournament', $1, 0, $2, starting_chips, blind_structure, payout_structure, false
+       (name, buyin_uatom, fee_uatom, max_players, starting_chips, blind_structure, active)
+     SELECT 'Tournament', $1, 0, $2, starting_chips, blind_structure, false
        FROM sng_templates WHERE active = true ORDER BY created_at DESC LIMIT 1
      RETURNING id`,
     [buyinUatom.toString(), TOURNAMENT_PLAYERS],
@@ -99,9 +87,6 @@ async function step(pool: Pool, id: string, now: Date, charge: boolean): Promise
         return false
       }
       const players = await chargeEntries(client, id, 'running', charge)
-      // Each tournament has its own template, so its split can follow its field.
-      await client.query(`UPDATE sng_templates SET payout_structure = $2 WHERE id = $1`,
-        [t.template_id, JSON.stringify(payoutSplit(players.length))])
       await seatRound(client, t, 1, players)
       return false
     }
