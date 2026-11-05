@@ -257,8 +257,11 @@ export async function register(
     }
 
     // 6. Insert registration. This is a reservation, not a ledger debit.
+    // Someone who left this game before it started joins it again on the same
+    // row (one row per player per game; a game that started can't be left).
     await client.query(
-      `INSERT INTO sng_registrations (sng_id, user_id) VALUES ($1, $2)`,
+      `INSERT INTO sng_registrations (sng_id, user_id) VALUES ($1, $2)
+       ON CONFLICT (sng_id, user_id) DO UPDATE SET unregistered_at = NULL, registered_at = now()`,
       [sngId, userId],
     )
 

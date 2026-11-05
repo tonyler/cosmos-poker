@@ -12,6 +12,7 @@
  */
 import WebSocket from 'ws'
 import { api, token } from '../lib/api.js'
+import { fund, closeFund } from '../lib/fund.js'
 import { launch, openAs, shot, screenText } from '../lib/browser.js'
 
 const arg = (name: string, def: string) => {
@@ -29,6 +30,7 @@ type Info = { status: string; registeredCount: number; myTableId?: string | null
 const base = 930000 + Math.floor(Math.random() * 60000)
 const ids = Array.from({ length: PLAYERS }, (_, i) => String(base + i))
 
+for (const user of ids) await fund(user, Number(BUYIN))
 const created = await api(ids[0]!, 'POST', '/api/sngs', { buyInAtom: BUYIN, startsAt: new Date(Date.now() + START_IN * 1000).toISOString() })
 if (!created.ok) throw new Error(`create failed: ${created.status} ${JSON.stringify(created.data)}`)
 const id = (created.data as { id: string }).id
@@ -108,3 +110,4 @@ console.log('winner:', await shot(w.page, 'tournament-winner'), '|', (await scre
 done = true
 for (const ws of sockets) ws.close()
 await browser.close()
+await closeFund()

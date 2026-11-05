@@ -23,7 +23,7 @@ CREATE TABLE ledger_entries (
   user_id         uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   amount_uatom    bigint NOT NULL,
   reason          text NOT NULL CONSTRAINT ledger_entries_reason_check CHECK (reason IN
-                    ('deposit', 'withdrawal', 'withdrawal_gas', 'buyin', 'payout', 'entry_fee', 'welcome_bonus', 'adjustment')),
+                    ('deposit', 'withdrawal', 'withdrawal_gas', 'buyin', 'payout', 'entry_fee', 'adjustment')),
   ref_type        text,
   ref_id          text,
   idempotency_key text NOT NULL CONSTRAINT ledger_entries_idempotency_key_key UNIQUE,

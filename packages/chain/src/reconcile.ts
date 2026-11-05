@@ -30,11 +30,15 @@ export async function reconcileSolvency(
   depositAddress: string,
 ): Promise<SolvencyReport> {
   const [{ rows: ledgerRows }, { rows: inflightRows }, chainBalance] = await Promise.all([
+    // What the wallet must hold: players' balances, plus buy-ins held in games
+    // still running (charged, but not paid out yet).
     pool.query<{ total: bigint }>(
-      `SELECT COALESCE(SUM(le.amount_uatom), 0)::bigint AS total
-       FROM ledger_entries le
-       JOIN users u ON u.id = le.user_id
-       WHERE u.telegram_id != 0`,
+      `SELECT (
+         COALESCE((SELECT SUM(le.amount_uatom) FROM ledger_entries le JOIN users u ON u.id = le.user_id
+                   WHERE u.telegram_id != 0), 0)
+         + COALESCE((SELECT SUM(prize_pool_uatom) FROM sngs
+                     WHERE parent_id IS NULL AND status IN ('starting', 'running', 'needs_review')), 0)
+       )::bigint AS total`,
     ),
     pool.query<{ total: bigint }>(
       `SELECT COALESCE(SUM(net_uatom), 0)::bigint AS total

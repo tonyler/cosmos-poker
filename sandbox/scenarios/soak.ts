@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import WebSocket from 'ws'
 import pg from 'pg'
 import { token, WEB } from '../lib/api.js'
+import { fund, closeFund } from '../lib/fund.js'
 
 const arg = (name: string, def: string) => {
   const i = process.argv.indexOf(`--${name}`)
@@ -34,7 +35,11 @@ type Me = { activeGameId: string | null; availableBalanceUatom?: string; balance
 const base = 900000 + Math.floor(Math.random() * 9000) * 10
 const users = Array.from({ length: PLAYERS }, (_, i) => String(base + i))
 const tokens = new Map<string, string>()
-for (const u of users) tokens.set(u, await token(u))
+// Everyone deposits 10 ATOM to play paid games with.
+for (const u of users) {
+  tokens.set(u, await token(u))
+  await fund(u, 10)
+}
 
 async function call<T>(user: string, method: string, path: string, body?: unknown): Promise<{ status: number; data: T }> {
   const res = await fetch(`${WEB}/poker${path}`, {
@@ -255,5 +260,6 @@ for (const svc of ['api', 'gateway']) {
 }
 
 await db.end()
+await closeFund()
 console.log(failures === 0 ? 'all good' : `${failures} check(s) failed`)
 process.exit(failures === 0 ? 0 : 1)

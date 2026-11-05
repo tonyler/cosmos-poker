@@ -277,3 +277,18 @@ describe('starting a tournament', () => {
     expect((await getSng(pool, t.id))!.status).toBe('running')
   })
 })
+
+describe('registering', () => {
+  it('a player who left a game before it started can join it again', async () => {
+    const [a, b, c] = [await fundedUser(), await fundedUser(), await fundedUser()]
+    const table = await createSngWithBuyIn(pool, 1_000_000n, { maxPlayers: 3 })
+    await register(pool, table.id, a.id)
+    await register(pool, table.id, b.id)
+    await unregister(pool, table.id, a.id)
+    await expect(register(pool, table.id, a.id)).resolves.toEqual({ started: false })
+    // Charged once when the table fills.
+    const before = await ledger.getBalance(a.id)
+    await expect(register(pool, table.id, c.id)).resolves.toEqual({ started: true })
+    expect(await ledger.getBalance(a.id)).toBe(before - 1_000_000n)
+  })
+})

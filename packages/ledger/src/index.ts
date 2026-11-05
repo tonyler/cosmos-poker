@@ -18,7 +18,6 @@ export type Reason =
   | 'buyin'
   | 'payout'
   | 'entry_fee'
-  | 'welcome_bonus'
   | 'adjustment'
 
 export interface User {
@@ -216,38 +215,6 @@ export async function getAvailableBalance(
     [userId],
   )
   return BigInt(rows[0].available)
-}
-
-/**
- * Give a player their one-time 10 ATOM welcome balance.
- *
- * The stable idempotency keys make this safe to call on every login, including
- * concurrent first-login requests.  The matching house debit keeps the ledger
- * balanced while clearly separating promotional funds from deposits.
- */
-export async function grantWelcomeBonus(userId: string): Promise<Entry[]> {
-  const amount = 10_000_000n // 10 ATOM in uatom
-  const houseId = await getHouseUserId()
-  const key = `welcome_bonus:${userId}`
-
-  return post([
-    {
-      user_id: userId,
-      amount_uatom: amount,
-      reason: 'welcome_bonus',
-      ref_type: 'welcome_bonus',
-      ref_id: userId,
-      idempotency_key: key,
-    },
-    {
-      user_id: houseId,
-      amount_uatom: -amount,
-      reason: 'welcome_bonus',
-      ref_type: 'welcome_bonus',
-      ref_id: userId,
-      idempotency_key: `${key}:house`,
-    },
-  ])
 }
 
 /**

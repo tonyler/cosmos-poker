@@ -11,6 +11,7 @@
  * Copy this file as a starting point for new scenarios.
  */
 import { api } from '../lib/api.js'
+import { fund, closeFund } from '../lib/fund.js'
 import { launch, openAs, shot, screenText, type Session } from '../lib/browser.js'
 
 const arg = (name: string, def: string) => {
@@ -23,6 +24,7 @@ const MAX_ACTIONS = Number(arg('actions', '12'))
 const base = 920000 + Math.floor(Math.random() * 70000)
 const [p1, p2] = [String(base), String(base + 1)]
 
+for (const p of [p1, p2]) await fund(p, Number(BUYIN))
 const created = await api(p1, 'POST', '/api/sngs', { buyInAtom: BUYIN, maxPlayers: 2 })
 if (!created.ok) throw new Error(`create failed: ${created.status} ${JSON.stringify(created.data)}`)
 const sngId = (created.data as { id: string }).id
@@ -70,4 +72,5 @@ try {
   console.log(`played ${actions} actions`)
 } finally {
   await browser.close()
+  await closeFund()
 }
