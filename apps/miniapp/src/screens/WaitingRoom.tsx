@@ -119,7 +119,7 @@ export function WaitingRoom() {
             {prize && <Row label="Prize"><Atom uatom={prize} size={15} /></Row>}
             <Row label="Buy-in"><Atom uatom={sng.buyIn} size={15} /></Row>
             {sng.status === 'needs_review' && <Row label="Ref"><span style={{ fontFamily: T.mono }}>{sng.id.slice(0, 12)}</span></Row>}
-            <Row label="Players">{sng.registeredCount} / {sng.maxPlayers}</Row>
+            <Row label="Players">{open || !isTournament ? `${sng.registeredCount} / ${sng.maxPlayers}` : sng.registeredCount}</Row>
             {open && (
               <div style={{ height: 6, borderRadius: 99, overflow: 'hidden', background: 'rgba(255,255,255,0.08)' }}>
                 <motion.div initial={{ width: 0 }} animate={{ width: `${Math.min(100, (sng.registeredCount / Math.max(1, sng.maxPlayers)) * 100)}%` }} transition={{ duration: 0.35 }} style={{ height: '100%', borderRadius: 99, background: T.purple }} />

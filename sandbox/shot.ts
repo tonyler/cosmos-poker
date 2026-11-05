@@ -6,7 +6,7 @@
  *   sandbox/sb shot carol --start <sngId> --text
  *
  * Options:
- *   --click <text>   click the first element with this text (repeatable, in order)
+ *   --click <text>   click the first element with exactly this text, else containing it (repeatable, in order)
  *   --wait <ms>      wait after loading / after each click (default 600)
  *   --start <id>     Telegram start_param deep link (an SNG id)
  *   --out <file>     output path (default sandbox/.data/shots/<user>-<time>.png)
@@ -40,7 +40,8 @@ try {
   const s = await openAs(browser, who, { start, viewport: wide ? { width: 1280, height: 800 } : undefined })
   await s.page.waitForTimeout(wait)
   for (const c of clicks) {
-    await s.page.getByText(c, { exact: false }).first().click()
+    const exact = s.page.getByText(c, { exact: true })
+    await ((await exact.count()) > 0 ? exact : s.page.getByText(c, { exact: false })).first().click()
     await s.page.waitForTimeout(wait)
   }
   console.log(await shot(s.page, who, { fullPage: full, out }))
