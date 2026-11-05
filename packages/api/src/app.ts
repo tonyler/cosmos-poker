@@ -46,6 +46,9 @@ export interface AppExtras {
 
 export async function buildApp(config: Config, extras?: AppExtras): Promise<FastifyInstance> {
   const fastify = Fastify({
+    // Production sits behind nginx on the same machine: take the client's
+    // address from X-Forwarded-For, but only when the proxy is local.
+    trustProxy: 'loopback',
     logger: {
       level: config.LOG_LEVEL,
       redact: {
