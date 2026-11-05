@@ -30,14 +30,9 @@ export interface User {
   created_at: Date
 }
 
-/** cash: withdrawable. bonus: playable only (see getWithdrawableBalance). */
-export type Pocket = 'cash' | 'bonus'
-
 export interface NewEntry {
   user_id: string
   amount_uatom: bigint
-  /** Default cash. */
-  pocket?: Pocket
   reason: Reason
   ref_type?: string | null
   ref_id?: string | null
@@ -48,7 +43,6 @@ export interface Entry {
   id: bigint
   user_id: string
   amount_uatom: bigint
-  pocket: Pocket
   reason: Reason
   ref_type: string | null
   ref_id: string | null
@@ -198,34 +192,6 @@ export function formatAtom(uatom: bigint | number | string): string {
   return `${sign}${abs / 1_000_000n}${frac ? `.${frac}` : ''}`
 }
 
-/** A player's balance in each pocket. */
-export async function getPockets(
-  userId: string,
-  db: { query: PoolClient['query'] } = pool(),
-): Promise<{ cash: bigint; bonus: bigint }> {
-  const { rows: [row] } = await db.query<{ cash: string; bonus: string }>(
-    `SELECT COALESCE(SUM(amount_uatom) FILTER (WHERE pocket = 'cash'), 0)::text AS cash,
-            COALESCE(SUM(amount_uatom) FILTER (WHERE pocket = 'bonus'), 0)::text AS bonus
-     FROM ledger_entries WHERE user_id = $1`,
-    [userId],
-  )
-  return { cash: BigInt(row!.cash), bonus: BigInt(row!.bonus) }
-}
-
-/**
- * What a player can withdraw: their cash, less any cash their open
- * registrations will take (buy-ins are paid from bonus first). Bonus money is
- * never withdrawable, and neither are winnings paid from it.
- */
-export async function getWithdrawableBalance(
-  userId: string,
-  db: { query: PoolClient['query'] } = pool(),
-): Promise<bigint> {
-  const [{ cash }, available] = await Promise.all([getPockets(userId, db), getAvailableBalance(userId, db)])
-  const withdrawable = cash < available ? cash : available
-  return withdrawable > 0n ? withdrawable : 0n
-}
-
 /**
  * What a player can spend: their ledger balance minus open table registrations.
  * Table (SNG) entries are reservations charged when the table fills; event
@@ -253,8 +219,7 @@ export async function getAvailableBalance(
 }
 
 /**
- * Give a player their one-time 10 ATOM welcome balance, in their bonus
- * pocket: playable, never withdrawable.
+ * Give a player their one-time 10 ATOM welcome balance.
  *
  * The stable idempotency keys make this safe to call on every login, including
  * concurrent first-login requests.  The matching house debit keeps the ledger
@@ -269,17 +234,14 @@ export async function grantWelcomeBonus(userId: string): Promise<Entry[]> {
     {
       user_id: userId,
       amount_uatom: amount,
-      pocket: 'bonus',
       reason: 'welcome_bonus',
       ref_type: 'welcome_bonus',
       ref_id: userId,
       idempotency_key: key,
     },
     {
-      // The house side is bonus too: each pocket sums to zero across everyone.
       user_id: houseId,
       amount_uatom: -amount,
-      pocket: 'bonus',
       reason: 'welcome_bonus',
       ref_type: 'welcome_bonus',
       ref_id: userId,
@@ -318,22 +280,21 @@ export async function post(
         // Build parameterized multi-row VALUES
         const params: unknown[] = []
         const valueClauses = entries.map((e, i) => {
-          const n = i * 7
+          const n = i * 6
           params.push(
             e.user_id,
             String(e.amount_uatom),
-            e.pocket ?? 'cash',
             e.reason,
             e.ref_type ?? null,
             e.ref_id ?? null,
             e.idempotency_key,
           )
-          return `($${n + 1},$${n + 2},$${n + 3},$${n + 4},$${n + 5},$${n + 6},$${n + 7})`
+          return `($${n + 1},$${n + 2},$${n + 3},$${n + 4},$${n + 5},$${n + 6})`
         })
 
         const { rows: inserted } = await client.query<Entry>(
           `INSERT INTO ledger_entries
-             (user_id, amount_uatom, pocket, reason, ref_type, ref_id, idempotency_key)
+             (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
            VALUES ${valueClauses.join(',')}
            ON CONFLICT (idempotency_key) DO NOTHING
            RETURNING *`,

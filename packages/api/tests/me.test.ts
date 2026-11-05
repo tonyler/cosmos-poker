@@ -89,12 +89,3 @@ describe('GET /api/me', () => {
     expect(res.payload).not.toMatch(/"balanceUatom"\s*:\s*\d/)
   })
 })
-
-describe('the welcome bonus', () => {
-  it('counts in the balance but not in what can be withdrawn', async () => {
-    const token = await login(app, nextTid())
-    const me = JSON.parse((await app.inject({ method: 'GET', url: '/api/me', headers: { Authorization: `Bearer ${token}` } })).payload)
-    expect(me.balanceUatom).toBe('10000000')
-    expect(me.withdrawableUatom).toBe('0')
-  })
-})

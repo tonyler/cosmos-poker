@@ -4,22 +4,6 @@ Double-entry ledger package for the Telegram poker platform. Postgres via
 `node-postgres`, migrations via `node-pg-migrate`. All amounts are `bigint`
 microATOM — no floats, no rounding.
 
-## Money
-
-Every entry has an opposite entry on the house account (telegram_id 0), so
-the ledger sums to zero. Each player's balance is in two pockets, and each
-pocket sums to zero across everyone on its own:
-
-- **cash**: deposits, and winnings paid from other players' cash. Withdrawable.
-- **bonus**: the 10 ATOM welcome bonus, and winnings paid from bonus money.
-  Playable, never withdrawable.
-
-Buy-ins are paid from bonus first. A game's prize pool records how much of it
-is bonus money (`sngs.prize_pool_bonus_uatom`) and pays that share out as
-bonus, so bonus can move between players but never becomes cash: losing on
-purpose to another account (chip dumping) moves no withdrawable money.
-`getWithdrawableBalance` is the cash that open registrations don't need.
-
 ## Setup
 
 ```bash
@@ -39,10 +23,11 @@ pnpm test        # Postgres via Testcontainers (Docker)
 
 No Docker? `sandbox/sb test --all` runs every suite against the sandbox's Postgres and Redis (see `scripts/test-stack.ts`).
 
-## Migrations
+## Manual migration (against your own DB)
 
-The schema is `migrations/001_schema.sql` at the repo root: `pnpm migrate`
-from there.
+```bash
+DATABASE_URL=postgres://postgres:postgres@localhost:5434/poker pnpm migrate
+```
 
 ## API
 

@@ -30,15 +30,11 @@ export async function reconcileSolvency(
   depositAddress: string,
 ): Promise<SolvencyReport> {
   const [{ rows: ledgerRows }, { rows: inflightRows }, chainBalance] = await Promise.all([
-    // What the wallet must hold: players' cash, plus the cash part of buy-ins
-    // held in games still running. Bonus money was never deposited.
     pool.query<{ total: bigint }>(
-      `SELECT (
-         COALESCE((SELECT SUM(le.amount_uatom) FROM ledger_entries le JOIN users u ON u.id = le.user_id
-                   WHERE u.telegram_id != 0 AND le.pocket = 'cash'), 0)
-         + COALESCE((SELECT SUM(prize_pool_uatom - prize_pool_bonus_uatom) FROM sngs
-                     WHERE parent_id IS NULL AND status IN ('starting', 'running', 'needs_review')), 0)
-       )::bigint AS total`,
+      `SELECT COALESCE(SUM(le.amount_uatom), 0)::bigint AS total
+       FROM ledger_entries le
+       JOIN users u ON u.id = le.user_id
+       WHERE u.telegram_id != 0`,
     ),
     pool.query<{ total: bigint }>(
       `SELECT COALESCE(SUM(net_uatom), 0)::bigint AS total

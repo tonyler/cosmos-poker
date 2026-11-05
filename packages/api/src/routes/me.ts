@@ -18,11 +18,10 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
     async (request) => {
       const { id, telegramId } = request.user!
 
-      const [user, balance, available, withdrawable, activeGame] = await Promise.all([
+      const [user, balance, available, activeGame] = await Promise.all([
         ledger.getUserByTelegramId(BigInt(telegramId)),
         ledger.getBalance(id),
         ledger.getAvailableBalance(id),
-        ledger.getWithdrawableBalance(id),
         pool.query<{ sng_id: string }>(
           `SELECT r.sng_id FROM sng_registrations r
            JOIN sngs s ON s.id = r.sng_id
@@ -44,8 +43,6 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
         username: user!.username,
         balanceUatom: String(balance), // bigint → string; JSON-safe
         availableBalanceUatom: String(available),
-        // Cash only: the welcome bonus, and winnings paid from it, can be played but not withdrawn.
-        withdrawableUatom: String(withdrawable),
         withdrawalsEnabled: appConfig.WITHDRAWALS_ENABLED,
         depositAddress: appConfig.DEPOSIT_ADDRESS,
         isAdmin: appConfig.ADMIN_TELEGRAM_ID
