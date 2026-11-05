@@ -31,6 +31,17 @@ CREATE TABLE ledger_entries (
 );
 CREATE INDEX ledger_entries_user_id_created_at_index ON ledger_entries (user_id, created_at);
 
+-- Things a person has to look at (see notify()). Resolved from the admin page
+-- or `pnpm admin`.
+CREATE TABLE alerts (
+  id          bigserial PRIMARY KEY,
+  reason      text NOT NULL,
+  detail      jsonb NOT NULL DEFAULT '{}',
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  resolved_at timestamptz
+);
+CREATE INDEX alerts_open_index ON alerts (created_at) WHERE resolved_at IS NULL;
+
 CREATE TABLE admin_actions (
   id          bigserial PRIMARY KEY,
   operator    text NOT NULL,
@@ -104,8 +115,9 @@ CREATE INDEX sng_registrations_user_id_index ON sng_registrations (user_id) WHER
 CREATE TABLE room_registry (
   table_id     text PRIMARY KEY,
   sng_id       text NOT NULL,
+  -- restart: deal again from the start (an admin's call); the gateway does it.
   status       text NOT NULL DEFAULT 'running' CONSTRAINT room_registry_status_check CHECK (status IN
-                 ('running', 'finished', 'needs_review', 'cancelled')),
+                 ('running', 'restart', 'finished', 'needs_review', 'cancelled')),
   table_config jsonb NOT NULL,
   created_at   timestamptz NOT NULL DEFAULT now(),
   updated_at   timestamptz NOT NULL DEFAULT now()

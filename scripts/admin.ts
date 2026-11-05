@@ -3,14 +3,15 @@
  *
  * Usage: pnpm admin <command> [args]
  *
- * Commands:
- *   list
+ * Commands (same game actions as the admin page, /api/admin):
+ *   list                                   everything that needs a person
+ *   show game <id>
+ *   resolve-game <id> --settle|--restart|--refund
+ *   alerts
+ *   resolve-alert <id>
  *   show withdrawal <id> [--rpc-url <url>]
- *   show sng <id>
  *   resolve-withdrawal <id> --landed --txhash <hash> [--rpc-url <url>]
  *   resolve-withdrawal <id> --did-not-land [--rpc-url <url>]
- *   resolve-sng <id> --cancel-refund
- *   resolve-sng <id> --force-results <json>
  *   unmatched
  *   resolve-unmatched <id> --user <telegramId>
  *   solvency
@@ -28,7 +29,8 @@ import {
   checkTxByHash,
 } from '../packages/chain/src/index.js'
 import type { WithdrawalRow } from '../packages/chain/src/index.js'
-import { cancelSng, recordResults, getSng } from '../packages/sng/src/index.js'
+import { pausedGames, pausedGame, resolveGame } from '../packages/sng/src/index.js'
+import type { PausedGame, Resolution } from '../packages/sng/src/index.js'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -83,19 +85,36 @@ async function confirm(prompt: string, required: string): Promise<void> {
 
 // ── Read-only commands ────────────────────────────────────────────────────────
 
+const RESOLVE_HINT: Record<Resolution, string> = {
+  settle: 'record the result its hand history has',
+  restart: 'deal the table again from the start, same players',
+  refund: 'cancel and give every entrant their buy-in back',
+}
+
+function printGame(g: PausedGame): void {
+  console.log(`  ${g.kind}  ${g.id}   ${g.status}`)
+  console.log(`    players: ${g.players}   buy-in: ${fmtAmount(BigInt(g.buyInUatom))}   pool: ${fmtAmount(BigInt(g.prizePoolUatom))}`)
+  console.log(`    created: ${g.createdAt.toISOString()}`)
+  for (const t of g.tables) {
+    console.log(`    table ${t.id}   room: ${t.room ?? 'never recorded'}   ${t.finished ? 'result saved' : `${t.out} of ${t.players} out`}`)
+  }
+  for (const how of g.resolutions) console.log(`    → pnpm admin resolve-game ${g.id} --${how}   (${RESOLVE_HINT[how]})`)
+}
+
+/** Everything that needs a person: paused games, open alerts, withdrawals in review. */
 export async function listNeedsReview(pool: pg.Pool): Promise<void> {
-  const [{ rows: wRows }, { rows: sRows }, { rows: rRows }] = await Promise.all([
+  const [games, { rows: wRows }, { rows: alerts }] = await Promise.all([
+    pausedGames(pool),
     pool.query<WithdrawalRow & { created_at: Date }>(
       `SELECT id, amount_uatom, fee_uatom, to_address, txhash, failure_reason, created_at
        FROM withdrawals WHERE status = 'needs_review' ORDER BY created_at DESC`,
     ),
-    pool.query<{ id: string; prize_pool_uatom: bigint; created_at: Date }>(
-      `SELECT id, prize_pool_uatom, created_at FROM sngs WHERE status = 'needs_review' ORDER BY created_at DESC`,
-    ),
-    pool.query<{ table_id: string; sng_id: string; updated_at: Date }>(
-      `SELECT table_id, sng_id, updated_at FROM room_registry WHERE status = 'needs_review' ORDER BY updated_at DESC`,
-    ),
+    pool.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM alerts WHERE resolved_at IS NULL`),
   ])
+
+  console.log('\n── Paused games ─────────────────────────────────────────────────────────────')
+  if (games.length === 0) console.log('  (none)')
+  for (const g of games) printGame(g)
 
   console.log('\n── Withdrawals ──────────────────────────────────────────────────────────────')
   if (wRows.length === 0) {
@@ -112,28 +131,20 @@ export async function listNeedsReview(pool: pg.Pool): Promise<void> {
     }
   }
 
-  console.log('\n── SNGs (launchRoom failure) ─────────────────────────────────────────────────')
-  if (sRows.length === 0) {
-    console.log('  (none)')
-  } else {
-    for (const s of sRows) {
-      console.log(`  sng  ${s.id}`)
-      console.log(`    prize_pool: ${fmtAmount(BigInt(s.prize_pool_uatom))}`)
-      console.log(`    created:    ${s.created_at.toISOString()}`)
-      console.log(`    → pnpm admin resolve-sng ${s.id} --cancel-refund`)
-    }
-  }
+  console.log(`\n── Alerts: ${alerts[0]!.n} open${alerts[0]!.n > 0 ? ' → pnpm admin alerts' : ''}`)
+  console.log()
+}
 
-  console.log('\n── Rooms (gateway crash — no hand history) ───────────────────────────────────')
-  if (rRows.length === 0) {
-    console.log('  (none)')
-  } else {
-    for (const r of rRows) {
-      console.log(`  room  ${r.table_id}   sng: ${r.sng_id}`)
-      console.log(`    updated:  ${r.updated_at.toISOString()}`)
-      console.log(`    → pnpm admin resolve-sng ${r.sng_id} --cancel-refund`)
-      console.log(`      or      pnpm admin resolve-sng ${r.sng_id} --force-results '[{"userId":"...","place":1}]'`)
-    }
+export async function listAlerts(pool: pg.Pool): Promise<void> {
+  const { rows } = await pool.query<{ id: string; reason: string; detail: object; created_at: Date }>(
+    `SELECT id::text, reason, detail, created_at FROM alerts WHERE resolved_at IS NULL ORDER BY created_at DESC LIMIT 100`,
+  )
+  console.log('\n── Open alerts ──────────────────────────────────────────────────────────────')
+  if (rows.length === 0) console.log('  (none)')
+  for (const a of rows) {
+    console.log(`  ${a.id}  ${a.created_at.toISOString()}  ${a.reason}`)
+    console.log(`    ${JSON.stringify(a.detail)}`)
+    console.log(`    → pnpm admin resolve-alert ${a.id}`)
   }
   console.log()
 }
@@ -205,24 +216,11 @@ export async function showWithdrawal(
   console.log()
 }
 
-export async function showSng(pool: pg.Pool, id: string): Promise<void> {
-  const detail = await getSng(pool, id)
-  if (!detail) { console.error(`SNG ${id} not found`); return }
-  const { id: sngId, status, prize_pool_uatom, template, registrations } = detail
-
-  console.log('\n── SNG ──────────────────────────────────────────────────────────────────────')
-  console.log(`  id:          ${sngId}`)
-  console.log(`  status:      ${status}`)
-  console.log(`  prize_pool:  ${fmtAmount(BigInt(prize_pool_uatom))}`)
-  console.log(`  template:    ${template.name}  (buyin: ${fmtAmount(BigInt(template.buyin_uatom))}  fee: ${fmtAmount(BigInt(template.fee_uatom))})`)
-  console.log(`  players:     ${registrations.length} / ${template.max_players}`)
-
-  console.log('\n── Registrations ────────────────────────────────────────────────────────────')
-  for (const r of registrations) {
-    const seat = r.seat_index != null ? `seat ${r.seat_index}` : 'no seat'
-    const place = r.finish_place != null ? `place ${r.finish_place}  payout ${fmtAmount(BigInt(r.payout_uatom ?? 0n))}` : 'in progress'
-    console.log(`  ${r.user_id}  ${seat}  ${place}`)
-  }
+export async function showGame(pool: pg.Pool, id: string): Promise<void> {
+  const game = await pausedGame(pool, id)
+  if (!game) { console.log(`Game ${id} is not paused (or does not exist).`); return }
+  console.log('\n── Game ─────────────────────────────────────────────────────────────────────')
+  printGame(game)
   console.log()
 }
 
@@ -345,43 +343,6 @@ export async function resolveWithdrawalDidNotLand(
   })
 }
 
-/**
- * Cancel an SNG and refund all registrants.
- * Uses force=true so it also handles running/needs_review SNGs (gateway crash recovery).
- */
-export async function resolveSngCancelRefund(pool: pg.Pool, id: string): Promise<void> {
-  await cancelSng(pool, id, 'admin cancel-refund', true)
-  // If this was a gateway crash room, mark it finished to clear the needs_review status.
-  await pool.query(
-    `UPDATE room_registry SET status = 'finished', updated_at = now()
-     WHERE sng_id = $1 AND status = 'needs_review'`,
-    [id],
-  )
-  await logAdminAction(pool, 'resolve-sng --cancel-refund', 'sng', id, {})
-}
-
-/**
- * Record final placements for an SNG whose hand history was recovered or reconstructed.
- * JSON format: [{"userId":"<uuid>","place":1}, ...]
- */
-export async function resolveSngForceResults(
-  pool: pg.Pool,
-  id: string,
-  placements: { userId: string; place: number }[],
-): Promise<void> {
-  await recordResults(pool, id, placements)
-  await pool.query(
-    `UPDATE room_registry SET status = 'finished', updated_at = now()
-     WHERE sng_id = $1 AND status = 'needs_review'`,
-    [id],
-  )
-  await logAdminAction(pool, 'resolve-sng --force-results', 'sng', id, { placements })
-}
-
-/**
- * Credit an unmatched deposit to a user identified by Telegram ID.
- * Uses the existing resolveUnmatched which is idempotent.
- */
 export async function resolveUnmatchedDeposit(
   pool: pg.Pool,
   unmatchedId: number,
@@ -425,8 +386,8 @@ async function main(): Promise<void> {
         if (type === 'withdrawal') {
           const checker = rpcUrl ? makeChainChecker(rpcUrl) : undefined
           await showWithdrawal(pool, id, checker)
-        } else if (type === 'sng') {
-          await showSng(pool, id)
+        } else if (type === 'game') {
+          await showGame(pool, id)
         } else {
           usage()
         }
@@ -475,40 +436,29 @@ async function main(): Promise<void> {
         break
       }
 
-      case 'resolve-sng': {
+      case 'resolve-game': {
         const id = args[1]
-        if (!id) { usage(); break }
+        const how = (['settle', 'restart', 'refund'] as const).find(h => args.includes(`--${h}`))
+        if (!id || !how) { usage(); break }
+        const game = await pausedGame(pool, id)
+        if (!game) { console.error(`Game ${id} is not paused (or does not exist)`); process.exit(1) }
+        printGame(game)
+        await confirm(`${how[0]!.toUpperCase()}${how.slice(1)} this ${game.kind}: ${RESOLVE_HINT[how]}.`, `${how}-${id.slice(0, 8)}`)
+        await resolveGame(pool, id, how, process.env['USER'] ?? 'cli')
+        console.log(`✓ Done.${how === 'restart' ? ' The gateway deals the table again within a few seconds.' : ''}`)
+        break
+      }
 
-        if (args.includes('--cancel-refund')) {
-          const detail = await getSng(pool, id)
-          if (!detail) { console.error(`SNG ${id} not found`); process.exit(1) }
-          const count = detail.registrations.length
-          await confirm(
-            `Cancel SNG ${id} and refund ${count} registrant(s).\n  prize_pool: ${fmtAmount(BigInt(detail.prize_pool_uatom))}`,
-            `confirm-cancel-${id.slice(0, 8)}`,
-          )
-          await resolveSngCancelRefund(pool, id)
-          console.log('✓ SNG cancelled, refunds posted.')
+      case 'alerts':
+        await listAlerts(pool)
+        break
 
-        } else if (args.includes('--force-results')) {
-          const json = getArg(args, '--force-results')
-          if (!json) { console.error('--force-results requires a JSON argument'); process.exit(1) }
-          let placements: { userId: string; place: number }[]
-          try {
-            placements = JSON.parse(json)
-          } catch {
-            console.error('--force-results value is not valid JSON'); process.exit(1)
-          }
-          await confirm(
-            `Force-record results for SNG ${id}.\n  placements: ${JSON.stringify(placements)}`,
-            `confirm-results-${id.slice(0, 8)}`,
-          )
-          await resolveSngForceResults(pool, id, placements)
-          console.log('✓ Results recorded.')
-
-        } else {
-          usage()
-        }
+      case 'resolve-alert': {
+        const id = args[1]
+        if (!id || !/^\d+$/.test(id)) { usage(); break }
+        await pool.query(`UPDATE alerts SET resolved_at = now() WHERE id = $1 AND resolved_at IS NULL`, [id])
+        await logAdminAction(pool, 'resolve-alert', 'alert', id)
+        console.log('✓ Done.')
         break
       }
 
@@ -583,13 +533,14 @@ function usage(): void {
 Usage: pnpm admin <command>
 
 Commands:
-  list
+  list                                            everything that needs a person
+  show game <id>
+  resolve-game <id> --settle|--restart|--refund   (also on the admin page, /api/admin)
+  alerts
+  resolve-alert <id>
   show withdrawal <id> [--rpc-url <url>]
-  show sng <id>
   resolve-withdrawal <id> --landed --txhash <hash> [--rpc-url <url>]
   resolve-withdrawal <id> --did-not-land [--rpc-url <url>]
-  resolve-sng <id> --cancel-refund
-  resolve-sng <id> --force-results '[{"userId":"...","place":1}]'
   unmatched
   resolve-unmatched <id> --user <telegramId>
   solvency

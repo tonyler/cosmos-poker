@@ -215,8 +215,8 @@ const underpaid = await q(`SELECT s.id, s.prize_pool_uatom::text, COALESCE(SUM(r
 check(underpaid.length === 0, 'every finished game paid exactly its prize pool', underpaid.slice(0, 5))
 const stuck = await q(`SELECT id, status, starts_at IS NOT NULL AS tournament FROM sngs WHERE status IN ('starting', 'running', 'needs_review')`)
 check(stuck.length === 0, 'no game is stuck or paused for review', stuck.slice(0, 10))
-const rooms = await q(`SELECT table_id, status FROM room_registry WHERE status <> 'finished'`)
-check(rooms.length === 0, 'every room finished', rooms.slice(0, 10))
+const rooms = await q(`SELECT table_id, status FROM room_registry WHERE status NOT IN ('finished', 'cancelled')`)
+check(rooms.length === 0, 'every room finished or was cancelled', rooms.slice(0, 10))
 const unplaced = await q(`SELECT r.sng_id, COUNT(*)::int AS n FROM sng_registrations r JOIN sngs s ON s.id = r.sng_id
   WHERE s.status = 'finished' AND r.unregistered_at IS NULL AND r.finish_place IS NULL GROUP BY r.sng_id`)
 check(unplaced.length === 0, 'everyone in a finished game has a place', unplaced.slice(0, 5))
@@ -244,6 +244,8 @@ check(twice('two tables') === 0, 'nobody plays two tables at once', twoTables)
 check(twice('tournament, then a table') === 0, 'nobody in a tournament is dealt in at a table', twoTables)
 console.log(`  · already at a table when their tournament started: ${twice('table, then dealt into a tournament')} (expected; they join it after)`)
 
+const alerts = await q<{ reason: string }>(`SELECT reason FROM alerts WHERE created_at >= to_timestamp(${started} / 1000.0)`)
+check(alerts.length === 0, 'no alerts were raised', alerts.slice(0, 5))
 for (const svc of ['api', 'gateway']) {
   // Errors logged during this run (logs are shared with earlier runs).
   const errors = fs.readFileSync(`sandbox/.data/logs/${svc}.log`, 'utf8').split('\n').flatMap((line) => {

@@ -23,10 +23,9 @@ const schema = z.object({
   STREET_TRANSITION_MS: z.coerce.number().int().nonnegative().default(1_000),
   /** Server-owned result display time before the next hand begins. */
   SHOWDOWN_TRANSITION_MS: z.coerce.number().int().nonnegative().default(2_500),
-  /** Numeric chat id of the private Telegram alert channel (e.g. -1001234567890).
-   *  When set, solvency drift and needs_review events are sent there via the bot.
-   *  When absent, console.error is used in non-test envs. */
-  TELEGRAM_ALERT_CHAT_ID: z.string().optional(),
+  /** Opens the admin page (/api/admin) and its API. Unset: there is no admin page.
+   *  Make it long and random, e.g. `openssl rand -hex 32`. */
+  ADMIN_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
   /** Operator's numeric Telegram user id — reserved for future direct-message alerts. */
   ADMIN_TELEGRAM_ID: z.string().optional(),
   /** Numeric chat id of the community group where SNGs are announced (e.g. -1001234567890). */

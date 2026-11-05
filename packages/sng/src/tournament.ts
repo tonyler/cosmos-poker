@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import { withSerializable } from '@poker/ledger'
+import { notify, withSerializable } from '@poker/ledger'
 import { SngError } from './types.js'
 import type { Sng } from './types.js'
 import { TABLE_SIZE } from './payouts.js'
@@ -65,6 +65,7 @@ export async function tickTournaments(
 }
 
 async function step(pool: Pool, id: string, now: Date, charge: boolean): Promise<void> {
+  let paused = false
   const final = await withSerializable(pool, async (client) => {
     const { rows: [t] } = await client.query(`SELECT * FROM sngs WHERE id = $1 FOR UPDATE`, [id])
     if (!t) return false
@@ -109,6 +110,7 @@ async function step(pool: Pool, id: string, now: Date, charge: boolean): Promise
     if (tables.length === 0) return false
     if (tables.some(table => table.status === 'cancelled' || table.status === 'needs_review')) {
       await client.query(`UPDATE sngs SET status = 'needs_review' WHERE id = $1`, [id])
+      paused = true
       return false
     }
     if (tables.some(table => table.status !== 'finished')) return false
@@ -128,6 +130,7 @@ async function step(pool: Pool, id: string, now: Date, charge: boolean): Promise
     return false
   })
 
+  if (paused) await notify({ sngId: id, reason: 'tournament paused: one of its tables could not finish' })
   if (!final) return
   // The final is over: its winner is the only player left without a place.
   // recordResults is idempotent, so a crash here is retried on the next tick.

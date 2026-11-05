@@ -10,7 +10,6 @@ import {
   resolveWithdrawalDidNotLand,
   resolveWithdrawalLanded,
   resolveUnmatchedDeposit,
-  resolveSngCancelRefund,
   listNeedsReview,
   showWithdrawal,
   listUnmatched,

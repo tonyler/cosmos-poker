@@ -138,6 +138,7 @@ export type ServerMsg =
   | { type: 'event'; tableId: string; seq: number; event: WsEvent }
   | { type: 'rejected'; reason: string }
   | { type: 'room_unavailable'; tableId: string; reason: 'not_found' | 'not_seated' }
+  | { type: 'cancelled'; tableId: string }
   | { type: 'pong' }
 
 export type ClientMsg =

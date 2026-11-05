@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Poker admin</title>
+<style>
+  :root { color-scheme: dark; --bg: #0d0b1e; --card: #16132d; --line: rgba(167,139,250,.18); --text: #ece9ff; --muted: #9a93c4; --purple: #7c3aed; --amber: #fbbf24; --green: #34d399; --red: #f87171; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 20px; margin: 0 0 20px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 28px 0 10px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .muted { color: var(--muted); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .ok { color: var(--green); } .bad { color: var(--red); }
+  button { font: inherit; font-weight: 700; border: 0; border-radius: 9px; padding: 8px 14px; cursor: pointer; color: #fff; background: var(--purple); }
+  button.secondary { background: transparent; border: 1px solid var(--line); color: var(--muted); }
+  button.danger { background: #b91c1c; }
+  button:disabled { opacity: .5; cursor: wait; }
+  .actions { display: flex; gap: 8px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  td { padding: 4px 0; border-top: 1px solid var(--line); }
+  input { font: inherit; width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line); background: #0b0918; color: var(--text); }
+  .empty { color: var(--muted); padding: 4px 0; }
+  #error { color: var(--red); margin: 8px 0; min-height: 1.5em; }
+</style>
+</head>
+<body>
+<main>
+  <div class="row"><h1>Poker admin</h1><button class="secondary" id="logout" hidden>Sign out</button></div>
+
+  <form id="login" hidden>
+    <input id="token" type="password" placeholder="Admin token" autocomplete="current-password">
+    <p><button>Open</button></p>
+  </form>
+
+  <div id="error"></div>
+
+  <section id="dash" hidden>
+    <h2>Books</h2>
+    <div class="card" id="books"></div>
+    <h2>Paused games</h2>
+    <div id="games"></div>
+    <h2>Alerts</h2>
+    <div id="alerts"></div>
+    <h2>Recent actions</h2>
+    <div class="card" id="actions"></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id)
+const store = (() => { try { return window.sessionStorage } catch { return null } })()
+let token = store?.getItem('adminToken') ?? ''
+const atom = (u) => (Number(BigInt(u)) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 6 }) + ' ATOM'
+const when = (iso) => new Date(iso).toLocaleString()
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+const BASE = location.pathname.replace(/\/admin\/?$/, '/admin')
+
+async function call(path, method = 'GET') {
+  const res = await fetch(BASE + path, { method, headers: { authorization: `Bearer ${token}` } })
+  const body = await res.json().catch(() => ({}))
+  if (res.status === 401) { signOut(); throw new Error('Wrong admin token') }
+  if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`)
+  return body
+}
+
+function signOut() {
+  token = ''
+  store?.removeItem('adminToken')
+  $('dash').hidden = true; $('logout').hidden = true; $('login').hidden = false
+}
+
+const LABEL = { settle: 'Settle from hand history', restart: 'Restart table', refund: 'Refund everyone' }
+const EXPLAIN = {
+  settle: 'Record the result its hand history already has.',
+  restart: 'Deal it again from the start, with the same players.',
+  refund: 'Cancel it and give every entrant their buy-in back.',
+}
+
+function render({ alerts, games, books, actions }) {
+  const drift = BigInt(books.total) + BigInt(books.in_play)
+  $('books').innerHTML = `
+    <div class="row"><span>Balanced</span><span class="${drift === 0n ? 'ok' : 'bad'}">${drift === 0n ? 'yes' : `off by ${atom(drift)}`}</span></div>
+    <div class="row"><span>Players hold</span><span>${atom(books.players)}</span></div>
+    <div class="row"><span>In play</span><span>${atom(books.in_play)}</span></div>
+    <div class="row"><span>House</span><span>${atom(books.house)}</span></div>`
+
+  $('games').innerHTML = games.length === 0 ? '<div class="empty">None</div>' : games.map((g) => `
+    <div class="card">
+      <strong>${g.kind === 'tournament' ? 'Tournament' : 'Table'} · ${g.players} players · buy-in ${atom(g.buyInUatom)}</strong>
+      <div class="muted mono">${g.id} · ${when(g.createdAt)} · pool ${atom(g.prizePoolUatom)}</div>
+      <table>${g.tables.map((t) => `<tr>
+        <td class="mono">${t.id.slice(0, 8)}</td>
+        <td>room ${esc(t.room ?? 'never recorded')}</td>
+        <td>${t.finished ? 'result saved' : `${t.out} of ${t.players} out`}</td></tr>`).join('')}</table>
+      <p class="actions">${g.resolutions.map((how) => `<button class="${how === 'refund' ? 'danger' : ''}" title="${EXPLAIN[how]}" data-game="${g.id}" data-how="${how}">${LABEL[how]}</button>`).join('')}</p>
+    </div>`).join('')
+
+  $('alerts').innerHTML = alerts.length === 0 ? '<div class="empty">None</div>' : alerts.map((a) => `
+    <div class="card row">
+      <div><div>${esc(a.reason)}</div><div class="muted mono">${when(a.created_at)} · ${esc(JSON.stringify(a.detail))}</div></div>
+      <button class="secondary" data-alert="${a.id}">Done</button>
+    </div>`).join('')
+
+  $('actions').innerHTML = actions.length === 0 ? '<div class="empty">None</div>' : actions.map((a) =>
+    `<div class="row"><span>${esc(a.command)} <span class="mono muted">${esc(a.target_id ?? '')}</span></span><span class="muted">${esc(a.operator)} · ${when(a.created_at)}</span></div>`).join('')
+}
+
+async function refresh() {
+  if (!token) return
+  try {
+    render(await call('/overview'))
+    $('error').textContent = ''
+    $('login').hidden = true; $('dash').hidden = false; $('logout').hidden = false
+  } catch (e) {
+    $('error').textContent = e.message
+  }
+}
+
+document.addEventListener('click', async (e) => {
+  const button = e.target.closest('button[data-game], button[data-alert]')
+  if (!button) return
+  const { game, how, alert: alertId } = button.dataset
+  if (game && !confirm(`${LABEL[how]}?\n\n${EXPLAIN[how]}`)) return
+  button.disabled = true
+  try {
+    await call(game ? `/games/${game}/${how}` : `/alerts/${alertId}/resolve`, 'POST')
+  } catch (err) {
+    $('error').textContent = err.message
+  }
+  await refresh()
+})
+
+$('login').addEventListener('submit', (e) => {
+  e.preventDefault()
+  token = $('token').value.trim()
+  store?.setItem('adminToken', token)
+  void refresh()
+})
+$('logout').addEventListener('click', signOut)
+
+if (token) void refresh(); else $('login').hidden = false
+setInterval(refresh, 10_000)
+</script>
+</body>
+</html>

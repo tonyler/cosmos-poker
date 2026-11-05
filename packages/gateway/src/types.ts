@@ -42,6 +42,12 @@ export interface RoomUnavailableMsg {
   reason: 'not_found' | 'not_seated'
 }
 
+/** The game was cancelled and everyone's buy-in refunded. */
+export interface CancelledMsg {
+  type: 'cancelled'
+  tableId: string
+}
+
 export interface FinishedMsg {
   type: 'finished'
   tableId: string
@@ -65,7 +71,7 @@ export interface EventMsg {
   event: unknown        // GameEvent (potentially redacted per-recipient)
 }
 
-export type ServerMessage = StateMsg | RejectedMsg | RoomUnavailableMsg | FinishedMsg | ReadyMsg | PongMsg | EventMsg
+export type ServerMessage = StateMsg | RejectedMsg | RoomUnavailableMsg | FinishedMsg | CancelledMsg | ReadyMsg | PongMsg | EventMsg
 
 // ── SNG service interface (injected; implementation lives in @poker/sng when built) ──
 

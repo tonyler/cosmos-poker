@@ -1,5 +1,5 @@
 export { Gateway } from './gateway.js'
 export { Room } from './room.js'
-export { recoverRooms, startMissingRooms } from './recovery.js'
+export { recoverRooms, syncRooms } from './recovery.js'
 export { silentLogger } from './types.js'
 export type { SngService, Logger } from './types.js'

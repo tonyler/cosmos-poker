@@ -116,6 +116,15 @@ played two tables at once, and no errors were logged.
 sandbox/sb run sandbox/scenarios/soak.ts --players 120 --minutes 4   # ~6 min
 ```
 
+`scenarios/admin.ts` breaks live games for real (stops the gateway and
+corrupts a table's saved state) and fixes them on the admin page: it restarts
+a paused Sit & Go and refunds a paused tournament. The sandbox's admin page is
+http://localhost:8088/poker/api/admin with the `ADMIN_TOKEN` in `env.sandbox`.
+
+```bash
+sandbox/sb run sandbox/scenarios/admin.ts
+```
+
 Action buttons have `data-testid="action-<fold|check|call|bet|raise>"`. Fold
 needs two taps (the second one confirms).
 
