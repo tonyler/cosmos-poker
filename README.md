@@ -146,28 +146,27 @@ Fund the hot wallet before running `pnpm preflight`.
 
 ---
 
-### Telegram alert channel setup
+### Alerts and the admin page
 
-Alerts (solvency drift, `needs_review` events) are sent to a **private** Telegram channel — not the community group. Alerts contain user IDs and amounts and must not be visible to players.
+Anything a person has to look at (a game that couldn't settle, a withdrawal in
+an unknown state, the books drifting from the chain) raises an alert. Every
+alert is stored, logged as an error, and posted to `ALERT_WEBHOOK_URL` if set
+(any URL that takes JSON; Slack and Discord read its `text` / `content`).
 
-**Step 1 — create the alert channel**
+Set `ADMIN_TOKEN` (`openssl rand -hex 32`) to open the admin page at
+`/poker/api/admin`. It shows the books, paused games and open alerts, and
+resolves a paused game in one of three ways:
 
-1. Open Telegram, tap the pencil icon → "New Channel"
-2. Name it something like "Poker Alerts" and set it **Private**
-3. Add your bot (`@<BOTUSERNAME>`) as an **Admin** (can post messages is enough)
+- **Settle**: the table finished and its hand history has the result; record it.
+- **Restart**: nobody at the table is out yet; deal it again with the same players.
+- **Refund**: cancel the game and give every entrant their buy-in back.
 
-**Step 2 — get the numeric chat id**
+A tournament with a paused table is paused too; settling or restarting the
+table lets it carry on. The same actions are in `pnpm admin` (`list`,
+`resolve-game <id> --settle|--restart|--refund`, `alerts`). Every action is
+written to `admin_actions`.
 
-1. Post any message in the channel (required — `getUpdates` only returns channels where the bot has seen a message)
-2. Call the Bot API:
-   ```
-   GET https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/getUpdates
-   ```
-3. Find the entry where `channel_post.chat.type == "channel"` — read `chat.id`
-   It will be a negative number like `-1001234567890`
-4. Set `TELEGRAM_ALERT_CHAT_ID=<that id>` in `.env.testnet`
-
-**Step 3 — community group (SNG announcements)**
+### Community group (SNG announcements)
 
 The community group invite link is `https://t.me/+OSDP7QZHCJVkOGNk`. Its numeric chat id is needed for SNG announcements:
 
@@ -182,5 +181,5 @@ The community group invite link is `https://t.me/+OSDP7QZHCJVkOGNk`. Its numeric
 ## Known Gaps (pre-production)
 
 - **Chain services are opt-in locally**: `scripts/start.sh` starts the deposit watcher (and the withdrawal worker when `WITHDRAWAL_MNEMONIC` is set) only with `CHAIN_ENABLED=true` and `RPC_URL`; PM2 (`ecosystem.config.cjs`) always starts the watcher. It polls every `POLL_INTERVAL_MS` (default 6 s, about one block), and `/health` reports its cursor, lag and last poll. The e2e tests credit users directly via SQL.
-- **`needs_review` handling**: ambiguous settlement or withdrawal broadcasts require manual review; alerts must have an operational owner.
+- **Paused games and withdrawals** need a person: alerts go to the admin page (and `ALERT_WEBHOOK_URL`), and someone has to own them.
 - **Single gateway process**: no horizontal scaling. All rooms live in one process's memory. Snapshots go to Redis every 5 s, which is enough for crash recovery but not for multi-instance deployments.

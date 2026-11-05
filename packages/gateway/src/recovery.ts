@@ -1,4 +1,5 @@
 import type { Pool } from 'pg'
+import { notify } from '@poker/ledger'
 import type { Redis } from 'ioredis'
 import type { TableConfig } from '@poker/table'
 import type { Gateway } from './gateway.js'
@@ -22,19 +23,37 @@ export async function recoverRooms(
   }
 }
 
-/** While running: start every recorded room this gateway isn't running, such
- * as one recorded while the gateway was down or whose start call was lost. */
-export async function startMissingRooms(
+/** While running, every few seconds: make the rooms here match their records.
+ * - running, but not here: start it (recorded while this gateway was down, or
+ *   its start call was lost) or bring it back from its snapshot;
+ * - restart (an admin's call): deal it again from the start, same seats;
+ * - cancelled (refunded) but still here: close it. */
+export async function syncRooms(
   pool: Pool,
   redis: Redis,
   sngService: SngService,
   log: Logger,
   gateway: Gateway,
 ): Promise<void> {
-  const { rows } = await pool.query<{ table_id: string; sng_id: string }>(
-    `SELECT table_id, sng_id FROM room_registry WHERE status = 'running'`,
+  const { rows } = await pool.query<{ table_id: string; sng_id: string; status: string; table_config: TableConfig }>(
+    `SELECT table_id, sng_id, status, table_config FROM room_registry
+     WHERE status IN ('running', 'restart') OR (status = 'cancelled' AND table_id = ANY($1))`,
+    [gateway.roomIds()],
   )
   for (const row of rows) {
+    if (row.status === 'cancelled') {
+      gateway.closeRoom(row.table_id)
+      log.info({ tableId: row.table_id }, 'Room closed: game cancelled')
+      continue
+    }
+    if (row.status === 'restart') {
+      gateway.closeRoom(row.table_id, { quietly: true })
+      await redis.del(`room:snapshot:${row.table_id}`)
+      gateway.createRoom(row.table_id, row.sng_id, row.table_config)
+      await pool.query(`UPDATE room_registry SET status = 'running', updated_at = now() WHERE table_id = $1 AND status = 'restart'`, [row.table_id])
+      log.info({ tableId: row.table_id }, 'Room restarted from the start')
+      continue
+    }
     if (gateway.getRoom(row.table_id)) continue
     await recoverOne(row.table_id, row.sng_id, pool, redis, sngService, log, gateway)
   }
@@ -112,6 +131,7 @@ async function recoverOne(
 }
 
 async function markNeedsReview(pool: Pool, log: Logger, tableId: string, sngId: string): Promise<void> {
+  await notify({ tableId, sngId, reason: 'table paused: it could not be recovered' })
   await pool.query(
     `UPDATE room_registry SET status = 'needs_review', updated_at = now() WHERE table_id = $1`,
     [tableId],

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { setAlertStore } from './notifier.js'
 import { setTimeout as sleep } from 'node:timers/promises'
 import pg from 'pg'
 import type { PoolClient } from 'pg'
@@ -52,6 +53,8 @@ export interface Entry {
 // ─── Pool ────────────────────────────────────────────────────────────────────
 
 let _pool: pg.Pool | undefined
+// Alerts are stored in this process's database, once init() has run.
+setAlertStore(() => _pool)
 
 function pool(): pg.Pool {
   if (!_pool) throw new Error('Ledger not initialized — call init() first')
@@ -425,8 +428,8 @@ export async function ping(): Promise<void> {
   await pool().query('SELECT 1')
 }
 
-export { initNotifier, notify, consoleNotifierSink, telegramNotifierSink } from './notifier.js'
-export type { NotifyContext, NotifierSink } from './notifier.js'
+export { notify } from './notifier.js'
+export type { NotifyContext } from './notifier.js'
 
 /** Sum of all ledger_entries, grouped by reason. totalLedger should be 0 in a balanced book. */
 export async function checkSolvency(): Promise<{

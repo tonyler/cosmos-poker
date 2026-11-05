@@ -188,6 +188,13 @@ export class Room {
     if (ws.readyState === ws.OPEN) ws.send(msg)
   }
 
+  /** Send a message to everyone connected to this room. */
+  broadcast(msg: string): void {
+    for (const wsSet of this.sockets.values()) {
+      for (const ws of wsSet) if (ws.readyState === ws.OPEN) ws.send(msg)
+    }
+  }
+
   private sendToUser(userId: string, msg: string): void {
     const wsSet = this.sockets.get(userId)
     if (!wsSet) return

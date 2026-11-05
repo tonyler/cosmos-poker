@@ -86,6 +86,20 @@ export class Gateway {
     return this.rooms.get(tableId)
   }
 
+  roomIds(): string[] {
+    return [...this.rooms.keys()]
+  }
+
+  /** Stop a room. Players are told the game was cancelled, unless it is
+   * closing `quietly` to be dealt again (they then get the new table). */
+  closeRoom(tableId: string, opts: { quietly?: boolean } = {}): void {
+    const room = this.rooms.get(tableId)
+    if (!room) return
+    if (!opts.quietly) room.broadcast(JSON.stringify({ type: 'cancelled', tableId }))
+    room.destroy()
+    this.rooms.delete(tableId)
+  }
+
   private subscribeConnectedPlayers(room: Room): void {
     for (const [ws, userId] of this.socketUsers) {
       if (ws.readyState === ws.OPEN && room.isSeated(userId)) room.join(userId, ws)

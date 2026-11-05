@@ -5,13 +5,13 @@ import { ZodError } from 'zod'
 import pg from 'pg'
 import { Redis } from 'ioredis'
 import * as ledger from '@poker/ledger'
-import { initNotifier, consoleNotifierSink, telegramNotifierSink } from '@poker/ledger'
 import { initRedis, closeRedis } from '@poker/auth'
 import { createRpcAdapter } from '@poker/chain'
 import { runSolvencyCheck, startSolvencyCron } from './solvency-cron.js'
 import { healthRoutes } from './routes/health.js'
 import { sessionRoutes } from './routes/session.js'
 import { meRoutes } from './routes/me.js'
+import { adminRoutes } from './routes/admin.js'
 import { ledgerRoutes } from './routes/ledger.js'
 import { sngRoutes } from './routes/sng.js'
 import type { OnSngStarted } from './routes/sng.js'
@@ -72,12 +72,6 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
     pubRedis.publish(channel, JSON.stringify(data)).catch(() => {})
   }
 
-  // Wire the needs_review notifier based on environment
-  if (config.TELEGRAM_ALERT_CHAT_ID) {
-    initNotifier(telegramNotifierSink(config.TELEGRAM_BOT_TOKEN, config.TELEGRAM_ALERT_CHAT_ID))
-  } else if (config.NODE_ENV !== 'test') {
-    initNotifier(consoleNotifierSink())
-  }
   const sngPool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 10 })
 
   // ── Plugins ──────────────────────────────────────────────────────────────
@@ -108,6 +102,7 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
   await fastify.register(sessionRoutes, { appConfig: config })
   await fastify.register(meRoutes, { appConfig: config, pool: sngPool })
   await fastify.register(ledgerRoutes)
+  await fastify.register(adminRoutes, { pool: sngPool, adminToken: config.ADMIN_TOKEN })
   // If no in-process callback supplied (separate-process deploy), call the
   // gateway management HTTP API instead.
   const onSngStarted = extras?.onSngStarted ?? buildGatewayCallback(config.GATEWAY_MGMT_URL)

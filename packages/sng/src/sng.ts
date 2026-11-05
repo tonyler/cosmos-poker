@@ -555,8 +555,8 @@ export async function recordResults(
   const sng = sngRows[0]
   if (!sng) throw new SngError('SNG not found', 'NOT_FOUND')
 
-  // Idempotent: already finished
-  if (sng.status === 'finished') return
+  // Idempotent: already finished. A cancelled game was refunded: its result no longer pays.
+  if (sng.status === 'finished' || sng.status === 'cancelled') return
 
   // Load template
   const { rows: templateRows } = await pool.query(
@@ -630,7 +630,7 @@ export async function recordResults(
       'SELECT status FROM sngs WHERE id = $1 FOR UPDATE',
       [sngId],
     )
-    if (freshSng.status === 'finished') return
+    if (freshSng.status === 'finished' || freshSng.status === 'cancelled') return
     if (freshSng.status !== 'running') {
       throw new SngError('Cannot record results unless SNG is running', 'INVALID_STATUS')
     }

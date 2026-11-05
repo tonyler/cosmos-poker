@@ -6,7 +6,7 @@ import { Redis } from 'ioredis'
 import * as ledger from '@poker/ledger'
 import * as auth from '@poker/auth'
 import { Gateway, SOCKETS_PER_USER } from '../src/gateway.js'
-import { recoverRooms, startMissingRooms } from '../src/recovery.js'
+import { recoverRooms, syncRooms } from '../src/recovery.js'
 import { silentLogger } from '../src/types.js'
 import type { SngService } from '../src/types.js'
 import type { TableConfig } from '@poker/table'
@@ -620,10 +620,33 @@ describe('Gateway', () => {
     ;(gateway as any).rooms.delete(tableId)
     await redis.del(`room:snapshot:${tableId}`)
 
-    await startMissingRooms(pool, redis, makeSngService(), silentLogger, gateway)
+    await syncRooms(pool, redis, makeSngService(), silentLogger, gateway)
     expect(gateway.getRoom(tableId)).toBeDefined()
     await new Promise(r => setTimeout(r, 100))
     expect(await redis.get(`room:snapshot:${tableId}`)).not.toBeNull()
+  })
+
+  it('restarts a room an admin marked for restart: same seats, dealt again from the start', async () => {
+    const { tableId } = await createRoomWithUsers(gateway)
+    const before = gateway.getRoom(tableId)!
+    await pool.query(`UPDATE room_registry SET status = 'restart' WHERE table_id = $1`, [tableId])
+    await syncRooms(pool, redis, makeSngService(), silentLogger, gateway)
+    const after = gateway.getRoom(tableId)!
+    expect(after).not.toBe(before)
+    expect(after.getSeatedUserIds()).toEqual(before.getSeatedUserIds())
+    const { rows: [reg] } = await pool.query(`SELECT status FROM room_registry WHERE table_id = $1`, [tableId])
+    expect(reg.status).toBe('running')
+  })
+
+  it('closes the room of a cancelled game and tells its players', async () => {
+    const { tableId, user0 } = await createRoomWithUsers(gateway)
+    const { ws } = await connect(gatewayUrl, user0.token)
+    const told = waitForMsg(ws, 'cancelled')
+    await pool.query(`UPDATE room_registry SET status = 'cancelled' WHERE table_id = $1`, [tableId])
+    await syncRooms(pool, redis, makeSngService(), silentLogger, gateway)
+    expect((await told).tableId).toBe(tableId)
+    expect(gateway.getRoom(tableId)).toBeUndefined()
+    ws.close()
   })
 
   it('closes a socket that floods messages', async () => {

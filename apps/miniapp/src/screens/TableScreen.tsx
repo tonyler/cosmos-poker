@@ -150,6 +150,10 @@ export function TableScreen() {
             }, 5_000)
           }
         }
+      } else if (msg.type === 'cancelled' && msg.tableId === tableId) {
+        clearTable()
+        showToast('Game cancelled. Buy-ins refunded.')
+        setScreen('lobby')
       } else if (msg.type === 'room_unavailable') {
         clearTable()
         showToast('Table is recovering. Try again shortly.')
