@@ -11,6 +11,11 @@ import type { TableConfig } from '@poker/table'
 
 const AUTH_TIMEOUT_MS = 5_000
 const SOCKET_LIVENESS_INTERVAL_MS = 20_000
+/** Messages a socket may send: a burst, refilled per second. Play needs ~1/s. */
+const MESSAGE_BURST = 30
+const MESSAGES_PER_SECOND = 10
+/** Open sockets per player (tabs, reconnects); a new one closes the oldest. */
+export const SOCKETS_PER_USER = 4
 
 export interface GatewayDeps {
   pool: Pool
@@ -114,7 +119,18 @@ export class Gateway {
       }
     }, AUTH_TIMEOUT_MS)
 
+    let tokens = MESSAGE_BURST
+    let refilledAt = Date.now()
     ws.on('message', async (raw) => {
+      const now = Date.now()
+      tokens = Math.min(MESSAGE_BURST, tokens + ((now - refilledAt) / 1000) * MESSAGES_PER_SECOND)
+      refilledAt = now
+      if (tokens < 1) {
+        ws.close(4008, 'too many messages')
+        return
+      }
+      tokens -= 1
+
       let parsed: ReturnType<typeof ClientMessage.safeParse>
 
       try {
@@ -147,6 +163,11 @@ export class Gateway {
           sessionToken = msg.token
           telegramUserId = session.telegramUserId
           authed = true
+          // Map order is insertion order: the first of this user's sockets is the oldest.
+          const mine = [...this.socketUsers].filter(([, id]) => id === userId).map(([socket]) => socket)
+          for (const old of mine.slice(0, Math.max(0, mine.length - SOCKETS_PER_USER + 1))) {
+            old.close(4009, 'opened elsewhere')
+          }
           this.socketUsers.set(ws, userId)
           clearTimeout(authTimeout)
 

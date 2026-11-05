@@ -89,7 +89,7 @@ export async function withTransaction<T>(
 export async function withSerializable<T>(
   pool: pg.Pool,
   fn: (client: PoolClient) => Promise<T>,
-  maxRetries = 5,
+  maxRetries = 10,
 ): Promise<T> {
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     const client = await pool.connect()
@@ -101,7 +101,8 @@ export async function withSerializable<T>(
     } catch (e: any) {
       await client.query('ROLLBACK').catch(() => {})
       if (e.code === '40001' && attempt < maxRetries - 1) {
-        await sleep(5 + Math.random() * 20 * (attempt + 1))
+        // Jittered and growing, so retries of colliding transactions spread out.
+        await sleep(Math.random() * 10 * 2 ** Math.min(attempt, 6))
         continue
       }
       throw e
@@ -338,8 +339,8 @@ export async function post(
         return rows
       }
       if (e.code === '40001' && attempt < maxRetries - 1) {
-        // Serialization failure — back off and retry
-        await sleep(5 + Math.random() * 20 * (attempt + 1))
+        // Serialization failure. Jittered and growing, so retries of colliding transactions spread out.
+        await sleep(Math.random() * 10 * 2 ** Math.min(attempt, 6))
         continue
       }
       throw e

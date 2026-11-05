@@ -95,6 +95,9 @@ CREATE TABLE sng_registrations (
   CONSTRAINT sng_registrations_sng_user_unique UNIQUE (sng_id, user_id)
 );
 CREATE UNIQUE INDEX sng_registrations_sng_id_seat_index_unique_index ON sng_registrations (sng_id, seat_index) WHERE seat_index IS NOT NULL;
+-- A player's own games: balance, conflicts and history all look them up, and
+-- serializable registrations conflict far less with an index to lock on.
+CREATE INDEX sng_registrations_user_id_index ON sng_registrations (user_id) WHERE unregistered_at IS NULL;
 
 -- A game whose room should be running. The gateway starts every 'running'
 -- room it doesn't have, so this row is the commitment to play.

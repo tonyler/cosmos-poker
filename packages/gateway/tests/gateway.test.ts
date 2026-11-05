@@ -5,7 +5,7 @@ import WebSocket from 'ws'
 import { Redis } from 'ioredis'
 import * as ledger from '@poker/ledger'
 import * as auth from '@poker/auth'
-import { Gateway } from '../src/gateway.js'
+import { Gateway, SOCKETS_PER_USER } from '../src/gateway.js'
 import { recoverRooms, startMissingRooms } from '../src/recovery.js'
 import { silentLogger } from '../src/types.js'
 import type { SngService } from '../src/types.js'
@@ -624,6 +624,26 @@ describe('Gateway', () => {
     expect(gateway.getRoom(tableId)).toBeDefined()
     await new Promise(r => setTimeout(r, 100))
     expect(await redis.get(`room:snapshot:${tableId}`)).not.toBeNull()
+  })
+
+  it('closes a socket that floods messages', async () => {
+    const { user0 } = await createRoomWithUsers(gateway)
+    const { ws } = await connect(gatewayUrl, user0.token)
+    const closed = new Promise<number>(resolve => ws.once('close', (code) => resolve(code)))
+    for (let i = 0; i < 100; i++) ws.send(JSON.stringify({ type: 'ping' }))
+    expect(await closed).toBe(4008)
+  })
+
+  it(`keeps at most ${SOCKETS_PER_USER} sockets per player, closing the oldest`, async () => {
+    const { user0 } = await createRoomWithUsers(gateway)
+    const sockets = []
+    for (let i = 0; i < SOCKETS_PER_USER; i++) sockets.push((await connect(gatewayUrl, user0.token)).ws)
+    const oldestClosed = new Promise<number>(resolve => sockets[0]!.once('close', (code) => resolve(code)))
+    const { ws: newest } = await connect(gatewayUrl, user0.token)
+    expect(await oldestClosed).toBe(4009)
+    expect(sockets.slice(1).every(ws => ws.readyState === WebSocket.OPEN)).toBe(true)
+    expect(newest.readyState).toBe(WebSocket.OPEN)
+    for (const ws of [...sockets, newest]) ws.close()
   })
 
   it('stale seq is rejected with {type:"rejected",reason:"stale"}', async () => {

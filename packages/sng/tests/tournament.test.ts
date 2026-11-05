@@ -262,3 +262,18 @@ describe('table conflicts during a tournament', () => {
     await expect(register(pool, table.id, out)).resolves.toEqual({ started: false })
   })
 })
+
+describe('starting a tournament', () => {
+  it('releases its players from tables that have not started, so they are never dealt in twice', async () => {
+    const { t, users } = await tournamentWith(3)
+    const table = await createSngWithBuyIn(pool, 0n, { maxPlayers: 3 })
+    await register(pool, table.id, users[0]!.id)
+    const outsider = await fundedUser()
+    await register(pool, table.id, outsider.id)
+
+    await tickTournaments(pool, { now: later() })
+    const detail = (await getSng(pool, table.id))!
+    expect(detail.registrations.filter(r => !r.unregistered_at).map(r => r.user_id)).toEqual([outsider.id])
+    expect((await getSng(pool, t.id))!.status).toBe('running')
+  })
+})
