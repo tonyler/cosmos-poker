@@ -58,6 +58,16 @@ export function App() {
           setReady(true)
           return
         }
+        // Between tournament rounds: back to the tournament I'm still in.
+        if (!startParam) {
+          const games = await api.sngs(token).catch(() => [])
+          const live = games.find((g) => g.startsAt && g.status === 'running' && g.myRegistered && g.myFinishPlace == null)
+          if (live) {
+            setScreen('waiting', { sngId: live.id })
+            setReady(true)
+            return
+          }
+        }
 
         if (startParam) {
           const sng = await api.sng(token, startParam).catch(() => null)
