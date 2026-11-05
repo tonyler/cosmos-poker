@@ -105,6 +105,17 @@ and can act (exits non-zero on a failed check).
 sandbox/sb run sandbox/scenarios/rejoin.ts --away 5
 ```
 
+`scenarios/soak.ts` is the stress test: many players join and create free and
+paid Sit & Gos and two tournaments, play random actions, drop their connection
+at random, and the gateway and API are each restarted mid-game. Then every
+game plays out and it checks the money (the ledger sums to zero, no negative
+balance, every game paid its pool exactly), that nothing is stuck, nobody
+played two tables at once, and no errors were logged.
+
+```bash
+sandbox/sb run sandbox/scenarios/soak.ts --players 120 --minutes 4   # ~6 min
+```
+
 Action buttons have `data-testid="action-<fold|check|call|bet|raise>"`. Fold
 needs two taps (the second one confirms).
 

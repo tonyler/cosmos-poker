@@ -86,6 +86,14 @@ async function step(pool: Pool, id: string, now: Date, charge: boolean): Promise
         await client.query(`UPDATE sngs SET status = 'cancelled', cancelled_at = now() WHERE id = $1`, [id])
         return false
       }
+      // Entrants leave tables that haven't started (no money has moved), so a
+      // table filling later can't deal them in at two tables at once.
+      await client.query(
+        `UPDATE sng_registrations r SET unregistered_at = now() FROM sngs s
+         WHERE s.id = r.sng_id AND s.status = 'registering' AND s.starts_at IS NULL AND r.unregistered_at IS NULL
+           AND r.user_id IN (SELECT user_id FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL)`,
+        [id],
+      )
       const players = await chargeEntries(client, id, 'running', charge)
       await seatRound(client, t, 1, players)
       return false
