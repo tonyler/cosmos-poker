@@ -123,7 +123,7 @@ export class Room {
 
   private tick(): void {
     if (this.destroyed) return
-    const newState = tick(this.state, Date.now())
+    const newState = tick(this.state, Date.now(), (userId) => !this.sockets.get(userId)?.size)
     // tick() returns the same reference if nothing changed
     if (newState === this.state) return
     this.state = newState

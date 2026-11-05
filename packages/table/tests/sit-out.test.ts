@@ -13,12 +13,12 @@ function table(players: number): TableState {
 }
 
 /** Advance the clock one second at a time until `done` or the limit. */
-function run(state: TableState, done: (s: TableState) => boolean, limitMs = 3_600_000, act?: (s: TableState, now: number) => TableState) {
+function run(state: TableState, done: (s: TableState) => boolean, limitMs = 3_600_000, act?: (s: TableState, now: number) => TableState, isAway?: (userId: string) => boolean) {
   let s = state
   let now = 0
   while (now < limitMs && !done(s)) {
     now += 1000
-    s = tick(s, now)
+    s = tick(s, now, isAway)
     if (act) s = act(s, now)
   }
   return { s, now }
@@ -53,6 +53,19 @@ describe('sitting out', () => {
     const street = state.street
     const after = tick(state, now + 1)
     expect(after.actingUserId !== out || after.handNumber !== hand || after.street !== street).toBe(true)
+  })
+
+  it('sits a player with no connection out at their first timeout', () => {
+    const { s } = run(table(2), (x) => missed(x, 'p0') >= 1 || missed(x, 'p1') >= 1, undefined, undefined, () => true)
+    const out = missed(s, 'p0') >= 1 ? 'p0' : 'p1'
+    expect(missed(s, out)).toBe(SIT_OUT_AFTER)
+    expect(getViewFor(s, out).sittingOut).toBe(true)
+  })
+
+  it('ends a table of players with no connection in under half the time', () => {
+    const connected = run(table(6), (x) => x.status === 'finished').now
+    const away = run(table(6), (x) => x.status === 'finished', undefined, undefined, () => true).now
+    expect(away).toBeLessThan(connected / 2)
   })
 
   it('brings a player back when they act or reconnect', () => {

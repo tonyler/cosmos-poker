@@ -1151,7 +1151,9 @@ function runOutBoard(state: TableState, now: number): TableState {
 // tick — handle timeouts and blind level advancement
 // ---------------------------------------------------------------------------
 
-export function tick(state: TableState, now: number): TableState {
+/** `isAway`: whether a player has no connection to the table. An away player
+ * sits out at their first timeout instead of their third. */
+export function tick(state: TableState, now: number, isAway?: (userId: string) => boolean): TableState {
   if (state.status === 'finished') return state
 
   let newState = state
@@ -1229,7 +1231,8 @@ export function tick(state: TableState, now: number): TableState {
     const timeoutAction: PlayerAction = { userId: actor.userId, action: callAmount > 0 ? 'fold' : 'check' }
     const result = applyTurn(newState, timeoutAction, now)
     if (result.ok) {
-      newState = setMissedTurns(result.state, actor.userId, (actor.missedTurns ?? 0) + 1)
+      const missed = isAway?.(actor.userId) ? SIT_OUT_AFTER : (actor.missedTurns ?? 0) + 1
+      newState = setMissedTurns(result.state, actor.userId, Math.max(missed, (actor.missedTurns ?? 0) + 1))
     }
   }
 
