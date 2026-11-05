@@ -6,6 +6,7 @@ import { AtomLogo } from '../components/ui/AtomLogo.js'
 import { Atom, Button, Field, Segmented, card, inputStyle } from '../components/ui/kit.js'
 import type { SngInfo } from '../types.js'
 import { T } from '../lib/tokens.js'
+import { formatStart } from '../lib/format.js'
 
 type Tab = 'games' | 'tournaments' | 'create'
 const TABS: { value: Tab; label: string }[] = [
@@ -16,13 +17,13 @@ const TABS: { value: Tab; label: string }[] = [
 const SEATS = [4, 5, 6].map((n) => ({ value: n, label: String(n) }))
 const isZero = (atom: string) => /^0(?:\.0{1,6})?$/.test(atom.trim())
 
-function localDateTime(minutesFromNow: number) {
-  const date = new Date(Date.now() + minutesFromNow * 60_000)
+/** The next quarter hour at least 30 minutes away, as a datetime-local value. */
+function defaultStart(): string {
+  const date = new Date(Date.now() + 30 * 60_000)
+  date.setMinutes(Math.ceil(date.getMinutes() / 15) * 15, 0, 0)
   date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
   return date.toISOString().slice(0, 16)
 }
-
-const when = (iso: string) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 /** Register / open / unaffordable, shared by both kinds of card. */
 function EntryButton({ sng, balance, loading, onRegister, onOpen }: {
@@ -82,9 +83,9 @@ function TournamentCard({ sng, ...entry }: Parameters<typeof EntryButton>[0]) {
         <Price sng={sng} />
         <span style={{ fontFamily: T.mono, fontSize: 13, color: T.textSecondary }}>{sng.registeredCount}/{sng.maxPlayers}</span>
       </div>
-      {sng.scheduledStartAt && (
-        <div style={{ fontFamily: T.syne, fontSize: 13, fontWeight: 700, color: sng.status === 'checkin' ? T.textAmber : T.textMuted }}>
-          {sng.status === 'checkin' ? 'Check-in open' : when(sng.scheduledStartAt)}
+      {sng.startsAt && (
+        <div style={{ fontFamily: T.syne, fontSize: 13, fontWeight: 700, color: sng.status === 'open' ? T.textMuted : T.textGreen }}>
+          {sng.status === 'open' ? formatStart(sng.startsAt) : 'Live'}
         </div>
       )}
       <EntryButton sng={sng} {...entry} />
@@ -118,50 +119,28 @@ function CreateTable({ loading, onCreate }: { loading: boolean; onCreate: (buyIn
   )
 }
 
-function CreateTournament({ loading, onCreate }: { loading: boolean; onCreate: (input: Parameters<typeof api.createTournament>[1]) => void }) {
+function CreateTournament({ loading, onCreate }: { loading: boolean; onCreate: (buyInAtom: string, startsAt: string) => void }) {
   const showToast = useStore((s) => s.showToast)
   const [buyIn, setBuyIn] = useState('1')
-  const [players, setPlayers] = useState(24)
-  const [closes, setCloses] = useState(() => localDateTime(30))
-  const [checkInMinutes, setCheckInMinutes] = useState(5)
-  const [perTable, setPerTable] = useState(6)
+  const [startsAt, setStartsAt] = useState(defaultStart)
 
   const submit = () => {
-    const open = new Date(closes)
-    const close = new Date(open.getTime() + checkInMinutes * 60_000)
-    if (Number.isNaN(open.getTime()) || open <= new Date()) return showToast('Registration must close in the future')
-    if (!Number.isInteger(checkInMinutes) || checkInMinutes < 1 || checkInMinutes > 60) return showToast('Check-in must be 1–60 minutes')
-    if (!Number.isInteger(players) || players < 2 || players > 60) return showToast('Players must be 2–60')
-    // Players are seated only after check-in closes. One elimination round per
-    // table level, sized from the maximum field; actual tables follow check-ins.
-    const phases: { maxPlayersPerTable: number; advanceCount: number; breakAfterMs: number }[] = []
-    for (let remaining = players; remaining > perTable; remaining = Math.ceil(remaining / perTable)) {
-      phases.push({ maxPlayersPerTable: perTable, advanceCount: 1, breakAfterMs: 0 })
-    }
-    phases.push({ maxPlayersPerTable: perTable, advanceCount: 0, breakAfterMs: 0 })
-    onCreate({
-      buyInAtom: buyIn.trim(), maxPlayers: players,
-      registrationClosesAt: open.toISOString(), checkinOpensAt: open.toISOString(), checkinClosesAt: close.toISOString(), scheduledStartAt: close.toISOString(),
-      phases,
-    })
+    const start = new Date(startsAt)
+    if (Number.isNaN(start.getTime()) || start <= new Date()) return showToast('Start must be in the future')
+    onCreate(buyIn.trim(), start.toISOString())
   }
 
   return (
     <>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-        <Field label="Buy-in"><input inputMode="decimal" value={buyIn} onChange={(e) => setBuyIn(e.target.value)} style={inputStyle} /></Field>
-        <Field label="Players"><input type="number" min={2} max={60} value={players} onChange={(e) => setPlayers(Number(e.target.value))} style={inputStyle} /></Field>
-      </div>
-      <Field label="Registration closes">
+      <Field label="Buy-in">
+        <input aria-label="Buy-in in ATOM" inputMode="decimal" value={buyIn} onChange={(e) => setBuyIn(e.target.value)} style={inputStyle} />
+      </Field>
+      <Field label="Starts">
         <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
-          <input aria-label="Date" type="date" value={closes.slice(0, 10)} onChange={(e) => setCloses(e.target.value + 'T' + closes.slice(11, 16))} style={inputStyle} />
-          <input aria-label="Time" type="time" value={closes.slice(11, 16)} onChange={(e) => setCloses(closes.slice(0, 10) + 'T' + e.target.value)} style={{ ...inputStyle, width: 'auto' }} />
+          <input aria-label="Date" type="date" value={startsAt.slice(0, 10)} onChange={(e) => setStartsAt(e.target.value + 'T' + startsAt.slice(11, 16))} style={inputStyle} />
+          <input aria-label="Time" type="time" value={startsAt.slice(11, 16)} onChange={(e) => setStartsAt(startsAt.slice(0, 10) + 'T' + e.target.value)} style={{ ...inputStyle, width: 'auto' }} />
         </div>
       </Field>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-        <Field label="Check-in (min)"><input type="number" min={1} max={60} value={checkInMinutes} onChange={(e) => setCheckInMinutes(Number(e.target.value))} style={inputStyle} /></Field>
-        <Field label="Per table"><Segmented options={SEATS} value={perTable} onChange={setPerTable} /></Field>
-      </div>
       <Button disabled={loading} onClick={submit}>{loading ? 'Creating…' : 'Create tournament'}</Button>
     </>
   )
@@ -219,24 +198,13 @@ export function Lobby() {
   const cancel = (sngId: string) => run(async () => { await api.cancelSng(token, sngId); await refresh() }, 'Couldn’t cancel')
   const createTable = (buyInAtom: string, addBots: boolean, maxPlayers: number) =>
     run(async () => { open((await api.createSng(token, buyInAtom, addBots, maxPlayers)).id) }, 'Couldn’t create table')
-  const createTournament = (input: Parameters<typeof api.createTournament>[1]) =>
-    run(async () => {
-      try {
-        await api.createTournament(token, input)
-      } catch (err) {
-        const message = err instanceof Error ? err.message : ''
-        throw new Error(message.includes('Every paid place must be available') ? 'Use at least 3 per table: the top 3 are paid'
-          : message.includes('Buy-in') ? 'Invalid buy-in'
-          : message.includes('balance') ? 'Insufficient funds'
-          : message)
-      }
-      setTab('tournaments')
-    }, 'Couldn’t create tournament')
+  const createTournament = (buyInAtom: string, startsAt: string) =>
+    run(async () => { open((await api.createTournament(token, buyInAtom, startsAt)).id) }, 'Couldn’t create tournament')
 
   const balance = me?.availableBalanceUatom ?? me?.balanceUatom ?? '0'
   const entry = { balance, loading, onRegister: register, onOpen: open }
-  const tables = sngs.filter((s) => s.tournamentType !== 'event')
-  const tournaments = sngs.filter((s) => s.tournamentType === 'event')
+  const tables = sngs.filter((s) => !s.startsAt)
+  const tournaments = sngs.filter((s) => s.startsAt)
     .sort((a, b) => Number(Boolean(b.myRegistered)) - Number(Boolean(a.myRegistered)))
 
   return (

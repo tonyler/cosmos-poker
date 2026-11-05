@@ -1,0 +1,88 @@
+import { describe, it, expect } from 'vitest'
+import { createTable, tick, applyAction, markPresent, getViewFor, SIT_OUT_AFTER } from '../src/index.js'
+import type { TableState } from '../src/index.js'
+
+const TIMEOUT = 10_000
+const blinds = [{ level: 0, smallBlind: 10, bigBlind: 20, ante: 0, durationMs: 600_000 }]
+
+function table(players: number): TableState {
+  return createTable({
+    sngId: 't', buttonSeat: 0, turnTimeoutMs: TIMEOUT, blindStructure: blinds,
+    seats: Array.from({ length: players }, (_, i) => ({ seatIndex: i, userId: `p${i}`, startingChips: 1500 })),
+  }, 0)
+}
+
+/** Advance the clock one second at a time until `done` or the limit. */
+function run(state: TableState, done: (s: TableState) => boolean, limitMs = 3_600_000, act?: (s: TableState, now: number) => TableState) {
+  let s = state
+  let now = 0
+  while (now < limitMs && !done(s)) {
+    now += 1000
+    s = tick(s, now)
+    if (act) s = act(s, now)
+  }
+  return { s, now }
+}
+
+const missed = (s: TableState, userId: string) => s.players.find(p => p.userId === userId)!.missedTurns ?? 0
+
+describe('sitting out', () => {
+  it('ends a table where nobody is playing, ranked by chips', () => {
+    const { s, now } = run(table(3), (x) => x.status === 'finished')
+    expect(s.status).toBe('finished')
+    expect(now).toBeLessThan(10 * 60_000)
+    const places = s.finishPlacements.map(p => p.place).sort()
+    expect(places).toEqual([1, 2, 3])
+    const byPlace = [...s.finishPlacements].sort((a, b) => a.place - b.place)
+      .map(p => s.players.find(q => q.userId === p.userId)!)
+    // Ranking follows chip count at the end, best first (stacks are kept).
+    expect(byPlace.map(p => p.stack)).toEqual([...byPlace.map(p => p.stack)].sort((a, b) => b - a))
+  })
+
+  it(`sits a player out after ${SIT_OUT_AFTER} missed turns and then plays their turns instantly`, () => {
+    const { s } = run(table(2), (x) => missed(x, 'p0') >= SIT_OUT_AFTER || missed(x, 'p1') >= SIT_OUT_AFTER)
+    const out = missed(s, 'p0') >= SIT_OUT_AFTER ? 'p0' : 'p1'
+    expect(getViewFor(s, out).sittingOut).toBe(true)
+
+    // Wait until it's their turn, then one tick (far less than the turn timer) plays it.
+    let state = s
+    let now = 0
+    while (state.actingUserId !== out && state.status !== 'finished') { now += 1000; state = tick(state, now) }
+    if (state.status === 'finished') return
+    const hand = state.handNumber
+    const street = state.street
+    const after = tick(state, now + 1)
+    expect(after.actingUserId !== out || after.handNumber !== hand || after.street !== street).toBe(true)
+  })
+
+  it('brings a player back when they act or reconnect', () => {
+    let { s } = run(table(2), (x) => missed(x, 'p0') >= 1)
+    expect(markPresent(s, 'p0').players.find(p => p.userId === 'p0')!.missedTurns).toBe(0)
+
+    // Acting on their own turn also resets the count.
+    let now = 0
+    while (s.actingUserId !== 'p0') { now += 1000; s = tick(s, now) }
+    const legal = getViewFor(s, 'p0').legalActions
+    const action = legal.find(a => a.action === 'call') ?? legal.find(a => a.action === 'check')!
+    const result = applyAction(s, { userId: 'p0', action: action.action }, now)
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(missed(result.state, 'p0')).toBe(0)
+  })
+
+  it('keeps playing while anyone at the table is still playing', () => {
+    // p0 is present: it calls or checks whenever it's its turn.
+    const present = (s: TableState, now: number) => {
+      if (s.actingUserId !== 'p0' || s.status === 'finished') return s
+      const legal = getViewFor(s, 'p0').legalActions
+      const pick = legal.find(a => a.action === 'check') ?? legal.find(a => a.action === 'call')
+      if (!pick) return s
+      const r = applyAction(s, { userId: 'p0', action: pick.action }, now)
+      return r.ok ? r.state : s
+    }
+    const { s } = run(table(2), (x) => x.status === 'finished', 5 * 60_000, present)
+    // Never ended by "everyone away": either still running or won at the table.
+    const awayEnd = s.events.some(e => e.type === 'table_finished' && e.payload.reason === 'everyone_away')
+    expect(awayEnd).toBe(false)
+    expect(missed(s, 'p0')).toBe(0)
+  })
+})

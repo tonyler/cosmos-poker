@@ -28,7 +28,7 @@ export async function handleSngs(
     },
   ])
 
-  await ctx.reply(`Open tournaments:\n\n${lines.join('\n')}`, {
+  await ctx.reply(`Open tables:\n\n${lines.join('\n')}`, {
     reply_markup: { inline_keyboard: keyboard },
   })
 }

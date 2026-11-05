@@ -5,19 +5,20 @@ import { api } from '../lib/api.js'
 import { Atom, Button, Screen, card } from '../components/ui/kit.js'
 import type { SngInfo } from '../types.js'
 import { T } from '../lib/tokens.js'
-
-const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-const dateTime = (iso: string) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+import { formatStart, ordinal } from '../lib/format.js'
 
 function title(sng: SngInfo | null): string {
   if (!sng) return ''
   if (sng.status === 'needs_review') return 'Paused for review'
   if (sng.status === 'starting') return 'Starting…'
-  if (sng.tournamentType !== 'event') return sng.myRegistered ? 'Waiting for players' : 'Sit & Go'
-  if (sng.tournamentProgress === 'advanced_waiting') return 'You advanced!'
-  if (sng.tournamentProgress === 'eliminated') return 'You’re out'
-  if (sng.status === 'checkin') return sng.myCheckedIn ? 'Checked in' : 'Check in'
-  return 'Tournament'
+  if (!sng.startsAt) return sng.myRegistered ? 'Waiting for players' : 'Sit & Go'
+  if (sng.status === 'open') return `Starts ${formatStart(sng.startsAt)}`
+  if (!sng.myRegistered) return sng.status === 'finished' ? 'Finished' : 'In progress'
+  const place = sng.myFinishPlace
+  if (place === 1 && sng.status === 'finished') return 'You won'
+  if (place) return `You finished ${ordinal(place)}`
+  const left = sng.tablesLeft ?? 0
+  return left > 0 ? `Waiting for ${left} ${left === 1 ? 'table' : 'tables'}` : 'Next round soon'
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -48,18 +49,17 @@ export function WaitingRoom() {
       if (requestVersion !== requestVersionRef.current) return
       setSng(data)
 
-      if (data.status === 'running' && data.myRegistered) {
-        if (data.tournamentType === 'event') {
-          const active = await api.activeTournamentTable(token, sngId).catch(() => null)
-          if (active) setScreen('table', { sngId, tableId: active.tableId })
-        } else {
-          setScreen('table', { sngId, tableId: sngId })
-        }
-      } else if (data.status === 'cancelled') {
-        showToast('Cancelled')
+      if (data.startsAt) {
+        // A tournament: go to my table whenever I have one.
+        if (data.myTableId) setScreen('table', { sngId, tableId: data.myTableId })
+      } else if (data.status === 'running' && data.myRegistered) {
+        setScreen('table', { sngId, tableId: sngId })
+      }
+      if (data.status === 'cancelled') {
+        // A tournament only cancels itself at its start, for lack of players.
+        const started = data.startsAt && new Date(data.startsAt).getTime() <= Date.now()
+        showToast(started ? 'Not enough players joined' : 'Cancelled')
         setScreen('lobby')
-      } else if (data.status === 'finished' && data.tournamentType === 'event') {
-        setScreen('result', { sngId })
       }
     } catch {
       // next poll retries
@@ -76,9 +76,9 @@ export function WaitingRoom() {
     }
   }, [fetchSng])
 
-  const isEvent = sng?.tournamentType === 'event'
+  const isTournament = Boolean(sng?.startsAt)
   const back = () => {
-    if (isEvent) setLobbyTab('tournaments')
+    if (isTournament) setLobbyTab('tournaments')
     setScreen('lobby')
   }
 
@@ -97,20 +97,17 @@ export function WaitingRoom() {
 
   const join = () => act(() => api.register(token, sngId), 'Couldn’t join')
   const leave = () => act(() => api.unregister(token, sngId), 'Couldn’t leave', back)
-  const checkIn = () => act(() => api.checkIn(token, sngId), 'Couldn’t check in')
 
-  const registrationOpen = sng?.status === 'open'
-    && (!sng.registrationClosesAt || new Date(sng.registrationClosesAt).getTime() > Date.now())
+  const open = sng?.status === 'open'
   const required = sng ? BigInt(sng.buyIn) + BigInt(sng.fee) : 0n
   const hasFunds = BigInt(me?.availableBalanceUatom ?? me?.balanceUatom ?? '0') >= required
   const full = sng ? sng.registeredCount >= sng.maxPlayers : false
+  const prize = sng?.myPayoutUatom && BigInt(sng.myPayoutUatom) > 0n ? sng.myPayoutUatom : null
 
   let primary: React.ReactNode = null
-  if (sng?.status === 'checkin' && sng.myRegistered) {
-    primary = <Button disabled={busy || sng.myCheckedIn} onClick={checkIn}>{sng.myCheckedIn ? '✓ Checked in' : 'Check in'}</Button>
-  } else if (registrationOpen && !sng.myRegistered && !full) {
-    primary = <Button disabled={busy || !hasFunds} onClick={join}>{hasFunds ? (isEvent ? 'Register' : 'Join') : 'Insufficient funds'}</Button>
-  } else if (registrationOpen && sng.myRegistered) {
+  if (open && !sng.myRegistered && !full) {
+    primary = <Button disabled={busy || !hasFunds} onClick={join}>{hasFunds ? (isTournament ? 'Register' : 'Join') : 'Insufficient funds'}</Button>
+  } else if (open && sng.myRegistered) {
     primary = <Button variant="secondary" disabled={busy} onClick={leave}>Leave</Button>
   }
 
@@ -119,14 +116,15 @@ export function WaitingRoom() {
       {sng && (
         <>
           <div style={card}>
+            {prize && <Row label="Prize"><Atom uatom={prize} size={15} /></Row>}
             <Row label="Buy-in"><Atom uatom={sng.buyIn} size={15} /></Row>
-            {isEvent && sng.scheduledStartAt && <Row label="Starts">{dateTime(sng.scheduledStartAt)}</Row>}
-            {isEvent && sng.checkinOpensAt && sng.checkinClosesAt && <Row label="Check-in">{time(sng.checkinOpensAt)}–{time(sng.checkinClosesAt)}</Row>}
             {sng.status === 'needs_review' && <Row label="Ref"><span style={{ fontFamily: T.mono }}>{sng.id.slice(0, 12)}</span></Row>}
             <Row label="Players">{sng.registeredCount} / {sng.maxPlayers}</Row>
-            <div style={{ height: 6, borderRadius: 99, overflow: 'hidden', background: 'rgba(255,255,255,0.08)' }}>
-              <motion.div initial={{ width: 0 }} animate={{ width: `${Math.min(100, (sng.registeredCount / Math.max(1, sng.maxPlayers)) * 100)}%` }} transition={{ duration: 0.35 }} style={{ height: '100%', borderRadius: 99, background: T.purple }} />
-            </div>
+            {open && (
+              <div style={{ height: 6, borderRadius: 99, overflow: 'hidden', background: 'rgba(255,255,255,0.08)' }}>
+                <motion.div initial={{ width: 0 }} animate={{ width: `${Math.min(100, (sng.registeredCount / Math.max(1, sng.maxPlayers)) * 100)}%` }} transition={{ duration: 0.35 }} style={{ height: '100%', borderRadius: 99, background: T.purple }} />
+              </div>
+            )}
           </div>
           {primary && <div style={{ display: 'flex' }}>{primary}</div>}
         </>

@@ -1,4 +1,4 @@
-export { createTable, applyAction, tick, toJSON, fromJSON } from './table.js'
+export { createTable, applyAction, tick, toJSON, fromJSON, markPresent, isSittingOut, SIT_OUT_AFTER } from './table.js'
 export { getViewFor } from './views.js'
 export { replay } from './replay.js'
 export { verifyDeal } from './verify-deal.js'

@@ -23,9 +23,6 @@ export {
   createSng,
   markEliminated,
   createSngWithBuyIn,
-  createScheduledTournament,
-  checkIn,
-  processScheduledTournaments,
   register,
   unregister,
   cancelSng,
@@ -37,5 +34,8 @@ export {
   cancelEmptySngs,
   listOpenSngs,
   getSng,
+  activeConflict,
+  unregisterAll,
 } from './sng.js'
+export { createTournament, tickTournaments, TOURNAMENT_PLAYERS, TABLE_SIZE } from './tournament.js'
 export * from './types.js'

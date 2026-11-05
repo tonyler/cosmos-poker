@@ -62,12 +62,11 @@ export function Result() {
     api.me(token).then(setMe).catch(() => {})
   }
 
-  const eventSettlement = sng?.tournamentType === 'event' && sng.status === 'finished'
-  const placements = eventSettlement ? [] : view?.finishPlacements ?? []
+  const placements = view?.finishPlacements ?? []
   const myUserId = view?.myUserId
 
   const myPlacement = placements.find((p) => p.userId === myUserId)
-  const myPlace = eventSettlement ? sng.myFinishPlace ?? null : myPlacement?.place ?? null
+  const myPlace = myPlacement?.place ?? null
 
   return (
     <div

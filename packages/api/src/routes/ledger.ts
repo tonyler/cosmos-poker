@@ -56,8 +56,8 @@ export const ledgerRoutes: FastifyPluginAsync = async (fastify) => {
         withdrawal:     'Withdrawal',
         withdrawal_gas: 'Network fee',
         buyin:          'Table buy-in',
-        payout:         'Tournament winnings',
-        entry_fee:      'Tournament fee',
+        payout:         'Winnings',
+        entry_fee:      'Table fee',
         adjustment:     'Balance adjustment',
       }
 

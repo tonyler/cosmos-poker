@@ -87,6 +87,15 @@ heads-up game and check/call through a hand in two browsers, with screenshots.
 sandbox/sb run sandbox/scenarios/heads-up.ts --buyin 1 --actions 12
 ```
 
+`scenarios/tournament.ts` plays a whole tournament: fresh players register, it
+starts on time, everyone shoves over the WebSocket, and it prints the places
+and payouts with waiting-room screenshots (about a minute with `--start 40`).
+
+```bash
+sandbox/sb run sandbox/scenarios/tournament.ts --players 7 --start 40
+sandbox/sb run sandbox/scenarios/tournament.ts --players 9 --absent 5   # no-shows sit out
+```
+
 Action buttons have `data-testid="action-<fold|check|call|bet|raise>"`. Fold
 needs two taps (the second one confirms).
 

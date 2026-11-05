@@ -13,7 +13,6 @@ export default defineConfig({
       '@poker/table':   pkg('table'),
       '@poker/gateway': pkg('gateway'),
       '@poker/chain':   pkg('chain'),
-      '@poker/tournament': pkg('tournament'),
     },
   },
   test: {

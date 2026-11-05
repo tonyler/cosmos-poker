@@ -5,10 +5,9 @@ import type { Redis } from 'ioredis'
 import { resolveSession } from '@poker/auth'
 import { getUserByTelegramId } from '@poker/ledger'
 import { ClientMessage } from './types.js'
-import type { SngService, Logger, TournamentHooks } from './types.js'
+import type { SngService, Logger } from './types.js'
 import { Room } from './room.js'
 import type { TableConfig } from '@poker/table'
-import type { TournamentCoordinator, TableStartConfig, TableSummary } from '@poker/tournament'
 
 const AUTH_TIMEOUT_MS = 5_000
 const SOCKET_LIVENESS_INTERVAL_MS = 20_000
@@ -25,12 +24,10 @@ export class Gateway {
   public readonly wss: WebSocketServer
   private readonly rooms = new Map<string, Room>()
   // Authenticated sockets are retained so a room created moments after a
-  // tournament becomes running can immediately subscribe waiting players.
+  // game starts can immediately subscribe waiting players.
   private readonly socketUsers = new Map<WebSocket, string>()
   private readonly socketLiveness = new Map<WebSocket, boolean>()
   private readonly livenessTimer: NodeJS.Timeout
-  // Maps sngId → set of tableIds for multi-table tournaments
-  private readonly tournamentRooms = new Map<string, Set<string>>()
 
   constructor(private readonly deps: GatewayDeps) {
     this.wss = new WebSocketServer({ port: deps.port ?? 0, maxPayload: 64 * 1024 })
@@ -82,164 +79,6 @@ export class Gateway {
 
   getRoom(tableId: string): Room | undefined {
     return this.rooms.get(tableId)
-  }
-
-  /** Create all rooms for a multi-table tournament in one call.
-   *  Each room is wired to the coordinator via TournamentHooks. */
-  createTournamentRooms(
-    sngId: string,
-    tables: { tableId: string; config: TableConfig }[],
-    coordinator: TournamentCoordinator,
-    maxPerTable: number,
-  ): Room[] {
-    const tableIdSet = new Set(tables.map(t => t.tableId))
-    this.tournamentRooms.set(sngId, tableIdSet)
-
-    return tables.map(({ tableId, config }) => {
-      if (this.rooms.has(tableId)) return this.rooms.get(tableId)!
-      const hooks = this.makeTournamentHooks(sngId, tableId, coordinator, maxPerTable, config.blindStructure)
-      const room = new Room(
-        tableId, sngId, config,
-        this.deps.pool, this.deps.redis, this.deps.sngService, this.deps.log,
-        (id) => { this.rooms.delete(id); tableIdSet.delete(id) },
-        undefined,
-        hooks,
-      )
-      this.rooms.set(tableId, room)
-      this.subscribeConnectedPlayers(room)
-      return room
-    })
-  }
-
-  private makeTournamentHooks(
-    sngId: string,
-    tableId: string,
-    coordinator: TournamentCoordinator,
-    maxPerTable: number,
-    blindStructure: import('@poker/table').BlindLevel[],
-  ): TournamentHooks {
-    return {
-      onElimination: async (userId) => {
-        await coordinator.recordElimination(sngId, userId, tableId)
-      },
-
-      onTableFinished: async (finishedTableId, winner) => {
-        // Collect active players from all remaining tables
-        const tableIds = this.tournamentRooms.get(sngId) ?? new Set<string>()
-        const tables: TableSummary[] = []
-        for (const tid of tableIds) {
-          const room = this.rooms.get(tid)
-          if (!room) continue
-          const players = tid === finishedTableId
-            ? [winner]  // finished table's only survivor
-            : room.getActivePlayers()
-          tables.push({ tableId: tid, players })
-        }
-
-        // Tournament complete when exactly 1 player remains across all tables
-        const totalActive = tables.reduce((n, t) => n + t.players.length, 0)
-        if (totalActive === 1) {
-          await this.finishTournament(sngId, winner.userId, coordinator)
-          this.tournamentRooms.delete(sngId)
-          return
-        }
-
-        // Ask coordinator to queue rebalance/merge transfers
-        const pending = await coordinator.queueRebalance(sngId, tables, maxPerTable)
-
-        // Execute each transfer: schedule removal on source room
-        for (const transfer of pending) {
-          const fromRoom = this.rooms.get(transfer.fromTableId)
-          if (fromRoom) fromRoom.scheduleRemoval(transfer.userId, transfer.id)
-        }
-      },
-
-      onTransferRemoved: async (transferId, userId, chips) => {
-        await coordinator.ackTransferRemoved(transferId)
-
-        // Find the destination and schedule addition
-        const { rows } = await this.deps.pool.query<{ to_table_id: string }>(
-          `SELECT to_table_id FROM tournament_transfers WHERE id = $1`,
-          [transferId],
-        )
-        const toTableId = rows[0]?.to_table_id
-        if (!toTableId) return
-
-        const toRoom = this.rooms.get(toTableId)
-        if (!toRoom) return
-
-        const seatIndex = toRoom.getNextAvailableSeat()
-        toRoom.scheduleAddition(userId, seatIndex, chips, transferId)
-      },
-
-      onTransferAdded: async (transferId, userId) => {
-        await coordinator.ackTransferAdded(transferId)
-
-        // Subscribe any already-connected socket for this user to their new room
-        // (handles the common case of a mobile client staying connected through the transfer)
-        const toTableId = await this.deps.pool.query<{ to_table_id: string }>(
-          `SELECT to_table_id FROM tournament_transfers WHERE id = $1`,
-          [transferId],
-        ).then(r => r.rows[0]?.to_table_id)
-        if (!toTableId) return
-
-        const toRoom = this.rooms.get(toTableId)
-        if (!toRoom) return
-
-        for (const [ws, wsUserId] of this.socketUsers) {
-          if (wsUserId === userId && ws.readyState === ws.OPEN) {
-            toRoom.join(userId, ws)
-            ws.send(JSON.stringify({ type: 'table_transfer', toTableId }))
-          }
-        }
-      },
-
-      getBlindLevel: async () => {
-        const { rows: [row] } = await this.deps.pool.query<{
-          blind_level_started_at: Date
-        }>(
-          `SELECT blind_level_started_at FROM sngs WHERE id = $1`,
-          [sngId],
-        )
-        const startedAt = row?.blind_level_started_at ?? new Date()
-        const level = coordinator.getCurrentBlindLevel(startedAt, blindStructure)
-
-        // Compute exact ms when this level started (sum of prior durations)
-        let levelStartedAt = startedAt.getTime()
-        for (let i = 0; i < level; i++) {
-          levelStartedAt += blindStructure[i]!.durationMs
-        }
-
-        return { level, levelStartedAt }
-      },
-    }
-  }
-
-  /** Compute final placements, pay out, and notify all connected players. */
-  private async finishTournament(
-    sngId: string,
-    winnerId: string,
-    coordinator: TournamentCoordinator,
-  ): Promise<void> {
-    try {
-      const placements = await coordinator.computeFinalPlacements(sngId, winnerId, new Map())
-      await this.deps.sngService.recordResults(sngId, placements)
-
-      // Notify every connected socket whose userId is in this tournament
-      const participantIds = new Set(placements.map(p => p.userId))
-      const msg = JSON.stringify({ type: 'tournament_finished', sngId, placements })
-      for (const [ws, wsUserId] of this.socketUsers) {
-        if (participantIds.has(wsUserId) && ws.readyState === ws.OPEN) ws.send(msg)
-      }
-
-      // Redis event for bot announcements
-      await this.deps.redis.publish('poker:tournament:finished', JSON.stringify({ sngId, placements }))
-        .catch(() => {})
-    } catch (err) {
-      this.deps.log.error({ err, sngId }, 'Failed to finish tournament')
-      await this.deps.sngService.cancelSng(sngId, 'tournament completion failed — requires review')
-        .catch(e => this.deps.log.error({ err: e, sngId }, 'Failed to cancel tournament on error'))
-    }
   }
 
   private subscribeConnectedPlayers(room: Room): void {
@@ -391,6 +230,12 @@ export class Gateway {
 
         // CRITICAL: use socket's userId, never msg body's userId
         await room.handleAction(userId, msg.action, msg.amount)
+        return
+      }
+
+      if (msg.type === 'back') {
+        const room = this.rooms.get(msg.tableId)
+        if (room?.isSeated(userId)) room.markBack(userId)
         return
       }
 

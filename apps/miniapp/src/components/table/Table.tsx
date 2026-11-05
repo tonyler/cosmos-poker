@@ -23,6 +23,7 @@ interface TableProps {
   photoMap: Record<string, string | null>
   onAction: (action: ActionType, amount?: number) => boolean
   onExitAfterBust?: () => void
+  onBack?: () => void
 }
 
 /** Felt size in px, so seats, bets and the pot share one coordinate space. */
@@ -50,7 +51,7 @@ function useCue(view: ClientView): Cue {
   return cue
 }
 
-export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfterBust }: TableProps) {
+export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfterBust, onBack }: TableProps) {
   const lastSeq = useStore((s) => s.lastSeq)
   const actionResultVersion = useStore((s) => s.actionResultVersion)
   const showdownActive = useStore((s) => s.showdownActive)
@@ -181,7 +182,7 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
         <div style={{ flexShrink: 0, height: ACTION_BAR_H, position: 'relative', zIndex: 50 }}>
           {dealing
             ? null
-            : <ActionBar view={view} wsStatus={wsStatus} onAction={onAction} onExitAfterBust={onExitAfterBust} seq={lastSeq} actionResultVersion={actionResultVersion} />}
+            : <ActionBar view={view} wsStatus={wsStatus} onAction={onAction} onExitAfterBust={onExitAfterBust} onBack={onBack} seq={lastSeq} actionResultVersion={actionResultVersion} />}
         </div>
       </div>
     </MotionConfig>

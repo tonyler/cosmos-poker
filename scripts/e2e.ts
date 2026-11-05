@@ -266,7 +266,7 @@ async function registerBoth(sngId: string, token1: string, token2: string): Prom
 // ─── Part 2: SNG lifecycle ────────────────────────────────────────────────────
 
 describe('Part 2: SNG lifecycle (9 steps)', () => {
-  it('full 2-player tournament: registration → running → play → payouts → verify', async () => {
+  it('full 2-player game: registration → running → play → payouts → verify', async () => {
     const { sngId, token1, token2, userId1, userId2 } = await bootstrapSng()
     const baseCallCount = recordResultsCalls.length
 

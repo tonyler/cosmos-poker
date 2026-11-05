@@ -3,6 +3,7 @@ import type { Api } from 'grammy'
 import type { Pool } from 'pg'
 import { handleSeatFilled, handleStarted, handleFinished } from './handlers/announcements.js'
 import { handleTurnNotify } from './handlers/turn-notify.js'
+import { handleTournamentTable } from './handlers/tournament-table.js'
 import type { TelegramQueue } from './queue.js'
 
 export interface EventHandlerDeps {
@@ -52,6 +53,7 @@ async function dispatch(
   if (channel === 'poker:sng:seat_filled') {
     await handleSeatFilled(annDeps, payload['sngId'] as string)
   } else if (channel === 'poker:sng:started') {
+    if (await handleTournamentTable(annDeps, payload['sngId'] as string)) return
     await handleStarted(annDeps, payload['sngId'] as string)
   } else if (channel === 'poker:sng:finished') {
     await handleFinished(
