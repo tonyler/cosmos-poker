@@ -318,6 +318,11 @@ function startNextHand(state: TableState, now: number): TableState {
   const alivePlayers = state.players.filter(p => p.status !== 'eliminated' && p.stack > 0)
   // Nobody left is playing: chips would only pass back and forth forever.
   if (alivePlayers.every(isSittingOut)) return finishByChips(state, now)
+  // Everyone else has been away a while: the one player still here wins.
+  const playing = alivePlayers.filter(p => !isSittingOut(p))
+  if (playing.length === 1 && state.aloneSince != null && now - state.aloneSince >= LAST_PLAYER_WINS_AFTER_MS) {
+    return finishByChips(state, now, playing[0]!.userId)
+  }
 
   // Advance button clockwise among alive players
   const sortedAlive = [...alivePlayers].sort((a, b) => a.seatIndex - b.seatIndex)
@@ -724,6 +729,20 @@ function resolveNoActionableHand(state: TableState, now: number): TableState {
 /** A player who lets time run out this many turns in a row sits out: their
  * turns are played instantly (check or fold) until they act or come back. */
 export const SIT_OUT_AFTER = 3
+
+/** When everyone else has been sitting out this long, the table ends at the
+ * next hand and the one player still here wins. */
+export const LAST_PLAYER_WINS_AFTER_MS = 2 * 60_000
+
+/** Start or stop the clock for LAST_PLAYER_WINS_AFTER_MS. */
+function trackAlone(state: TableState, now: number): TableState {
+  if (state.status === 'finished') return state
+  // All-in mid-hand is still in: chips behind are 0 only until the pot is paid.
+  const alive = state.players.filter(p => p.status !== 'eliminated' && (p.stack > 0 || p.status === 'allin'))
+  const playing = alive.filter(p => !isSittingOut(p)).length
+  const aloneSince = alive.length > 1 && playing === 1 ? (state.aloneSince ?? now) : null
+  return aloneSince === (state.aloneSince ?? null) ? state : { ...state, aloneSince }
+}
 
 export function isSittingOut(player: PlayerState): boolean {
   return (player.missedTurns ?? 0) >= SIT_OUT_AFTER
@@ -1236,22 +1255,24 @@ export function tick(state: TableState, now: number, isAway?: (userId: string) =
     }
   }
 
-  return newState
+  return trackAlone(newState, now)
 }
 
 /** End the table between hands, ranking the remaining players by chips
- * (ties: lower seat first). Used when everyone left is sitting out. */
-function finishByChips(state: TableState, now: number): TableState {
+ * (ties: lower seat first). Used when everyone left is sitting out, or when
+ * only `winnerId` is still here: they come first. */
+function finishByChips(state: TableState, now: number, winnerId?: string): TableState {
   const alive = state.players
     .filter(p => p.status !== 'eliminated' && p.stack > 0)
-    .sort((a, b) => b.stack - a.stack || a.seatIndex - b.seatIndex)
+    .sort((a, b) => Number(b.userId === winnerId) - Number(a.userId === winnerId) || b.stack - a.stack || a.seatIndex - b.seatIndex)
+  const reason = winnerId ? 'last_player' : 'everyone_away'
   let events = state.events
   const placed = alive.map((p, i) => ({ userId: p.userId, place: i + 1 }))
   for (const { userId, place } of [...placed].reverse()) {
-    events = addEvent(events, 'player_eliminated', { finishPlace: place, reason: 'everyone_away' }, now, userId)
+    events = addEvent(events, 'player_eliminated', { finishPlace: place, reason }, now, userId)
   }
   const finishPlacements = [...state.finishPlacements, ...[...placed].reverse()]
-  events = addEvent(events, 'table_finished', { placements: finishPlacements, reason: 'everyone_away' }, now)
+  events = addEvent(events, 'table_finished', { placements: finishPlacements, reason }, now)
   return {
     ...state,
     players: state.players.map(p => {

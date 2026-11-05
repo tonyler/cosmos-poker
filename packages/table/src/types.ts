@@ -82,6 +82,8 @@ export interface TableState {
 
   finishPlacements: { userId: string; place: number }[]
   status: 'running' | 'finished'
+  /** Since when one player is the only one not sitting out (null otherwise). */
+  aloneSince?: number | null
 }
 
 export interface PlayerAction {

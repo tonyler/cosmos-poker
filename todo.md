@@ -3,10 +3,11 @@
 A tournament is a game with a start time: entrants are split into tables of
 up to six, each table's winner moves to the next round, the last table is the
 final. Places follow bust order; 1 place is paid up to 3 players, 2 up to two
-tables, then 3.
+tables, then 3. A player who misses turns sits out (at once if they have no
+connection); when everyone else has been away 2 minutes, the last player
+still here wins the table.
 
 ## Tournaments
-- One present player against sitting-out players only wins the blinds each hand, so that table (and the whole round) can take many minutes. Options: end the table when at most one player is present, or speed up blinds for tournament tables
 - Before registering: prize pool and payout split
 - At the table: that it's a tournament (round, players left)
 - Between rounds: the tables still playing, with a way to watch them
