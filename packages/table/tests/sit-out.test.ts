@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { createTable, tick, applyAction, markPresent, getViewFor, SIT_OUT_AFTER } from '../src/index.js'
+import { createTable, tick, applyAction, markPresent, getViewFor, SIT_OUT_AFTER, LAST_PLAYER_WINS_AFTER_MS } from '../src/index.js'
 import type { TableState } from '../src/index.js'
 
 const TIMEOUT = 10_000
@@ -97,5 +97,53 @@ describe('sitting out', () => {
     const awayEnd = s.events.some(e => e.type === 'table_finished' && e.payload.reason === 'everyone_away')
     expect(awayEnd).toBe(false)
     expect(missed(s, 'p0')).toBe(0)
+  })
+
+  describe('the last player still here', () => {
+    // p0 is present and only checks or folds, so it never wins chips on its own.
+    const passive = (s: TableState, now: number) => {
+      if (s.actingUserId !== 'p0' || s.status === 'finished') return s
+      const legal = getViewFor(s, 'p0').legalActions
+      const pick = legal.find(a => a.action === 'check') ?? legal.find(a => a.action === 'fold')!
+      const r = applyAction(s, { userId: 'p0', action: pick.action }, now)
+      return r.ok ? r.state : s
+    }
+    const othersAway = (id: string) => id !== 'p0'
+
+    // Or shoves every hand, which puts it all-in (0 chips behind) mid-hand.
+    const shove = (s: TableState, now: number) => {
+      if (s.actingUserId !== 'p0' || s.status === 'finished') return s
+      const legal = getViewFor(s, 'p0').legalActions
+      const pick = legal.find(a => a.action === 'allin') ?? legal.find(a => a.action === 'call') ?? legal.find(a => a.action === 'check')!
+      const r = applyAction(s, { userId: 'p0', action: pick.action }, now)
+      return r.ok ? r.state : s
+    }
+
+    it('wins on time even when going all-in every hand', () => {
+      const { s, now } = run(table(4), (x) => x.status === 'finished', 60 * 60_000, shove, othersAway)
+      expect(s.events.some(e => e.type === 'table_finished' && e.payload.reason === 'last_player')).toBe(true)
+      expect(s.finishPlacements.find(p => p.place === 1)!.userId).toBe('p0')
+      expect(now).toBeLessThan(LAST_PLAYER_WINS_AFTER_MS + 3 * 60_000)
+    })
+
+    it(`wins once everyone else has been away for ${LAST_PLAYER_WINS_AFTER_MS / 60_000} minutes, whatever the chips`, () => {
+      // A short stack: whoever ends by chips, p0 would not be first.
+      const start = table(4)
+      const short = { ...start, players: start.players.map(p => p.userId === 'p0' ? { ...p, stack: 300 } : p) }
+      const { s, now } = run(short, (x) => x.status === 'finished', 60 * 60_000, passive, othersAway)
+      expect(s.status).toBe('finished')
+      expect(s.finishPlacements.find(p => p.place === 1)!.userId).toBe('p0')
+      expect(s.events.some(e => e.type === 'table_finished' && e.payload.reason === 'last_player')).toBe(true)
+      // Not before the wait, and not long after it.
+      expect(now).toBeGreaterThanOrEqual(LAST_PLAYER_WINS_AFTER_MS)
+      expect(now).toBeLessThan(LAST_PLAYER_WINS_AFTER_MS + 3 * 60_000)
+    })
+
+    it('stops the clock when someone comes back', () => {
+      const { s, now } = run(table(3), (x) => x.aloneSince != null, 30 * 60_000, passive, othersAway)
+      expect(s.status).toBe('running')
+      const back = tick(markPresent(s, 'p1'), now + 1000, othersAway)
+      expect(back.aloneSince).toBeNull()
+    })
   })
 })
