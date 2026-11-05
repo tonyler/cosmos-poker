@@ -8,7 +8,7 @@ declare module 'vitest' {
 }
 
 export async function setup({ provide }: GlobalSetupContext) {
-  const stack = await startTestStack({ migrations: ['ledger'] })
+  const stack = await startTestStack()
   provide('databaseUrl', stack.databaseUrl)
   return stack.stop
 }

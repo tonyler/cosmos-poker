@@ -221,10 +221,9 @@ async function bootstrapSng(): Promise<SngFixture> {
   const { rows: [tpl] } = await pool.query<{ id: string }>(
     `INSERT INTO sng_templates
        (name, buyin_uatom, fee_uatom, max_players, starting_chips,
-        blind_structure, payout_structure)
+        blind_structure)
      VALUES ($1, $2, $3, 2, 1500,
-       '[{"level":0,"smallBlind":50,"bigBlind":100,"ante":0,"durationMs":3600000}]',
-       '[{"place":1,"pctBps":10000}]')
+       '[{"level":0,"smallBlind":50,"bigBlind":100,"ante":0,"durationMs":3600000}]')
      RETURNING id`,
     [`e2e-${Date.now()}-${Math.random()}`, String(BUYIN_UATOM), String(FEE_UATOM)],
   )

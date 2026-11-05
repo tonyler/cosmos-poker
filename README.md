@@ -59,6 +59,10 @@ If a service starts and immediately crashes with a "missing environment variable
 DATABASE_URL=postgres://... pnpm migrate
 ```
 
+The schema is `migrations/001_schema.sql`. A change is a new numbered file
+next to it. A fresh database gets the house account and a default template
+(chips and blinds every game copies), so tables and tournaments work at once.
+
 ## End-to-End Tests (no live chain)
 
 The e2e suite runs everything in-process against throwaway Postgres + Redis (testcontainers, or your own servers via `TEST_PG_URL` / `TEST_REDIS_URL`; `sandbox/sb test --all` sets them).

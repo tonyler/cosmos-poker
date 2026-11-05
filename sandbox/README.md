@@ -12,7 +12,7 @@ multi-player games.
 ## Quick start
 
 ```bash
-sandbox/sb up          # first run: initdb, migrate, seed, build UI, start services (~15s)
+sandbox/sb up          # first run: initdb, migrate, build UI, start services (~15s)
 sandbox/sb smoke       # health + login + WebSocket + browser render
 sandbox/sb shot alice --text          # screenshot the app as Alice, print screen text
 sandbox/sb down
@@ -60,7 +60,7 @@ sb restart [svc…]        gateway | api | bots | web (default: all four)
 sb status
 sb logs [svc] [-n N] [-f]
 sb build-ui
-sb migrate               migrations + seed.sql
+sb migrate               run migrations
 sb reset                 wipe sandbox/.data and start fresh
 sb smoke                 end-to-end check, exits non-zero on failure
 sb shot <user> [--click text]… [--wait ms] [--start sngId] [--out f.png] [--full] [--wide] [--text]
@@ -105,9 +105,8 @@ needs two taps (the second one confirms).
   avatars don't load, so screenshots use fallback fonts. Those failures are
   filtered out of the reported browser errors.
 - Chain services (deposit watcher, withdrawals) are off. Use `sb credit` to fund users.
-- `/api/session` is rate-limited to 10 logins per minute per IP. `lib/api.ts`
-  caches tokens, but many fresh users in a burst will hit the limit.
+- `/api/session` is rate-limited to 10 logins per minute per Telegram account.
 - Database suites use Docker by default; `sb test --all` (or `TEST_PG_URL` /
   `TEST_REDIS_URL`, see `scripts/test-stack.ts`) runs them without it.
-- Seeded SNG template (`seed.sql`): 1500 chips, 10/20 blinds, 3-minute levels,
-  winner takes all. Edit it to match production if you need to.
+- Chips and blinds come from the default template in `migrations/001_schema.sql`
+  (the same as production): 1500 chips, 10/20 blinds, 3-minute levels.

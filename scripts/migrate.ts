@@ -17,27 +17,13 @@ if (!databaseUrl) {
   process.exit(1)
 }
 
-// All migration directories in dependency order
-const migrationDirs = [
-  '../packages/ledger/migrations',
-  '../packages/sng/migrations',
-  '../packages/chain/migrations',
-  '../packages/gateway/migrations',
-  '../apps/bot/migrations',
-]
-
 console.log('[migrate] Running migrations against', databaseUrl.replace(/:\/\/[^@]+@/, '://***@'))
-
-for (const dir of migrationDirs) {
-  const resolved = path.resolve(__dirname, dir)
-  console.log('[migrate]', dir)
-  await runner({
-    databaseUrl,
-    dir: resolved,
-    direction: 'up',
-    migrationsTable: 'pgmigrations',
-    log: () => {},
-  })
-}
+await runner({
+  databaseUrl,
+  dir: path.resolve(__dirname, '../migrations'),
+  direction: 'up',
+  migrationsTable: 'pgmigrations',
+  log: () => {},
+})
 
 console.log('[migrate] Done')

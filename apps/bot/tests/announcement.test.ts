@@ -23,7 +23,6 @@ describe('announcements', () => {
       max_players: 2,
       starting_chips: 1000,
       blind_structure: [{ level: 0, smallBlind: 10, bigBlind: 20, ante: 0, durationMs: 300_000 }],
-      payout_structure: [{ place: 1, pctBps: 10000 }],
     })
     const created = await sng.createSng(pool, template.id)
     sngId = created.id

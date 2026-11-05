@@ -54,8 +54,8 @@ describe('BigInt serialization — SNG routes', () => {
 
     // Seed a template + SNG so bigint fields appear in responses
     await pool.query(`
-      INSERT INTO sng_templates (id, name, buyin_uatom, fee_uatom, max_players, starting_chips, blind_structure, payout_structure)
-      VALUES ('00000000-0000-0000-0000-000000000001', 'Test SNG', 1000000, 5000, 2, 1000, '[]', '[]')
+      INSERT INTO sng_templates (id, name, buyin_uatom, fee_uatom, max_players, starting_chips, blind_structure)
+      VALUES ('00000000-0000-0000-0000-000000000001', 'Test SNG', 1000000, 5000, 2, 1000, '[]')
       ON CONFLICT DO NOTHING
     `)
     await pool.query(`

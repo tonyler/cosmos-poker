@@ -13,6 +13,7 @@ import {
   getSng,
 } from '../src/sng.js'
 import type { CreateTemplateSpec } from '../src/sng.js'
+import { payoutSplit } from '../src/payouts.js'
 
 // Parse bigint columns as JS BigInt
 pg.types.setTypeParser(20, BigInt)
@@ -72,11 +73,6 @@ function makeTemplateSpec(overrides: Partial<CreateTemplateSpec> = {}): CreateTe
     max_players: 6,
     starting_chips: 1500,
     blind_structure: [{ level: 0, smallBlind: 10, bigBlind: 20, ante: 0, durationMs: 600_000 }],
-    payout_structure: [
-      { place: 1, pctBps: 6500 },
-      { place: 2, pctBps: 2500 },
-      { place: 3, pctBps: 1000 },
-    ],
     ...overrides,
   }
 }
@@ -261,11 +257,6 @@ describe('SNG', () => {
     const n = 4
     const template = await createTemplate(pool, makeTemplateSpec({
       max_players: n,
-      payout_structure: [
-        { place: 1, pctBps: 5000 },
-        { place: 2, pctBps: 3000 },
-        { place: 3, pctBps: 2000 },
-      ],
     }))
     const sng = await createSng(pool, template.id)
 
@@ -294,8 +285,7 @@ describe('SNG', () => {
   })
 
   it('payout rounding: several awkward prize pools sum exactly to pool', async () => {
-    const spec = makeTemplateSpec()
-    const payoutStructure = spec.payout_structure
+    const payoutStructure = payoutSplit(36)
 
     const testPools = [3_000_001n, 10_000_003n, 7_777_777n, 1n, 10000n]
 
@@ -320,10 +310,6 @@ describe('SNG', () => {
   it('recordResults twice pays once (second call is no-op, balance unchanged)', async () => {
     const template = await createTemplate(pool, makeTemplateSpec({
       max_players: 2,
-      payout_structure: [
-        { place: 1, pctBps: 7000 },
-        { place: 2, pctBps: 3000 },
-      ],
     }))
     const sng = await createSng(pool, template.id)
 
@@ -360,10 +346,6 @@ describe('SNG', () => {
   it('rejects duplicate users in final placements', async () => {
     const template = await createTemplate(pool, makeTemplateSpec({
       max_players: 2,
-      payout_structure: [
-        { place: 1, pctBps: 7000 },
-        { place: 2, pctBps: 3000 },
-      ],
     }))
     const sng = await createSng(pool, template.id)
     const user1 = await createFundedUser(5_000_000n)
@@ -385,10 +367,6 @@ describe('SNG', () => {
   it('full lifecycle integration: net ledger delta across all users + house == 0', async () => {
     const template = await createTemplate(pool, makeTemplateSpec({
       max_players: 3,
-      payout_structure: [
-        { place: 1, pctBps: 6000 },
-        { place: 2, pctBps: 4000 },
-      ],
     }))
     const sng = await createSng(pool, template.id)
     const houseId = await ledger.getHouseUserId()
