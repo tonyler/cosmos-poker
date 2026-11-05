@@ -82,14 +82,12 @@ const EXPLAIN = {
 }
 
 function render({ alerts, games, books, actions }) {
-  const cashOff = BigInt(books.cash_total) + BigInt(books.in_play_cash)
-  const bonusOff = BigInt(books.bonus_total) + BigInt(books.in_play_bonus)
-  const balanced = (off) => off === 0n ? '<span class="ok">yes</span>' : `<span class="bad">off by ${atom(off)}</span>`
+  const drift = BigInt(books.total) + BigInt(books.in_play)
   $('books').innerHTML = `
-    <div class="row"><span></span><span class="muted">cash · bonus</span></div>
-    <div class="row"><span>Balanced</span><span>${balanced(cashOff)} · ${balanced(bonusOff)}</span></div>
-    <div class="row"><span>Players hold</span><span>${atom(books.players_cash)} · ${atom(books.players_bonus)}</span></div>
-    <div class="row"><span>In play</span><span>${atom(books.in_play_cash)} · ${atom(books.in_play_bonus)}</span></div>`
+    <div class="row"><span>Balanced</span><span class="${drift === 0n ? 'ok' : 'bad'}">${drift === 0n ? 'yes' : `off by ${atom(drift)}`}</span></div>
+    <div class="row"><span>Players hold</span><span>${atom(books.players)}</span></div>
+    <div class="row"><span>In play</span><span>${atom(books.in_play)}</span></div>
+    <div class="row"><span>House</span><span>${atom(books.house)}</span></div>`
 
   $('games').innerHTML = games.length === 0 ? '<div class="empty">None</div>' : games.map((g) => `
     <div class="card">

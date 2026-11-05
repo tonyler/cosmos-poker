@@ -122,7 +122,7 @@ describe('GET /api/ledger', () => {
       if (!cursor) break
     }
 
-    // Every entry exactly once (login may add a welcome bonus on top of the 12)
+    // Every entry exactly once
     const count = (await ledger.getLedgerEntries(user!.id, { limit: 100 })).length
     expect(count).toBeGreaterThanOrEqual(12)
     expect(allIds).toHaveLength(count)

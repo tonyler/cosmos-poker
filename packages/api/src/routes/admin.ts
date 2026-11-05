@@ -32,19 +32,14 @@ export const adminRoutes: FastifyPluginAsync<{ pool: Pool; adminToken?: string }
         pool.query(`SELECT id::text, reason, detail, created_at FROM alerts WHERE resolved_at IS NULL ORDER BY created_at DESC LIMIT 100`),
         sng.pausedGames(pool),
         // Buy-ins of games still in play are held in their prize pools and only
-        // booked to the house when the game settles, so each pocket balances as
-        // its ledger total + its money in play = 0. Cash is what the wallet owes
-        // players; bonus is play money.
-        pool.query<Record<string, string>>(
-          `SELECT
-             COALESCE(SUM(l.amount_uatom) FILTER (WHERE l.pocket = 'cash'), 0)::text AS cash_total,
-             COALESCE(SUM(l.amount_uatom) FILTER (WHERE l.pocket = 'bonus'), 0)::text AS bonus_total,
-             COALESCE(SUM(l.amount_uatom) FILTER (WHERE l.pocket = 'cash' AND u.telegram_id <> 0), 0)::text AS players_cash,
-             COALESCE(SUM(l.amount_uatom) FILTER (WHERE l.pocket = 'bonus' AND u.telegram_id <> 0), 0)::text AS players_bonus,
-             (SELECT COALESCE(SUM(prize_pool_uatom - prize_pool_bonus_uatom), 0) FROM sngs
-              WHERE parent_id IS NULL AND status IN ('starting', 'running', 'needs_review'))::text AS in_play_cash,
-             (SELECT COALESCE(SUM(prize_pool_bonus_uatom), 0) FROM sngs
-              WHERE parent_id IS NULL AND status IN ('starting', 'running', 'needs_review'))::text AS in_play_bonus
+        // booked to the house when the game settles, so the books balance as
+        // ledger total + in play = 0.
+        pool.query<{ total: string; in_play: string; players: string; house: string }>(
+          `SELECT COALESCE(SUM(l.amount_uatom), 0)::text AS total,
+                  (SELECT COALESCE(SUM(prize_pool_uatom), 0) FROM sngs
+                   WHERE parent_id IS NULL AND status IN ('starting', 'running', 'needs_review'))::text AS in_play,
+                  COALESCE(SUM(l.amount_uatom) FILTER (WHERE u.telegram_id <> 0), 0)::text AS players,
+                  COALESCE(SUM(l.amount_uatom) FILTER (WHERE u.telegram_id = 0), 0)::text AS house
            FROM ledger_entries l JOIN users u ON u.id = l.user_id`,
         ),
         pool.query(`SELECT operator, command, target_id, created_at FROM admin_actions ORDER BY created_at DESC LIMIT 20`),

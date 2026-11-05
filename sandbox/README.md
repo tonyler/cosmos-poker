@@ -65,7 +65,7 @@ sb reset                 wipe sandbox/.data and start fresh
 sb smoke                 end-to-end check, exits non-zero on failure
 sb shot <user> [--click text]… [--wait ms] [--start sngId] [--out f.png] [--full] [--wide] [--text]
 sb login-url <user> [sngId]
-sb token <user>          session token (creates the user on first login; new users get the 10 ATOM welcome bonus)
+sb token <user>          session token (creates the user on first login, with a 0 balance; `sb credit` funds them)
 sb api <user> <METHOD> <path> [json]     e.g. sb api alice POST /api/sngs '{"buyInAtom":"1","maxPlayers":2}'
 sb credit <user> <atom>  balanced admin credit via scripts/credit.ts
 sb psql [args] / sb redis [args]

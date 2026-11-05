@@ -47,7 +47,7 @@ describe('GET /api/me', () => {
 
     // Critical: balanceUatom must be a string, never a JSON number
     expect(typeof body.balanceUatom).toBe('string')
-    expect(body.balanceUatom).toBe('10000000')
+    expect(body.balanceUatom).toBe('0')
   })
 
   it('balance reflects ledger entries', async () => {
@@ -70,7 +70,7 @@ describe('GET /api/me', () => {
     })
 
     const body = JSON.parse(res.payload)
-    expect(body.balanceUatom).toBe('10500000')
+    expect(body.balanceUatom).toBe('500000')
     expect(typeof body.balanceUatom).toBe('string')
   })
 
@@ -87,14 +87,5 @@ describe('GET /api/me', () => {
     // Check the raw JSON string — balanceUatom must be quoted (string), not bare number
     expect(res.payload).toMatch(/"balanceUatom"\s*:\s*"/)
     expect(res.payload).not.toMatch(/"balanceUatom"\s*:\s*\d/)
-  })
-})
-
-describe('the welcome bonus', () => {
-  it('counts in the balance but not in what can be withdrawn', async () => {
-    const token = await login(app, nextTid())
-    const me = JSON.parse((await app.inject({ method: 'GET', url: '/api/me', headers: { Authorization: `Bearer ${token}` } })).payload)
-    expect(me.balanceUatom).toBe('10000000')
-    expect(me.withdrawableUatom).toBe('0')
   })
 })

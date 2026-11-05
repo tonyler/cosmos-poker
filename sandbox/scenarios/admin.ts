@@ -17,6 +17,7 @@ import WebSocket from 'ws'
 import pg from 'pg'
 import type { Page } from 'playwright-core'
 import { api, token, WEB } from '../lib/api.js'
+import { fund, closeFund } from '../lib/fund.js'
 import { launch, shot, screenText } from '../lib/browser.js'
 
 const WS_URL = process.env.BOT_WS_URL ?? 'ws://127.0.0.1:4100'
@@ -106,6 +107,7 @@ page.on('dialog', d => void d.accept())
 {
   console.log('Sit & Go: paused, then restarted from the admin page')
   const users = [String(base), String(base + 1), String(base + 2)]
+  for (const u of users) await fund(u, 1)
   const created = await api(users[0]!, 'POST', '/api/sngs', { buyInAtom: '1', maxPlayers: 3 })
   const id = (created.data as { id: string }).id
   // Seated but not playing yet: nobody can go out before the break.
@@ -138,6 +140,7 @@ page.on('dialog', d => void d.accept())
 {
   console.log('Tournament: one table paused, then refunded from the admin page')
   const users = Array.from({ length: 7 }, (_, i) => String(base + 10 + i))
+  for (const u of users) await fund(u, 1)
   const created = await api(users[0]!, 'POST', '/api/sngs', { buyInAtom: '1', startsAt: new Date(Date.now() + 8_000).toISOString() })
   const id = (created.data as { id: string }).id
   for (const u of users.slice(1)) await api(u, 'POST', `/api/sngs/${id}/register`)
@@ -164,12 +167,17 @@ page.on('dialog', d => void d.accept())
     (await q(`SELECT 1 FROM room_registry rr JOIN sngs s ON s.id::text = rr.sng_id WHERE s.parent_id = $1 AND rr.status <> 'cancelled'`, [id])).length === 0, 15_000)
 }
 
-const [{ total }] = await q<{ total: string }>(`SELECT COALESCE(SUM(amount_uatom), 0)::text AS total FROM ledger_entries`)
-check(total === '0', 'the ledger sums to zero')
+// Buy-ins held in games still running elsewhere are not in the ledger yet.
+const [{ total }] = await q<{ total: string }>(`SELECT (
+  COALESCE((SELECT SUM(amount_uatom) FROM ledger_entries), 0)
+  + COALESCE((SELECT SUM(prize_pool_uatom) FROM sngs WHERE parent_id IS NULL AND status IN ('starting', 'running', 'needs_review')), 0)
+)::text AS total`)
+check(total === '0', 'the books balance (ledger + money in play)')
 const actions = await q<{ command: string; operator: string }>(`SELECT command, operator FROM admin_actions ORDER BY created_at DESC LIMIT 2`)
 check(actions.length === 2 && actions.every(a => a.operator === 'admin page'), 'both actions are in the audit log', actions)
 
 await browser.close()
 await db.end()
+await closeFund()
 console.log(failures === 0 ? 'all good' : `${failures} check(s) failed`)
 process.exit(failures === 0 ? 0 : 1)

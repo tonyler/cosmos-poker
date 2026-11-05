@@ -59,7 +59,6 @@ export const ledgerRoutes: FastifyPluginAsync = async (fastify) => {
         payout:         'Winnings',
         entry_fee:      'Fee',
         adjustment:     'Balance adjustment',
-        welcome_bonus:  'Welcome bonus',
       }
 
       function labelFor(e: (typeof entries)[number]): string {

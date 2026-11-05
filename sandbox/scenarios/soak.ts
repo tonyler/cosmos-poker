@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import WebSocket from 'ws'
 import pg from 'pg'
 import { token, WEB } from '../lib/api.js'
+import { fund, closeFund } from '../lib/fund.js'
 
 const arg = (name: string, def: string) => {
   const i = process.argv.indexOf(`--${name}`)
@@ -34,7 +35,11 @@ type Me = { activeGameId: string | null; availableBalanceUatom?: string; balance
 const base = 900000 + Math.floor(Math.random() * 9000) * 10
 const users = Array.from({ length: PLAYERS }, (_, i) => String(base + i))
 const tokens = new Map<string, string>()
-for (const u of users) tokens.set(u, await token(u))
+// Everyone deposits 10 ATOM to play paid games with.
+for (const u of users) {
+  tokens.set(u, await token(u))
+  await fund(u, 10)
+}
 
 async function call<T>(user: string, method: string, path: string, body?: unknown): Promise<{ status: number; data: T }> {
   const res = await fetch(`${WEB}/poker${path}`, {
@@ -152,17 +157,6 @@ async function chaos() {
 const db = new pg.Pool({ connectionString: process.env.DATABASE_URL })
 const started = Date.now()
 
-// Half the players also deposit 5 ATOM, so cash and bonus money meet at the tables.
-for (const u of users.filter((_, i) => i % 2 === 0)) {
-  const { id } = (await call<{ id: string }>(u, 'GET', '/api/me')).data
-  await db.query(
-    `INSERT INTO ledger_entries (user_id, amount_uatom, reason, idempotency_key)
-     SELECT $1::uuid, 5000000, 'deposit', 'soak:' || $1::text UNION ALL
-     SELECT id, -5000000, 'deposit', 'soak:' || $1::text || ':house' FROM users WHERE telegram_id = 0`,
-    [id],
-  )
-}
-
 // Two tournaments, a minute in: one paid, one free, a dozen players each.
 for (const [i, buyInAtom] of ['1', '0'].entries()) {
   const entrants = users.slice(i * 12, i * 12 + 12)
@@ -216,11 +210,6 @@ console.log('  games:', counts.map(r => `${r.status} ${r.n}`).join(' · '))
 
 const [total] = await q<{ sum: string }>(`SELECT COALESCE(SUM(amount_uatom), 0)::text AS sum FROM ledger_entries`)
 check(total!.sum === '0', 'the ledger sums to zero', total)
-const pocketTotals = await q<{ pocket: string; sum: string }>(`SELECT pocket, SUM(amount_uatom)::text AS sum FROM ledger_entries GROUP BY pocket`)
-check(pocketTotals.every(p => p.sum === '0'), 'cash and bonus each sum to zero (bonus never became cash)', pocketTotals)
-const negativePocket = await q(`SELECT user_id, pocket, SUM(amount_uatom)::text AS balance FROM ledger_entries l JOIN users u ON u.id = l.user_id
-  WHERE u.telegram_id <> 0 GROUP BY user_id, pocket HAVING SUM(amount_uatom) < 0`)
-check(negativePocket.length === 0, 'no player has a negative cash or bonus pocket', negativePocket.slice(0, 5))
 const negative = await q(`SELECT user_id, SUM(amount_uatom)::text AS balance FROM ledger_entries l JOIN users u ON u.id = l.user_id WHERE u.telegram_id <> 0 GROUP BY user_id HAVING SUM(amount_uatom) < 0`)
 check(negative.length === 0, 'no player has a negative balance', negative)
 const unbalanced = await q(`SELECT ref_id, SUM(amount_uatom)::text AS net FROM ledger_entries WHERE ref_type = 'sng_id' GROUP BY ref_id HAVING SUM(amount_uatom) <> 0
@@ -271,5 +260,6 @@ for (const svc of ['api', 'gateway']) {
 }
 
 await db.end()
+await closeFund()
 console.log(failures === 0 ? 'all good' : `${failures} check(s) failed`)
 process.exit(failures === 0 ? 0 : 1)
