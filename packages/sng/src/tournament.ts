@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { withSerializable } from '@poker/ledger'
 import { SngError } from './types.js'
-import type { Sng } from './types.js'
+import type { PayoutSpec, Sng } from './types.js'
 import { chargeEntries, placeOut, recordResults, rowToSng } from './sng.js'
 
 /** A tournament is a game with a start time. At the start, entrants are split
@@ -14,6 +14,18 @@ import { chargeEntries, placeOut, recordResults, rowToSng } from './sng.js'
  * your place, wherever you were sitting. */
 export const TOURNAMENT_PLAYERS = 36
 export const TABLE_SIZE = 6
+
+const SPLITS: Record<number, number[]> = { 1: [10000], 2: [6500, 3500], 3: [5000, 3000, 2000] }
+
+/** How a tournament of this many players pays, in basis points by place:
+ * 1 place up to 3 players, 2 up to two tables, then 3 (once the final has
+ * at least three players). */
+export function payoutSplit(players: number): PayoutSpec[] {
+  let finalists = players
+  while (finalists > TABLE_SIZE) finalists = Math.ceil(finalists / TABLE_SIZE)
+  const paid = players <= 3 ? 1 : players <= 2 * TABLE_SIZE ? 2 : Math.min(3, finalists)
+  return SPLITS[paid]!.map((pctBps, i) => ({ place: i + 1, pctBps }))
+}
 
 export async function createTournament(pool: Pool, buyinUatom: bigint, startsAt: Date): Promise<Sng> {
   if (buyinUatom < 0n) throw new SngError('Buy-in cannot be negative', 'INVALID_BUYIN')
@@ -41,12 +53,12 @@ export async function createTournament(pool: Pool, buyinUatom: bigint, startsAt:
 }
 
 /** Move every due tournament one step: start it, seat the next round, or pay
- * it out. Safe to call as often as you like. Returns the tables that are ready
- * to be launched (status `starting`), including any left over from a crash. */
+ * it out. Safe to call as often as you like. Seated tables are left `starting`
+ * for tablesToLaunch. */
 export async function tickTournaments(
   pool: Pool,
   opts: { now?: Date; charge?: boolean; onError?: (err: unknown, tournamentId: string) => void } = {},
-): Promise<string[]> {
+): Promise<void> {
   const now = opts.now ?? new Date()
   const { rows: due } = await pool.query<{ id: string }>(
     `SELECT id FROM sngs
@@ -62,10 +74,6 @@ export async function tickTournaments(
       opts.onError?.(err, id)
     }
   }
-  const { rows: ready } = await pool.query<{ id: string }>(
-    `SELECT id FROM sngs WHERE parent_id IS NOT NULL AND status = 'starting' ORDER BY created_at`,
-  )
-  return ready.map(r => r.id)
 }
 
 async function step(pool: Pool, id: string, now: Date, charge: boolean): Promise<void> {
@@ -91,6 +99,9 @@ async function step(pool: Pool, id: string, now: Date, charge: boolean): Promise
         return false
       }
       const players = await chargeEntries(client, id, 'running', charge)
+      // Each tournament has its own template, so its split can follow its field.
+      await client.query(`UPDATE sng_templates SET payout_structure = $2 WHERE id = $1`,
+        [t.template_id, JSON.stringify(payoutSplit(players.length))])
       await seatRound(client, t, 1, players)
       return false
     }

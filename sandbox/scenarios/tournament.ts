@@ -40,23 +40,31 @@ for (const user of ids.slice(1)) {
 console.log(`${PLAYERS} players registered, ${ABSENT} of them never show up: ${ids.slice(0, ABSENT).join(', ')}`)
 
 // Every player: one socket for the whole tournament; the gateway seats it at
-// each new table. Shove whenever it's our turn.
-const sockets = await Promise.all(ids.slice(ABSENT).map(async (user) => {
+// each new table. Shove whenever it's our turn. Like the app, reconnect when
+// the gateway goes away (a restart, say).
+let done = false
+const sockets: WebSocket[] = []
+await Promise.all(ids.slice(ABSENT).map(async (user) => {
   const t = await token(user)
-  const ws = new WebSocket(WS_URL)
-  ws.on('open', () => ws.send(JSON.stringify({ type: 'auth', token: t })))
   let last = ''
-  ws.on('message', (raw) => {
-    const m = JSON.parse(raw.toString())
-    if (m.type !== 'state' || m.view.actingUserId !== m.view.myUserId) return
-    const key = `${m.tableId}:${m.seq}`
-    if (key === last) return
-    last = key
-    const legal = m.view.legalActions as { action: string; maxAmount?: number }[]
-    const pick = legal.find(a => a.action === 'allin') ?? legal.find(a => a.action === 'call') ?? legal.find(a => a.action === 'check')
-    if (pick) setTimeout(() => ws.send(JSON.stringify({ type: 'action', tableId: m.tableId, action: pick.action, seq: m.seq })), 150)
-  })
-  return ws
+  const connect = () => {
+    const ws = new WebSocket(WS_URL)
+    sockets.push(ws)
+    ws.on('open', () => ws.send(JSON.stringify({ type: 'auth', token: t })))
+    ws.on('error', () => {})
+    ws.on('close', () => { if (!done) setTimeout(connect, 1000) })
+    ws.on('message', (raw) => {
+      const m = JSON.parse(raw.toString())
+      if (m.type !== 'state' || m.view.actingUserId !== m.view.myUserId) return
+      const key = `${m.tableId}:${m.seq}`
+      if (key === last) return
+      last = key
+      const legal = m.view.legalActions as { action: string; maxAmount?: number }[]
+      const pick = legal.find(a => a.action === 'allin') ?? legal.find(a => a.action === 'call') ?? legal.find(a => a.action === 'check')
+      if (pick) setTimeout(() => ws.send(JSON.stringify({ type: 'action', tableId: m.tableId, action: pick.action, seq: m.seq })), 150)
+    })
+  }
+  connect()
 }))
 
 const browser = await launch()
@@ -97,5 +105,6 @@ const w = await openAs(browser, winner, { start: id })
 await w.page.waitForTimeout(1500)
 console.log('winner:', await shot(w.page, 'tournament-winner'), '|', (await screenText(w.page)).replace(/\n/g, ' / '))
 
+done = true
 for (const ws of sockets) ws.close()
 await browser.close()

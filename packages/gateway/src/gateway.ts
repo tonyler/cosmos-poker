@@ -89,7 +89,7 @@ export class Gateway {
 
   async close(): Promise<void> {
     clearInterval(this.livenessTimer)
-    for (const room of this.rooms.values()) room.destroy()
+    await Promise.all([...this.rooms.values()].map(room => room.stop()))
     this.rooms.clear()
     // Terminate all open client connections so wss.close() doesn't hang
     for (const client of this.wss.clients) client.terminate()

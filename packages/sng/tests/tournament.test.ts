@@ -2,8 +2,8 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { inject } from 'vitest'
 import pg from 'pg'
 import * as ledger from '@poker/ledger'
-import { createTemplate, createSngWithBuyIn, register, unregister, assignSeats, recordResults, getSng, markEliminated, unregisterAll } from '../src/sng.js'
-import { createTournament, tickTournaments } from '../src/tournament.js'
+import { createTemplate, createSngWithBuyIn, register, unregister, assignSeats, recordResults, getSng, markEliminated, unregisterAll, tablesToLaunch, registerRoom } from '../src/sng.js'
+import { createTournament, tickTournaments, payoutSplit } from '../src/tournament.js'
 
 pg.types.setTypeParser(20, BigInt)
 
@@ -77,14 +77,15 @@ describe('tournaments', () => {
     const { t, users } = await tournamentWith(13)
     const before = await ledger.getBalance(users[0]!.id)
 
-    expect(await tickTournaments(pool)).toEqual([])
+    await tickTournaments(pool)
     expect((await getSng(pool, t.id))!.status).toBe('registering')
+    expect(await tablesToLaunch(pool)).toEqual([])
 
-    const ready = await tickTournaments(pool, { now: later() })
+    await tickTournaments(pool, { now: later() })
     await tickTournaments(pool, { now: later() })
 
     const seated = await tables(t.id)
-    expect(ready).toHaveLength(3)
+    expect((await tablesToLaunch(pool)).sort()).toEqual(seated.map(x => x.id).sort())
     expect(seated.map(x => x.round)).toEqual([1, 1, 1])
     const { rows: sizes } = await pool.query<{ n: number }>(
       `SELECT COUNT(*)::int AS n FROM sng_registrations WHERE sng_id = ANY($1::uuid[]) GROUP BY sng_id ORDER BY n`,
@@ -142,6 +143,9 @@ describe('tournaments', () => {
     expect(detail.registrations.find(r => r.finish_place === 1)!.user_id).toBe(champion)
     const paid = detail.registrations.reduce((sum, r) => sum + (r.payout_uatom ?? 0n), 0n)
     expect(paid).toBe(13_000_000n)
+    // 13 players: three tables, a final of three, three places paid.
+    const payout = (place: number) => detail.registrations.find(r => r.finish_place === place)!.payout_uatom
+    expect([payout(1), payout(2), payout(3), payout(4)]).toEqual([6_500_000n, 3_900_000n, 2_600_000n, 0n])
 
     // Every entrant's money is accounted for: the books balance to zero.
     const { rows: [net] } = await pool.query<{ total: bigint }>(
@@ -212,5 +216,33 @@ describe('tournaments', () => {
     await unregister(pool, t.id, users[1]!.id)
     await tickTournaments(pool, { now: later() })
     expect((await getSng(pool, t.id))!.status).toBe('cancelled')
+  })
+})
+
+describe('launching tables', () => {
+  it('a seated table is launched until its room is recorded, and a repeat keeps the first config', async () => {
+    const { t } = await tournamentWith(2)
+    await tickTournaments(pool, { now: later() })
+    const [table] = await tables(t.id)
+
+    // A crash right after seating: running, but no room recorded yet.
+    await assignSeats(pool, table!.id)
+    expect(await tablesToLaunch(pool)).toContain(table!.id)
+
+    expect(await registerRoom(pool, table!.id, table!.id, { buttonSeat: 0 })).toEqual({ created: true, config: { buttonSeat: 0 } })
+    expect(await registerRoom(pool, table!.id, table!.id, { buttonSeat: 1 })).toEqual({ created: false, config: { buttonSeat: 0 } })
+    expect(await tablesToLaunch(pool)).not.toContain(table!.id)
+  })
+})
+
+describe('payoutSplit', () => {
+  const places = (players: number) => payoutSplit(players).map(p => p.pctBps)
+  it('pays everyone who reaches the final, up to three places', () => {
+    expect(places(2)).toEqual([10000])
+    expect(places(3)).toEqual([10000])
+    expect(places(6)).toEqual([6500, 3500])
+    expect(places(12)).toEqual([6500, 3500]) // two tables, heads-up final
+    expect(places(13)).toEqual([5000, 3000, 2000])
+    expect(places(36)).toEqual([5000, 3000, 2000])
   })
 })

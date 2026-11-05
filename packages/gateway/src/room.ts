@@ -43,6 +43,9 @@ export class Room {
     this.lastLoggedSeq = this.state.events.length
     this.tickTimer = setInterval(() => this.tick(), TICK_INTERVAL_MS)
     this.snapshotTimer = setInterval(() => this.saveSnapshot(), SNAPSHOT_INTERVAL_MS)
+    // Right away too: a recorded room without a snapshot then means it never
+    // started, so recovery can start it instead of guessing.
+    void this.saveSnapshot()
   }
 
   /** Add a socket to this room. Send current view immediately. */
@@ -304,6 +307,12 @@ export class Room {
 
   getSeatedUserIds(): string[] {
     return this.state.players.map(p => p.userId)
+  }
+
+  /** Shutting down: keep the latest state so a restart resumes exactly here. */
+  async stop(): Promise<void> {
+    await this.saveSnapshot()
+    this.destroy()
   }
 
   destroy(): void {

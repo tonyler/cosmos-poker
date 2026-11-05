@@ -18,7 +18,7 @@
 import http from 'node:http'
 import pg from 'pg'
 import { Redis } from 'ioredis'
-import { Gateway, recoverRooms } from './index.js'
+import { Gateway, recoverRooms, startMissingRooms } from './index.js'
 import { createSngService } from '@poker/sng'
 import { initRedis } from '@poker/auth'
 import { init as initLedger } from '@poker/ledger'
@@ -55,6 +55,18 @@ log.info({ port: WS_PORT }, 'Gateway WebSocket listening')
 
 // Recover any rooms that were running when the process last crashed
 await recoverRooms(pool, redis, sngService, log, gateway)
+
+// Then keep starting any recorded room that isn't running here, such as one
+// recorded while this process was down.
+let checking = false
+const missingRooms = setInterval(() => {
+  if (checking) return
+  checking = true
+  startMissingRooms(pool, redis, sngService, log, gateway)
+    .catch((err) => log.error({ err }, 'Starting missing rooms failed'))
+    .finally(() => { checking = false })
+}, 3_000)
+missingRooms.unref()
 
 // ── Management HTTP API ───────────────────────────────────────────────────────
 // Only reachable from localhost; NOT exposed to clients.
@@ -96,6 +108,7 @@ mgmt.listen(MGMT_PORT, '127.0.0.1', () => {
 const graceful = async (signal: string) => {
   log.info({ signal }, 'Shutting down gateway…')
   mgmt.close()
+  clearInterval(missingRooms)
   await gateway.close()
   await redis.quit()
   await pool.end()

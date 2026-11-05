@@ -6,7 +6,7 @@ import { Redis } from 'ioredis'
 import * as ledger from '@poker/ledger'
 import * as auth from '@poker/auth'
 import { Gateway } from '../src/gateway.js'
-import { recoverRooms } from '../src/recovery.js'
+import { recoverRooms, startMissingRooms } from '../src/recovery.js'
 import { silentLogger } from '../src/types.js'
 import type { SngService } from '../src/types.js'
 import type { TableConfig } from '@poker/table'
@@ -579,40 +579,51 @@ describe('Gateway', () => {
     ws1.close()
   })
 
-  it('crash recovery: no hand history or snapshot → room marked needs_review, nothing auto-refunded', async () => {
-    // Simulate crash mid-tournament: room_registry says 'running' but no hand was ever
-    // completed so there is no hand_history and no Redis snapshot.
-    // recoverRooms must not guess: it flags the room for an operator and moves no money.
+  it('crash recovery: a recorded room with no snapshot never started, so it is started', async () => {
+    // Every room saves a snapshot when it is created, so a recorded room without
+    // one was never created: say the gateway was down when the game launched.
     const { tableId, sngId } = await createRoomWithUsers(gateway)
-
-    // Destroy the in-memory room without touching room_registry (simulates kill -9)
-    const room = gateway.getRoom(tableId)!
-    room.destroy()
+    gateway.getRoom(tableId)!.destroy()
     ;(gateway as any).rooms.delete(tableId)
-
-    // Sanity: no hand history and no snapshot
-    const { rows: hist } = await pool.query(
-      `SELECT * FROM hand_histories WHERE table_id = $1`,
-      [tableId],
-    )
-    expect(hist).toHaveLength(0)
     await redis.del(`room:snapshot:${tableId}`)
 
     const freshSngService = makeSngService()
     await recoverRooms(pool, redis, freshSngService, silentLogger, gateway)
 
-    // No placements to recover → recordResults must NOT be called
+    const room = gateway.getRoom(tableId)
+    expect(room).toBeDefined()
+    expect(room!.getSeatedUserIds()).toHaveLength(2)
     expect(freshSngService.recordResultsCalls).toHaveLength(0)
-
-    // No automatic cancel/refund either
     expect(freshSngService.cancelSngCalls).not.toContain(sngId)
+    const { rows: [reg] } = await pool.query(`SELECT status FROM room_registry WHERE table_id = $1`, [tableId])
+    expect(reg.status).toBe('running')
+  })
 
-    // room_registry is flagged for review
-    const { rows: reg } = await pool.query(
-      `SELECT status FROM room_registry WHERE table_id = $1`,
-      [tableId],
-    )
-    expect(reg[0].status).toBe('needs_review')
+  it('crash recovery: an unreadable snapshot is flagged for review, not restarted', async () => {
+    const { tableId, sngId } = await createRoomWithUsers(gateway)
+    gateway.getRoom(tableId)!.destroy()
+    ;(gateway as any).rooms.delete(tableId)
+    await redis.set(`room:snapshot:${tableId}`, '{not json')
+
+    const freshSngService = makeSngService()
+    await recoverRooms(pool, redis, freshSngService, silentLogger, gateway)
+
+    expect(gateway.getRoom(tableId)).toBeUndefined()
+    expect(freshSngService.cancelSngCalls).not.toContain(sngId)
+    const { rows: [reg] } = await pool.query(`SELECT status FROM room_registry WHERE table_id = $1`, [tableId])
+    expect(reg.status).toBe('needs_review')
+  })
+
+  it('a running gateway starts a recorded room it is not running', async () => {
+    const { tableId } = await createRoomWithUsers(gateway)
+    gateway.getRoom(tableId)!.destroy()
+    ;(gateway as any).rooms.delete(tableId)
+    await redis.del(`room:snapshot:${tableId}`)
+
+    await startMissingRooms(pool, redis, makeSngService(), silentLogger, gateway)
+    expect(gateway.getRoom(tableId)).toBeDefined()
+    await new Promise(r => setTimeout(r, 100))
+    expect(await redis.get(`room:snapshot:${tableId}`)).not.toBeNull()
   })
 
   it('stale seq is rejected with {type:"rejected",reason:"stale"}', async () => {

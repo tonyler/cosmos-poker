@@ -3,7 +3,6 @@ import type { Pool } from 'pg'
 import { authenticate, authedRateLimitKey } from '../plugins/auth.js'
 import * as sng from '@poker/sng'
 import { SngError } from '@poker/sng'
-import { notify } from '@poker/ledger'
 
 
 /** Shape of the config object handed to the gateway when a room is created. */
@@ -78,11 +77,13 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { poo
     if (ticking) return
     ticking = true
     try {
-      const ready = await sng.tickTournaments(pool, {
+      await sng.tickTournaments(pool, {
         charge: !freePlay,
         onError: (err, tournamentId) => fastify.log.error({ err, tournamentId }, 'Tournament step failed'),
       })
-      for (const tableId of ready) {
+      // Every game that should be running but has no room yet: tournament
+      // tables just seated, and any launch cut short by a crash.
+      for (const tableId of await sng.tablesToLaunch(pool)) {
         await launchRoom(pool, tableId, onSngStarted, turnTimeoutMs, streetTransitionMs, showdownTransitionMs, fastify.log, publishEvent)
       }
     } catch (err) {
@@ -334,24 +335,14 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { poo
   )
 }
 
-// ponytail: 3 attempts, exponential backoff — covers the gateway-restarting window
-async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 3, baseMs = 500): Promise<T> {
-  let lastErr: unknown
-  for (let i = 0; i < maxAttempts; i++) {
-    try { return await fn() } catch (err) {
-      lastErr = err
-      if (i < maxAttempts - 1) await new Promise(r => setTimeout(r, baseMs * (i + 1)))
-    }
-  }
-  throw lastErr
-}
-
 /**
- * Called after the last registration fills a table.
- * 1. assignSeats → transitions SNG to 'running'
- * 2. Persists room_registry row with full TableConfig (crash-recovery anchor)
- * 3. Retries the gateway call up to 3 times (gateway may be restarting)
- * 4. On final failure: SNG → 'needs_review', notifier fired, no auto-refund
+ * Start a game whose seats are full: seat the players, record the room, and
+ * hand it to the gateway. Safe to call again for the same game at any point.
+ *
+ * The room_registry row is the commitment. Once it exists the gateway starts
+ * the room even if this call never reaches it (it is restarting, say): it
+ * picks up recorded rooms it isn't running every few seconds. So a failure
+ * here is retried, never turned into a paused game.
  */
 async function launchRoom(
   pool: Pool,
@@ -360,17 +351,16 @@ async function launchRoom(
   turnTimeoutMs: number,
   streetTransitionMs: number,
   showdownTransitionMs: number,
-  log: { error(obj: object, msg?: string): void; info(obj: object, msg?: string): void },
+  log: { warn(obj: object, msg?: string): void; info(obj: object, msg?: string): void },
   publishEvent?: (channel: string, data: object) => void,
 ): Promise<void> {
+  // tableId === sngId: one room per game
+  const tableId = sngId
   try {
     const seats = await sng.assignSeats(pool, sngId)
     const detail = await sng.getSng(pool, sngId)
     if (!detail) throw new Error(`SNG ${sngId} not found after assignSeats`)
-
     const { template } = detail
-    // tableId === sngId: one room per game
-    const tableId = sngId
 
     const config: RoomTableConfig = {
       sngId,
@@ -393,25 +383,12 @@ async function launchRoom(
       showdownTransitionMs,
     }
 
-    // Persist the room registry row BEFORE creating the in-memory room.
-    // This is the crash-recovery anchor: if the process dies between
-    // room creation and first snapshot, recoverRooms() can still see
-    // the intent and move to needs_review.
-    await sng.registerRoom(pool, tableId, sngId, config)
-
-    if (onSngStarted) {
-      await withRetry(async () => { await onSngStarted!(tableId, sngId, config) })
-    }
-
-    publishEvent?.('poker:sng:started', { sngId })
-
+    // A repeated launch keeps the first config, so every copy of the room agrees.
+    const { created, config: stored } = await sng.registerRoom(pool, tableId, sngId, config)
+    if (created) publishEvent?.('poker:sng:started', { sngId })
+    await onSngStarted?.(tableId, sngId, stored as RoomTableConfig)
     log.info({ sngId, tableId }, 'SNG launched: room created')
   } catch (err) {
-    // Registration succeeded; the gateway call failed after all retries.
-    // Do NOT auto-refund — seats may already be assigned; a human decides.
-    log.error({ err, sngId }, 'launchRoom failed — moving SNG to needs_review')
-    await pool.query(`UPDATE sngs SET status = 'needs_review' WHERE id = $1`, [sngId]).catch(() => {})
-    await sng.failRoom(pool, sngId).catch(() => {})
-    await notify({ sngId, reason: 'launchRoom failed after all retries' })
+    log.warn({ err, sngId }, 'Launch not finished; it is retried until the room runs')
   }
 }

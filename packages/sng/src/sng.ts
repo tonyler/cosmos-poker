@@ -713,16 +713,38 @@ export async function recordResults(
 
 // ── Room registry lifecycle ───────────────────────────────────────────────────
 
-/** Persist the room_registry row before the in-memory room is created.
- *  This is the crash-recovery anchor: if the process dies before the first
- *  snapshot, recoverRooms() can still detect the intent. */
-export async function registerRoom(pool: Pool, tableId: string, sngId: string, config: object): Promise<void> {
-  await pool.query(
+/** Record that a game's room should run: the gateway starts every recorded
+ * room it isn't running yet. Idempotent: a repeat keeps the first config and
+ * returns it, with `created` false. */
+export async function registerRoom(
+  pool: Pool, tableId: string, sngId: string, config: object,
+): Promise<{ created: boolean; config: object }> {
+  const { rows: [inserted] } = await pool.query<{ table_config: object }>(
     `INSERT INTO room_registry (table_id, sng_id, table_config)
      VALUES ($1, $2, $3)
-     ON CONFLICT (table_id) DO NOTHING`,
+     ON CONFLICT (table_id) DO NOTHING
+     RETURNING table_config`,
     [tableId, sngId, JSON.stringify(config)],
   )
+  if (inserted) return { created: true, config: inserted.table_config }
+  const { rows: [existing] } = await pool.query<{ table_config: object }>(
+    `SELECT table_config FROM room_registry WHERE table_id = $1`, [tableId],
+  )
+  return { created: false, config: existing!.table_config }
+}
+
+/** Games that should be running but have no room recorded yet: tournament
+ * tables just seated, and launches cut short by a crash. Tournaments
+ * themselves have no room; their tables do. */
+export async function tablesToLaunch(pool: Pool): Promise<string[]> {
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT s.id FROM sngs s
+     WHERE s.starts_at IS NULL
+       AND (s.status = 'starting'
+         OR (s.status = 'running' AND NOT EXISTS (SELECT 1 FROM room_registry rr WHERE rr.sng_id = s.id::text)))
+     ORDER BY s.created_at`,
+  )
+  return rows.map(r => r.id)
 }
 
 export async function completeRoom(pool: Pool, tableId: string): Promise<void> {

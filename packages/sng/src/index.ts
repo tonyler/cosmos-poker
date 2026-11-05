@@ -29,6 +29,7 @@ export {
   assignSeats,
   recordResults,
   registerRoom,
+  tablesToLaunch,
   completeRoom,
   failRoom,
   cancelEmptySngs,
@@ -37,5 +38,5 @@ export {
   activeConflict,
   unregisterAll,
 } from './sng.js'
-export { createTournament, tickTournaments, TOURNAMENT_PLAYERS, TABLE_SIZE } from './tournament.js'
+export { createTournament, tickTournaments, payoutSplit, TOURNAMENT_PLAYERS, TABLE_SIZE } from './tournament.js'
 export * from './types.js'

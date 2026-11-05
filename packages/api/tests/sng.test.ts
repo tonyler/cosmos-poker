@@ -35,8 +35,8 @@ afterAll(async () => {
   await pool.end()
 })
 
-describe('POST /api/sngs/:id/register — launchRoom failure', () => {
-  it('gateway call throws → SNG moves to needs_review, players remain charged, no room', async () => {
+describe('POST /api/sngs/:id/register — gateway unreachable', () => {
+  it('the game stays running and its room stays recorded, for the gateway to start', async () => {
     // Reset state for this test
     await pool.query(`DELETE FROM sng_registrations WHERE sng_id = $1`, [SNG_ID])
     await pool.query(`DELETE FROM room_registry WHERE table_id = $1`, [SNG_ID])
@@ -45,7 +45,7 @@ describe('POST /api/sngs/:id/register — launchRoom failure', () => {
     await pool.query(`DELETE FROM ledger_entries WHERE user_id IN (SELECT id FROM users WHERE telegram_id IN ($1, $2))`, [TG_A, TG_B])
     await pool.query(`DELETE FROM users WHERE telegram_id IN ($1, $2)`, [TG_A, TG_B])
 
-    // App with a gateway that always fails — tests the retry-then-needs_review path
+    // App with a gateway that always fails (down for a restart, say)
     const app = await buildApp(makeConfig(databaseUrl, redisUrl), {
       onSngStarted: async () => { throw new Error('gateway down') },
       turnTimeoutMs: 30_000,
@@ -79,7 +79,7 @@ describe('POST /api/sngs/:id/register — launchRoom failure', () => {
     })
     expect(r1.statusCode).toBe(200)
 
-    // Register user B — fills the SNG, triggers launchRoom which fails all 3 retries.
+    // Register user B — fills the SNG and launches it; the gateway call fails.
     // Registration itself succeeded, so the endpoint still returns 200.
     const r2 = await app.inject({
       method: 'POST',
@@ -89,23 +89,19 @@ describe('POST /api/sngs/:id/register — launchRoom failure', () => {
     expect(r2.statusCode).toBe(200)
     expect(JSON.parse(r2.payload).started).toBe(true)
 
-    // SNG must be needs_review — gateway was unreachable and all retries exhausted
+    // Nothing is paused: the room is recorded, and the gateway starts every
+    // recorded room it isn't running (see startMissingRooms).
     const { rows: [sngRow] } = await pool.query(`SELECT status FROM sngs WHERE id = $1`, [SNG_ID])
-    expect(sngRow.status).toBe('needs_review')
+    expect(sngRow.status).toBe('running')
+    const { rows: regRows } = await pool.query(`SELECT status FROM room_registry WHERE table_id = $1`, [SNG_ID])
+    expect(regRows.map(r => r.status)).toEqual(['running'])
 
-    // Both registrations still exist — players ARE charged; no auto-refund
+    // Both players are in, charged once.
     const { rows: regs } = await pool.query(
       `SELECT * FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL`,
       [SNG_ID],
     )
     expect(regs).toHaveLength(2)
-
-    // No live in-memory room exists (gateway never got the call)
-    // We can only verify via room_registry — it was written, then marked needs_review
-    const { rows: regRows } = await pool.query(`SELECT status FROM room_registry WHERE table_id = $1`, [SNG_ID])
-    if (regRows.length > 0) {
-      expect(regRows[0].status).toBe('needs_review')
-    }
 
     await app.close()
   })
