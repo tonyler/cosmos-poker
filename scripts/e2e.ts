@@ -419,7 +419,7 @@ describe('Part 3: end-to-end invariants', () => {
     expect(dupes).toHaveLength(0)
   })
 
-  it('kill gateway mid-hand (no history): recovery moves room to needs_review, SNG stays running', async () => {
+  it('kill gateway mid-hand (no history): recovery resumes the room from its snapshot', async () => {
     const { sngId, token1, token2 } = await bootstrapSng()
     await registerBoth(sngId, token1, token2)
 
@@ -442,11 +442,12 @@ describe('Part 3: end-to-end invariants', () => {
     await recoverRooms(pool, freshRedis, freshSvc, silentLogger, gateway)
     await freshRedis.quit()
 
-    // No hand_history → needs_review (not silently lost)
+    // Every room saves a snapshot when it is created: the game resumes.
+    expect(gateway.getRoom(sngId)).toBeDefined()
     const { rows: [rrAfter] } = await pool.query<{ status: string }>(
       `SELECT status FROM room_registry WHERE table_id = $1`, [sngId],
     )
-    expect(rrAfter!.status).toBe('needs_review')
+    expect(rrAfter!.status).toBe('running')
 
     // SNG must remain 'running' (not silently finished or wiped)
     const { rows: [sngRow] } = await pool.query<{ status: string }>(

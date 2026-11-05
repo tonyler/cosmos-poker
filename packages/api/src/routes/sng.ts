@@ -117,38 +117,10 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { poo
       }
 
       const body = (request.body ?? {}) as { buyInAtom?: unknown; addBots?: unknown; maxPlayers?: unknown; startsAt?: unknown }
-      // One active table per user: block only if there's an actually-running room
-      // (sngs.status='running' with no live room_registry entry doesn't count)
-      const { rows: active } = await pool.query(
-        `SELECT 1 FROM sng_registrations r
-         JOIN sngs s ON s.id = r.sng_id
-         WHERE r.user_id = $1
-           AND r.unregistered_at IS NULL
-           AND (
-             -- Open lobby: still filling seats (a tournament never blocks a table)
-             (s.status = 'registering' AND s.starts_at IS NULL)
-             -- Starting/running: only block if a live room actually exists
-             OR (s.status = 'starting' AND EXISTS (
-               SELECT 1 FROM room_registry rr
-               WHERE rr.sng_id = s.id::text AND rr.status = 'running'
-             ))
-             OR (s.status = 'running' AND r.finish_place IS NULL AND EXISTS (
-               SELECT 1 FROM room_registry rr
-               WHERE rr.sng_id = s.id::text AND rr.status = 'running'
-             ))
-           )
-         LIMIT 1`,
-        [userId],
-      )
-      if (active.length > 0 && body.startsAt === undefined) {
-        return reply.status(409).send({ error: 'You already have an active table' })
-      }
-
       const startsAt = typeof body.startsAt === 'string' ? new Date(body.startsAt) : null
-      if (startsAt) {
-        const conflict = await sng.activeConflict(pool, userId, 'tournament')
-        if (conflict) return reply.status(409).send({ error: conflict })
-      }
+      // The same rule register() applies, checked first so nothing is created.
+      const conflict = await sng.activeConflict(pool, userId, body.startsAt !== undefined ? 'tournament' : 'table')
+      if (conflict) return reply.status(409).send({ error: conflict })
       if (body.startsAt !== undefined && (!startsAt || Number.isNaN(startsAt.getTime()))) {
         return reply.status(400).send({ error: 'startsAt must be an ISO date' })
       }
@@ -180,8 +152,17 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { poo
         ? await sng.createTournament(pool, buyInUatom, startsAt)
         : await sng.createSngWithBuyIn(pool, buyInUatom, { allowBots: addBots, maxPlayers })
       publishEvent?.('poker:sng:created', { sngId: created.id })
-      // Auto-register the creator so the 409 check blocks duplicate tables
-      await sng.register(pool, created.id, userId)
+      // Auto-register the creator. If that fails (a concurrent join, funds),
+      // nobody is in the new game: cancel it rather than leave it listed.
+      try {
+        await sng.register(pool, created.id, userId)
+      } catch (e) {
+        await sng.cancelSng(pool, created.id).catch(() => {})
+        if (e instanceof SngError) {
+          return reply.status(e.code === 'INSUFFICIENT_BALANCE' ? 402 : 409).send({ error: e.message, code: e.code })
+        }
+        throw e
+      }
       publishEvent?.('poker:sng:seat_filled', { sngId: created.id })
       if (addBots) publishEvent?.('poker:free-bots:fill', { sngId: created.id })
       const detail = await sng.getSng(pool, created.id)

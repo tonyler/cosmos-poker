@@ -246,3 +246,19 @@ describe('payoutSplit', () => {
     expect(places(36)).toEqual([5000, 3000, 2000])
   })
 })
+
+describe('table conflicts during a tournament', () => {
+  it('a player still in a running tournament cannot join a table; once out, they can', async () => {
+    const { t, users } = await tournamentWith(7)
+    await tickTournaments(pool, { now: later() })
+    const [a] = await tables(t.id)
+    const seats = await assignSeats(pool, a!.id)
+    const table = await createSngWithBuyIn(pool, 0n)
+    const alive = users.find(u => !seats.some(s => s.user_id === u.id))!
+    await expect(register(pool, table.id, alive.id)).rejects.toMatchObject({ code: 'ACTIVE_TABLE', message: 'You are still in a tournament' })
+
+    const out = seats.at(-1)!.user_id
+    await markEliminated(pool, a!.id, out, seats.length)
+    await expect(register(pool, table.id, out)).resolves.toEqual({ started: false })
+  })
+})

@@ -308,18 +308,21 @@ export async function activeConflict(
   kind: 'table' | 'tournament',
   exceptSngId?: string,
 ): Promise<string | null> {
-  const { rows } = await db.query(
-    `SELECT 1
+  // A tournament you're still in once it runs counts as a table too: its next
+  // round can deal you in at any moment.
+  const { rows } = await db.query<{ tournament: boolean }>(
+    `SELECT s.starts_at IS NOT NULL AS tournament
      FROM sng_registrations r
      JOIN sngs s ON s.id = r.sng_id
      WHERE r.user_id = $1 AND r.sng_id IS DISTINCT FROM $2 AND r.unregistered_at IS NULL
-       AND (s.starts_at IS NOT NULL) = $3
+       AND ((s.starts_at IS NOT NULL) = $3 OR (NOT $3 AND s.status = 'running'))
        AND (s.status IN ('registering', 'starting') OR (s.status = 'running' AND r.finish_place IS NULL))
      LIMIT 1`,
     [userId, exceptSngId ?? null, kind === 'tournament'],
   )
   if (rows.length === 0) return null
-  return kind === 'tournament' ? 'You are already in a tournament' : 'You already have an active table'
+  if (kind === 'tournament') return 'You are already in a tournament'
+  return rows[0]!.tournament ? 'You are still in a tournament' : 'You already have an active table'
 }
 
 /** Leave every game that hasn't started yet (used on self-exclusion). */
@@ -553,9 +556,9 @@ export async function assignSeats(pool: Pool, sngId: string): Promise<SngRegistr
       assigned.push(rowToRegistration({ ...reg, seat_index: i }))
     }
 
-    // Transition to 'running'
+    // Transition to 'running' (a tournament table's clock starts here)
     await client.query(
-      `UPDATE sngs SET status = 'running' WHERE id = $1`,
+      `UPDATE sngs SET status = 'running', started_at = COALESCE(started_at, now()) WHERE id = $1`,
       [sngId],
     )
 
@@ -735,11 +738,13 @@ export async function registerRoom(
 
 /** Games that should be running but have no room recorded yet: tournament
  * tables just seated, and launches cut short by a crash. Tournaments
- * themselves have no room; their tables do. */
+ * themselves have no room; their tables do. Only recent games: an old one in
+ * this state predates room records and is left for a person to look at. */
 export async function tablesToLaunch(pool: Pool): Promise<string[]> {
   const { rows } = await pool.query<{ id: string }>(
     `SELECT s.id FROM sngs s
      WHERE s.starts_at IS NULL
+       AND s.created_at > now() - interval '1 hour'
        AND (s.status = 'starting'
          OR (s.status = 'running' AND NOT EXISTS (SELECT 1 FROM room_registry rr WHERE rr.sng_id = s.id::text)))
      ORDER BY s.created_at`,
