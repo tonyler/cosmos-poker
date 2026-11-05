@@ -46,6 +46,9 @@ export interface AppExtras {
 
 export async function buildApp(config: Config, extras?: AppExtras): Promise<FastifyInstance> {
   const fastify = Fastify({
+    // Production sits behind nginx on the same machine: take the client's
+    // address from X-Forwarded-For, but only when the proxy is local.
+    trustProxy: 'loopback',
     logger: {
       level: config.LOG_LEVEL,
       redact: {
@@ -89,7 +92,7 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
       return reply.status(400).send({ error: 'Validation failed', issues: error.flatten() })
     }
     if (error instanceof sng.SngError) {
-      request.log.warn({ code: error.code, message: error.message }, 'Tournament request rejected')
+      request.log.warn({ code: error.code, message: error.message }, 'Table request rejected')
       return reply.status(400).send({ error: error.message, code: error.code })
     }
     // Fastify wraps validation errors with statusCode
@@ -101,7 +104,7 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
   })
 
   // ── Routes ────────────────────────────────────────────────────────────────
-  await fastify.register(healthRoutes)
+  await fastify.register(healthRoutes, { pool: sngPool })
   await fastify.register(sessionRoutes, { appConfig: config })
   await fastify.register(meRoutes, { appConfig: config, pool: sngPool })
   await fastify.register(ledgerRoutes)

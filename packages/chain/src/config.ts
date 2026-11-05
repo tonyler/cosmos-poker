@@ -5,11 +5,9 @@ const schema = z.object({
   DEPOSIT_ADDRESS: z.string().min(1),
   DATABASE_URL: z.string().url(),
   REDIS_URL: z.string().url(),
-  // Incoming-transfer searches are bounded by the durable cursor, so polling
-  // once per minute is sufficient and avoids per-block RPC load.
-  POLL_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
-  BATCH_SIZE: z.coerce.number().int().positive().default(20),
-  BATCH_DELAY_MS: z.coerce.number().int().nonnegative().default(200),
+  // About one Cosmos block. Each poll is one getHeight plus one indexed
+  // search, so this costs little and credits a deposit within seconds.
+  POLL_INTERVAL_MS: z.coerce.number().int().positive().default(6_000),
   // Withdrawal worker
   MIN_WITHDRAWAL_UATOM: z.coerce.number().int().positive().default(20_000),
   WITHDRAWAL_FEE_UATOM: z.coerce.number().int().nonnegative().default(2_500),

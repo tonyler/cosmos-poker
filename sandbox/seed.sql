@@ -5,9 +5,9 @@
 -- Change values freely; `sb reset` (or deactivating this row) reseeds.
 
 INSERT INTO sng_templates
-  (name, buyin_uatom, fee_uatom, max_players, max_per_table, starting_chips, blind_structure, payout_structure, active)
+  (name, buyin_uatom, fee_uatom, max_players, starting_chips, blind_structure, payout_structure, active)
 SELECT
-  'Sandbox default', 1000000, 0, 2, 6, 1500,
+  'Sandbox default', 1000000, 0, 2, 1500,
   '[{"level":0,"smallBlind":10,"bigBlind":20,"ante":0,"durationMs":180000},
     {"level":1,"smallBlind":15,"bigBlind":30,"ante":0,"durationMs":180000},
     {"level":2,"smallBlind":25,"bigBlind":50,"ante":0,"durationMs":180000},

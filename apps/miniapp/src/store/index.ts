@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Screen, WsStatus, ClientView, MeResponse, WsEvent, ActionType } from '../types.js'
+import type { Screen, WsStatus, ClientView, MeResponse } from '../types.js'
 
 interface AppStore {
   // Auth (in memory only)
@@ -22,14 +22,8 @@ interface AppStore {
   // immediately become usable again without waiting for another state frame.
   actionResultVersion: number
 
-  // Animation queue (event-driven)
-  pendingEvents: WsEvent[]
-
   // Toast
   toast: { message: string; id: number } | null
-
-  // Pre-action
-  preAction: ActionType | null
 
   // Hand awards — scoped to a specific hand so stale awards from a previous
   // hand never accidentally re-surface after the popup dismisses.
@@ -47,7 +41,6 @@ interface AppStore {
   // Persistent game log (append-only, survives hand transitions)
   gameLog: string[]
   addLogEntry: (entry: string) => void
-  clearGameLog: () => void
 
   // Actions
   setToken: (token: string) => void
@@ -58,13 +51,9 @@ interface AppStore {
   replaceView: (view: ClientView, seq: number) => void
   setWsStatus: (status: WsStatus) => void
   acknowledgeAction: () => void
-  addEvent: (event: WsEvent) => void
-  consumeEvents: () => WsEvent[]
   showToast: (message: string) => void
   clearToast: () => void
-  setPreAction: (action: ActionType | null) => void
   addHandAward: (userId: string, amount: number, handNumber: number, handName?: string, reason?: string) => void
-  clearHandAwards: () => void
   clearHandAwardsForHand: (handNumber: number) => void
   setShowdownActive: (active: boolean) => void
 }
@@ -80,9 +69,7 @@ export const useStore = create<AppStore>((set, get) => ({
   lastSeq: 0,
   wsStatus: 'connecting',
   actionResultVersion: 0,
-  pendingEvents: [],
   toast: null,
-  preAction: null,
   handAwards: [],
   handAwardsHandNumber: null,
   showdownActive: false,
@@ -108,8 +95,6 @@ export const useStore = create<AppStore>((set, get) => ({
     view: null,
     lastSeq: 0,
     actionResultVersion: 0,
-    pendingEvents: [],
-    preAction: null,
     handAwards: [],
     handAwardsHandNumber: null,
     showdownActive: false,
@@ -139,19 +124,8 @@ export const useStore = create<AppStore>((set, get) => ({
   setWsStatus: (wsStatus) => set({ wsStatus }),
   acknowledgeAction: () => set((state) => ({ actionResultVersion: state.actionResultVersion + 1 })),
 
-  addEvent: (event) =>
-    set((state) => ({ pendingEvents: [...state.pendingEvents, event] })),
-
-  consumeEvents: () => {
-    const events = get().pendingEvents
-    set({ pendingEvents: [] })
-    return events
-  },
-
   showToast: (message) => set({ toast: { message, id: Date.now() } }),
   clearToast: () => set({ toast: null }),
-
-  setPreAction: (preAction) => set({ preAction }),
 
   addHandAward: (userId, amount, handNumber, handName, reason) =>
     set((state) => {
@@ -165,8 +139,6 @@ export const useStore = create<AppStore>((set, get) => ({
       }
     }),
 
-  clearHandAwards: () => set({ handAwards: [], handAwardsHandNumber: null, showdownActive: false }),
-
   clearHandAwardsForHand: (handNumber) =>
     set((state) => state.handAwardsHandNumber === handNumber
       ? { handAwards: [], handAwardsHandNumber: null, showdownActive: false }
@@ -179,6 +151,4 @@ export const useStore = create<AppStore>((set, get) => ({
 
   addLogEntry: (entry) =>
     set((state) => ({ gameLog: [...state.gameLog, entry] })),
-
-  clearGameLog: () => set({ gameLog: [] }),
 }))

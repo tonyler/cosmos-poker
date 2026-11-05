@@ -2,12 +2,11 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { motion } from 'framer-motion'
 import { useStore } from '../store/index.js'
 import { api } from '../lib/api.js'
-import { formatAtom } from '../lib/atoms.js'
-import { AtomLogo } from '../components/ui/AtomLogo.js'
+import { ordinal } from '../lib/atoms.js'
+import { Atom, Button } from '../components/ui/kit.js'
 import type { SngInfo } from '../types.js'
 import { T } from '../lib/tokens.js'
 
-const PLACE_LABELS = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th']
 const PLACE_COLORS = ['#f59e0b', '#9ca3af', '#92400e', '#6b7280', '#4b5563', '#374151']
 const MEDAL_BG = [
   'linear-gradient(135deg, #f59e0b, #fcd34d)',
@@ -63,13 +62,11 @@ export function Result() {
     api.me(token).then(setMe).catch(() => {})
   }
 
-  const eventSettlement = sng?.tournamentType === 'event' && sng.status === 'finished'
-  const placements = eventSettlement ? [] : view?.finishPlacements ?? []
+  const placements = view?.finishPlacements ?? []
   const myUserId = view?.myUserId
 
   const myPlacement = placements.find((p) => p.userId === myUserId)
-  const myPlace = eventSettlement ? sng.myFinishPlace ?? null : myPlacement?.place ?? null
-  const placeLabel = (place: number) => PLACE_LABELS[place - 1] ?? `#${place}`
+  const myPlace = myPlacement?.place ?? null
 
   return (
     <div
@@ -81,7 +78,7 @@ export function Result() {
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'flex-start',
-        background: '#0d0b1e',
+        background: T.base,
         padding: '28px 24px 40px',
         paddingBottom: 'max(40px, calc(env(safe-area-inset-bottom) + 24px))',
         gap: 24,
@@ -109,17 +106,12 @@ export function Result() {
         </div>
       ) : (
         <div style={{ fontFamily: T.syne, fontSize: 24, fontWeight: 800, color: T.textPrimary, textAlign: 'center' }}>
-          {myPlace ? `You finished ${placeLabel(myPlace)}` : 'Tournament Over'}
+          {myPlace ? `You finished ${ordinal(myPlace)}` : 'Game over'}
         </div>
       )}
 
-      {/* Placements list */}
-      {eventSettlement && myPlace !== null && (
-        <div style={{ fontFamily: T.syne, fontSize: 13, color: T.textSecondary, textAlign: 'center' }}>
-          {sng.myPayoutUatom && BigInt(sng.myPayoutUatom) > 0n
-            ? `Prize: ${formatAtom(sng.myPayoutUatom)} ATOM`
-            : 'Thanks for playing'}
-        </div>
+      {settlementComplete && sng.myPayoutUatom && BigInt(sng.myPayoutUatom) > 0n && (
+        <Atom uatom={sng.myPayoutUatom} size={20} free={false} />
       )}
       <div
         style={{
@@ -163,35 +155,19 @@ export function Result() {
                     {playerName}
                   </div>
                   <div style={{ fontFamily: T.syne, fontSize: 12, fontWeight: 700, color: PLACE_COLORS[p.place - 1] ?? T.textDim }}>
-                    {placeLabel(p.place)}
+                    {ordinal(p.place)}
                   </div>
                 </div>
               </div>
 
-              {(() => {
-                const payout = sng?.payouts?.find((pay) => pay.place === p.place)
-                if (payout) return (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <AtomLogo size={12} style={{ color: T.textAmber } as React.CSSProperties} />
-                    <span style={{ fontFamily: T.mono, fontSize: 12, fontWeight: 700, color: T.textAmber }}>
-                      +{formatAtom(payout.amountUatom)}
-                    </span>
-                  </div>
-                )
-                return <span style={{ fontFamily: T.syne, fontSize: 13, color: T.textDim }}>-</span>
-              })()}
             </div>
           )
         })}
       </div>
 
-      <button
-        onClick={handleBackToLobby}
-        disabled={!settlementComplete}
-        style={{ width: '100%', maxWidth: 320, minHeight: 48, borderRadius: 12, border: '1px solid rgba(167,139,250,0.6)', background: '#24134e', color: '#fff', fontSize: 13, fontFamily: T.syne, fontWeight: 700, cursor: settlementComplete ? 'pointer' : 'default', opacity: settlementComplete ? 1 : 0.5 }}
-      >
-        {settlementComplete ? 'Back to Lobby' : 'Finalizing results…'}
-      </button>
+      <div style={{ display: 'flex', width: '100%', maxWidth: 320 }}>
+        <Button onClick={handleBackToLobby} disabled={!settlementComplete}>{settlementComplete ? 'Back to lobby' : 'Finalizing…'}</Button>
+      </div>
     </div>
   )
 }

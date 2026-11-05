@@ -11,7 +11,7 @@ export async function handleSngs(
   const openSngs = await sng.listOpenSngs(pool)
 
   if (openSngs.length === 0) {
-    await ctx.reply('No open tournaments right now. Check back soon!')
+    await ctx.reply('No open tables.')
     return
   }
 
@@ -28,7 +28,7 @@ export async function handleSngs(
     },
   ])
 
-  await ctx.reply(`Open tournaments:\n\n${lines.join('\n')}`, {
+  await ctx.reply(`Open tables:\n\n${lines.join('\n')}`, {
     reply_markup: { inline_keyboard: keyboard },
   })
 }

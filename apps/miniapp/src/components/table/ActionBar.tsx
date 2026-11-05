@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import type { ActionType, ClientView, LegalAction, WsStatus } from '../../types.js'
-import { PreActionBar } from './PreActionBar.js'
 
 
 interface ActionBarProps {
@@ -9,6 +8,7 @@ interface ActionBarProps {
   wsStatus: WsStatus
   onAction: (action: ActionType, amount?: number) => boolean
   onExitAfterBust?: () => void
+  onBack?: () => void
   seq: number
   actionResultVersion?: number
 }
@@ -48,8 +48,16 @@ function SliderPanel({ legalAction, potTotal, onConfirm, onCancel }: SliderPanel
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.15, ease: 'easeOut' }}
       style={{
+        // Floats over the bottom of the felt: opening it must not resize the table.
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        bottom: '100%',
+        zIndex: 50,
         padding: '12px 16px',
-        background: 'rgba(26, 16, 96, 0.9)',
+        background: 'rgba(22, 14, 78, 0.97)',
+        backdropFilter: 'blur(8px)',
+        borderRadius: '16px 16px 0 0',
         borderTop: '1px solid rgba(167, 139, 250, 0.2)',
       }}
     >
@@ -174,7 +182,7 @@ function SliderPanel({ legalAction, potTotal, onConfirm, onCancel }: SliderPanel
   )
 }
 
-export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, seq, actionResultVersion = 0 }: ActionBarProps) {
+export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, seq, actionResultVersion = 0 }: ActionBarProps) {
   const [expandedAction, setExpandedAction] = useState<ActionType | null>(null)
   const [pending, setPending] = useState(false)
   const [foldPrimed, setFoldPrimed] = useState(false)
@@ -214,8 +222,16 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, seq, acti
 
   const isMyTurn = view.actingUserId === view.myUserId
   const isConnected = wsStatus === 'connected'
-  const myStatus = view.players.find(p => p.userId === view.myUserId)?.status
+  const me = view.players.find(p => p.userId === view.myUserId)
+  // The engine marks the winner eliminated too; they're about to see the result screen.
+  const myStatus = me?.status === 'eliminated' && me.finishPlace === 1 ? 'won' : me?.status
   const pot = view.potTotal
+  // All-in lives in the bet/raise panel. When a short stack can't make a
+  // minimum raise there's no panel, so all-in gets its own button.
+  // When calling already puts the player all-in, Call says it all.
+  const canSize = view.legalActions.some((la) => la.action === 'bet' || la.action === 'raise')
+  const callAmount = view.legalActions.find((la) => la.action === 'call')?.minAmount ?? 0
+  const buttons = view.legalActions.filter((la) => la.action !== 'allin' || (!canSize && (la.minAmount ?? 0) > callAmount))
 
   // A busted player can leave immediately, even if the socket has since dropped.
   if (myStatus === 'eliminated') {
@@ -233,17 +249,19 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, seq, acti
     )
   }
 
+  // The game is over and I won: the result screen is on its way.
+  if (myStatus === 'won') return null
+
   // Disconnected state
   if (!isConnected) {
     return (
       <div
         data-testid="action-bar-disconnected"
         style={{
-          padding: '12px 16px',
+          height: '100%',
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
-          minHeight: 64,
           borderTop: '1px solid rgba(255,255,255,0.1)',
         }}
       >
@@ -261,19 +279,29 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, seq, acti
     )
   }
 
-  // No buttons when folded
-  if (myStatus === 'folded') {
-    return <div style={{ minHeight: 64 }} />
+  // Missed too many turns: one button to come back.
+  if (view.sittingOut && onBack) {
+    return (
+      <div data-testid="action-bar" style={{ height: '100%', display: 'flex', alignItems: 'center', padding: '0 12px', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+        <button
+          data-testid="im-back"
+          onClick={onBack}
+          style={{ flex: 1, minHeight: 48, borderRadius: 12, border: 'none', background: '#7c3aed', color: '#fff', fontSize: 14, fontFamily: 'Syne, sans-serif', fontWeight: 800, cursor: 'pointer' }}
+        >
+          I'm back
+        </button>
+      </div>
+    )
   }
 
-  // Pre-action bar when it's not our turn
-  if (!isMyTurn) {
-    return <PreActionBar />
+  // Keep the bar's height so the table doesn't jump between turns.
+  if (myStatus === 'folded' || !isMyTurn) {
+    return null
   }
 
   // Main action bar
   return (
-    <div data-testid="action-bar" style={{ borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+    <div data-testid="action-bar" style={{ position: 'relative', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
       <AnimatePresence>
         {expandedAction && (
           <SliderPanel
@@ -309,7 +337,7 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, seq, acti
           >
             Action sent…
           </div>
-        ) : view.legalActions.filter((la) => la.action !== 'allin').map((la) => {
+        ) : buttons.map((la) => {
           const { action, minAmount } = la
           const isFold = action === 'fold'
           const label = isFold

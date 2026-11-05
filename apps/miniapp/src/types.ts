@@ -51,6 +51,8 @@ export interface ClientView {
   transitionEndsAt: number | null
   street: Street
   legalActions: LegalAction[]
+  /** My turns are being played for me (check or fold) until I'm back. */
+  sittingOut?: boolean
   minRaise: number
   blindLevel: BlindLevel
   buttonSeat: number
@@ -69,18 +71,18 @@ export interface SngInfo {
   botsEnabled?: boolean
   maxPlayers: number
   registeredCount: number
-  status: 'open' | 'checkin' | 'starting' | 'running' | 'finished' | 'cancelled' | 'needs_review'
+  status: 'open' | 'starting' | 'running' | 'finished' | 'cancelled' | 'needs_review'
   myRegistered?: boolean
-  myCheckedIn?: boolean
   myFinishPlace?: number | null
   myPayoutUatom?: string
-  tournamentType?: 'sng' | 'event' | 'phase'
-  scheduledStartAt?: string | null
-  checkinOpensAt?: string | null
-  checkinClosesAt?: string | null
-  registrationClosesAt?: string | null
-  organizerUserId?: string | null
-  tournamentProgress?: 'waiting' | 'playing' | 'advanced_waiting' | 'eliminated' | 'finished'
+  /** Set for a tournament. */
+  startsAt?: string | null
+  /** Set for a tournament table: its tournament. */
+  parentId?: string | null
+  /** In a tournament: the table this player is at right now. */
+  myTableId?: string | null
+  /** In a tournament: tables still playing this round. */
+  tablesLeft?: number
   payouts?: { place: number; amountUatom: string }[]
 }
 
@@ -106,14 +108,6 @@ export interface WithdrawalRow {
   toAddress: string
   status: string
   txhash?: string
-  createdAt: string
-}
-
-export interface LedgerEntry {
-  id: string
-  type: string
-  label: string
-  amountUatom: string
   createdAt: string
 }
 

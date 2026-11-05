@@ -1,5 +1,6 @@
 // @ts-ignore - pokersolver has no great types
 import pokersolver from 'pokersolver'
+import { SIT_OUT_AFTER } from './table.js'
 // @ts-ignore
 const { Hand } = pokersolver
 
@@ -133,6 +134,7 @@ export function getViewFor(state: TableState, userId: string): ClientView {
     transitionEndsAt: state.transition?.deadline ?? null,
     street: state.street,
     legalActions: getLegalActions(state, userId),
+    sittingOut: (state.players.find(p => p.userId === userId)?.missedTurns ?? 0) >= SIT_OUT_AFTER,
     minRaise: state.minRaise,
     blindLevel: currentBlindLevel,
     buttonSeat: state.buttonSeat,

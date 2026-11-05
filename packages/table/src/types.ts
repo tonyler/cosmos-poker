@@ -33,6 +33,8 @@ export interface PlayerState {
   totalInvested: number // chips put in this entire hand
   finishPlace?: number
   bustStartingStack?: number  // for ordering simultaneous busts
+  /** Turns in a row this player let time run out. At SIT_OUT_AFTER they sit out. */
+  missedTurns?: number
 }
 
 export interface Pot {
@@ -133,6 +135,8 @@ export interface ClientView {
   transitionEndsAt: number | null
   street: Street
   legalActions: LegalAction[]
+  /** I missed too many turns: my turns are played instantly (check or fold) until I'm back. */
+  sittingOut: boolean
   minRaise: number
   blindLevel: BlindLevel
   buttonSeat: number

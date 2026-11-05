@@ -4,6 +4,7 @@ interface TimerRingProps {
   deadline: number | null
   timeoutMs: number
   size?: number
+  showSeconds?: boolean
 }
 
 function ringColor(fraction: number): string {
@@ -12,7 +13,7 @@ function ringColor(fraction: number): string {
   return '#ef4444'
 }
 
-export function TimerRing({ deadline, timeoutMs, size = 48 }: TimerRingProps) {
+export function TimerRing({ deadline, timeoutMs, size = 48, showSeconds = true }: TimerRingProps) {
   const [remaining, setRemaining] = useState<number>(() =>
     deadline ? Math.max(0, deadline - Date.now()) : timeoutMs,
   )
@@ -76,7 +77,7 @@ export function TimerRing({ deadline, timeoutMs, size = 48 }: TimerRingProps) {
         fill="#fff"
         style={{ transform: `rotate(90deg)`, transformOrigin: `${size / 2}px ${size / 2}px` }}
       >
-        {deadline ? secsLeft : ''}
+        {deadline && showSeconds ? secsLeft : ''}
       </text>
     </svg>
   )

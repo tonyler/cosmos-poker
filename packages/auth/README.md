@@ -81,6 +81,5 @@ cd packages/auth
 pnpm test
 ```
 
-Tests use [Testcontainers](https://testcontainers.com/) — Docker must be running.
-The `initdata` tests are pure (no containers).
-The `session` tests spin up a `redis:7-alpine` container automatically.
+The `initdata` tests are pure. The `session` tests start a Redis container (Docker), or use
+`TEST_REDIS_URL`; `sandbox/sb test --all` sets it for you.

@@ -36,6 +36,8 @@ describe('Health routes', () => {
     expect(body.checks.every((c: { ok: boolean }) => c.ok)).toBe(true)
     // solvency is null when RPC_URL is not configured (test env)
     expect('solvency' in body).toBe(true)
+    // The watcher has never polled here: cursor present, no heartbeat yet
+    expect(body.watcher).toMatchObject({ lastHeight: 0, polledAt: null })
   })
 })
 
@@ -57,8 +59,8 @@ describe('BigInt serialization — SNG routes', () => {
       ON CONFLICT DO NOTHING
     `)
     await pool.query(`
-      INSERT INTO sngs (id, template_id, prize_pool_uatom, tournament_type)
-      VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 9999999999999, 'sng')
+      INSERT INTO sngs (id, template_id, prize_pool_uatom)
+      VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 9999999999999)
       ON CONFLICT DO NOTHING
     `)
   })
@@ -103,26 +105,27 @@ describe('BigInt serialization — SNG routes', () => {
 // ─── Rate limiting ────────────────────────────────────────────────────────────
 
 describe('Rate limiting', () => {
-  it('POST /api/session returns 429 after 10 requests from the same IP', async () => {
-    // Use a fresh app so its in-memory rate-limit bucket starts empty
+  const loginCodes = async (telegramIds: number[]) => {
+    // A fresh app so its in-memory rate-limit bucket starts empty. Every
+    // request arrives from one address, as it does behind nginx.
     const freshApp = await buildTestApp(inject('databaseUrl'), inject('redisUrl'))
-
     const codes: number[] = []
-    for (let i = 0; i < 11; i++) {
-      const res = await freshApp.inject({
-        method: 'POST',
-        url: '/api/session',
-        // Invalid initData (fast path — no db hit needed to trigger the limit)
-        payload: { initData: makeInitData(999_000 + i) },
-      })
+    for (const id of telegramIds) {
+      const res = await freshApp.inject({ method: 'POST', url: '/api/session', payload: { initData: makeInitData(id) } })
       codes.push(res.statusCode)
     }
-
     await freshApp.close()
+    return codes
+  }
 
-    // First 10 succeed (200) or fail auth (401) — never 429
+  it('POST /api/session returns 429 after 10 logins for the same account', async () => {
+    const codes = await loginCodes(Array.from({ length: 11 }, () => 998_001))
     expect(codes.slice(0, 10).every((c) => c !== 429)).toBe(true)
-    // 11th must be rate-limited
     expect(codes[10]).toBe(429)
+  })
+
+  it('many players logging in from one address at once are not limited', async () => {
+    const codes = await loginCodes(Array.from({ length: 40 }, (_, i) => 997_000 + i))
+    expect(codes.filter((c) => c === 429)).toHaveLength(0)
   })
 })

@@ -8,9 +8,8 @@
  * (or)   tsx scripts/preflight.ts
  */
 
-import { StargateClient, DirectSecp256k1HdWallet } from '@cosmjs/stargate' // resolved through packages/chain deps
-// We resolve all chain deps through relative imports so tsx can find them
-// without needing @poker/* in root node_modules.
+import { StargateClient } from '@cosmjs/stargate'
+import { DirectSecp256k1HdWallet } from '@cosmjs/proto-signing'
 import { loadConfig } from '../packages/chain/src/config.js'
 import { Redis } from 'ioredis'
 import pg from 'pg'

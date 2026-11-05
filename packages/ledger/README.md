@@ -16,37 +16,17 @@ docker compose up -d postgres
 
 ## Running tests
 
-Tests use [Testcontainers](https://testcontainers.com/) to spin up a real
-Postgres instance automatically — no manual setup required. Docker must be
-running.
-
 ```bash
 cd packages/ledger
-pnpm test
+pnpm test        # Postgres via Testcontainers (Docker)
 ```
 
-To watch during development:
-
-```bash
-pnpm test:watch
-```
+No Docker? `sandbox/sb test --all` runs every suite against the sandbox's Postgres and Redis (see `scripts/test-stack.ts`).
 
 ## Manual migration (against your own DB)
 
 ```bash
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/poker \
-  pnpm migrate
-```
-
-Or use the docker-compose test DB on port 5433:
-
-```bash
-# Start it
-docker compose up -d postgres-test
-
-# Migrate
-DATABASE_URL=postgres://postgres:postgres@localhost:5433/ledger_test \
-  pnpm migrate
+DATABASE_URL=postgres://postgres:postgres@localhost:5434/poker pnpm migrate
 ```
 
 ## API

@@ -2,8 +2,8 @@ import { z } from 'zod'
 
 // ── Inbound (client → server) ────────────────────────────────────────────────
 
-export const AuthMsg = z.object({ type: z.literal('auth'), token: z.string() })
-export const ActionMsg = z.object({
+const AuthMsg = z.object({ type: z.literal('auth'), token: z.string() })
+const ActionMsg = z.object({
   type: z.literal('action'),
   tableId: z.string(),
   seq: z.number().int(),
@@ -12,10 +12,12 @@ export const ActionMsg = z.object({
 })
 // Snapshot synchronization: the gateway always returns the current complete
 // view, rather than replaying a potentially incomplete event stream.
-export const ResumeMsg = z.object({ type: z.literal('resume'), tableId: z.string() })
-export const PingMsg = z.object({ type: z.literal('ping') })
+const ResumeMsg = z.object({ type: z.literal('resume'), tableId: z.string() })
+const PingMsg = z.object({ type: z.literal('ping') })
+/** "I'm back" after sitting out. */
+const BackMsg = z.object({ type: z.literal('back'), tableId: z.string() })
 
-export const ClientMessage = z.discriminatedUnion('type', [AuthMsg, ActionMsg, ResumeMsg, PingMsg])
+export const ClientMessage = z.discriminatedUnion('type', [AuthMsg, ActionMsg, ResumeMsg, PingMsg, BackMsg])
 export type ClientMessage = z.infer<typeof ClientMessage>
 
 // ── Outbound (server → client) ───────────────────────────────────────────────
@@ -73,23 +75,6 @@ export interface SngService {
   cancelSng(sngId: string, reason: string): Promise<void>
   completeRoom(tableId: string): Promise<void>
   failRoom(tableId: string): Promise<void>
-}
-
-// ── Tournament hooks (injected into Room when running in MTT mode) ────────────
-
-export interface TournamentHooks {
-  /** Called for each eliminated player; replaces sngService.markEliminated. */
-  onElimination(userId: string, tableId: string): Promise<void>
-  /** Called when this table's engine reaches status==='finished'.
-   *  The gateway/coordinator decides whether to merge or end the tournament. */
-  onTableFinished(tableId: string, winner: { userId: string; chips: number }): Promise<void>
-  /** Called at next_hand boundary after a scheduled removal executes. */
-  onTransferRemoved(transferId: string, userId: string, chips: number): Promise<void>
-  /** Called at next_hand boundary after a scheduled addition executes. */
-  onTransferAdded(transferId: string, userId: string): Promise<void>
-  /** Returns the authoritative wall-clock blind level and when it started (ms).
-   *  All tables in the tournament share a single blind clock stored in the DB. */
-  getBlindLevel(): Promise<{ level: number; levelStartedAt: number }>
 }
 
 // ── Logger interface ──────────────────────────────────────────────────────────

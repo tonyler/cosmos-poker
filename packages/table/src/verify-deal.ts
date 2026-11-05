@@ -27,7 +27,7 @@ export interface VerifyResult {
  * Verify a single hand's shuffle.
  *
  * Accepts either:
- *   - A full tournament event log (verifies the first hand found), or
+ *   - A full game event log (verifies the first hand found), or
  *   - A pre-sliced log for a specific hand.
  *
  * Scopes itself to the events between the first hand_start and the next

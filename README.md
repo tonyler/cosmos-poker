@@ -27,6 +27,11 @@ pnpm start
 
 All three services run in the same terminal; Ctrl-C stops all of them and leaves the Docker containers running.
 
+### Without Docker or Telegram
+
+`sandbox/sb up` runs the whole stack natively and lets you open the miniapp as
+fake users. See `sandbox/README.md`.
+
 ## Required Environment Variables
 
 | Variable | Where used | Required | Notes |
@@ -54,15 +59,13 @@ If a service starts and immediately crashes with a "missing environment variable
 DATABASE_URL=postgres://... pnpm migrate
 ```
 
-## End-to-End Tests (no live chain, no docker required)
+## End-to-End Tests (no live chain)
 
-The e2e suite spins its own ephemeral Postgres + Redis via testcontainers and runs everything in-process.
+The e2e suite runs everything in-process against throwaway Postgres + Redis (testcontainers, or your own servers via `TEST_PG_URL` / `TEST_REDIS_URL`; `sandbox/sb test --all` sets them).
 
 ```bash
 pnpm e2e
 ```
-
-**Test count: 5 tests, all pass.**
 
 Tests cover:
 - Part 2: Full 2-player SNG lifecycle (9 steps: template → register → running → play → payouts → hand history)
@@ -92,7 +95,7 @@ pnpm start
 
 ### Crash recovery
 
-If the gateway process dies mid-tournament, `recoverRooms()` runs on the next startup:
+If the gateway process dies mid-game, `recoverRooms()` runs on the next startup:
 
 - **Hand history exists** → extract placements, call `recordResults` (idempotent), mark room finished
 - **Usable Redis snapshot** → restore the room and resume play
@@ -171,10 +174,9 @@ The community group invite link is `https://t.me/+OSDP7QZHCJVkOGNk`. Its numeric
 
 ---
 
-See `scripts/testnet-walkthrough.md` for the step-by-step manual test procedure.
 
 ## Known Gaps (pre-production)
 
-- **No live chain watcher**: `packages/chain` has a withdrawal worker and deposit watcher, but they are not started by `scripts/start.sh`. The e2e tests credit users directly via SQL to avoid needing a live chain. A production deployment needs to run the chain watcher separately.
+- **Chain services are opt-in locally**: `scripts/start.sh` starts the deposit watcher (and the withdrawal worker when `WITHDRAWAL_MNEMONIC` is set) only with `CHAIN_ENABLED=true` and `RPC_URL`; PM2 (`ecosystem.config.cjs`) always starts the watcher. It polls every `POLL_INTERVAL_MS` (default 6 s, about one block), and `/health` reports its cursor, lag and last poll. The e2e tests credit users directly via SQL.
 - **`needs_review` handling**: ambiguous settlement or withdrawal broadcasts require manual review; alerts must have an operational owner.
 - **Single gateway process**: no horizontal scaling. All rooms live in one process's memory. Snapshots go to Redis every 5 s, which is enough for crash recovery but not for multi-instance deployments.

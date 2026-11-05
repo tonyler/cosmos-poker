@@ -3,7 +3,7 @@ import { inject } from 'vitest'
 import pg from 'pg'
 import * as ledger from '@poker/ledger'
 import { pollOnce } from '../src/watcher.js'
-import { getLastHeight } from '../src/cursor.js'
+import { getLastHeight, getWatcherHealth } from '../src/cursor.js'
 import { noOpLock, silentLogger } from '../src/types.js'
 import type { RpcAdapter, TxData, WatcherDeps } from '../src/types.js'
 
@@ -36,7 +36,6 @@ beforeEach(async () => {
 function makeDeps(txsByHeight: Record<number, TxData[]>, chainHeight: number): WatcherDeps {
   const rpc: RpcAdapter = {
     getHeight: async () => chainHeight,
-    getTxsAtHeight: async (h) => txsByHeight[h] ?? [],
     getIncomingTxs: async (afterHeight, throughHeight) =>
       Object.entries(txsByHeight)
         .filter(([height]) => Number(height) > afterHeight && Number(height) <= throughHeight)
@@ -46,7 +45,7 @@ function makeDeps(txsByHeight: Record<number, TxData[]>, chainHeight: number): W
     rpc,
     pool,
     lock: noOpLock,
-    config: { depositAddress: DEPOSIT_ADDRESS, pollIntervalMs: 0, batchSize: 100, batchDelayMs: 0 },
+    config: { depositAddress: DEPOSIT_ADDRESS, pollIntervalMs: 0 },
     log: silentLogger,
   }
 }
@@ -73,6 +72,14 @@ describe('pollOnce', () => {
     await pool.query(`UPDATE chain_cursor SET last_height = 10`)
     const processed = await pollOnce(makeDeps({}, 10))
     expect(processed).toBe(0)
+  })
+
+  it('records a heartbeat on every poll, even when caught up', async () => {
+    await pool.query(`UPDATE chain_cursor SET last_height = 10, polled_at = NULL`)
+    await pollOnce(makeDeps({}, 10))
+    const health = await getWatcherHealth(pool)
+    expect(health).toMatchObject({ lastHeight: 10, chainHeight: 10, lagBlocks: 0 })
+    expect(health!.polledAt).not.toBeNull()
   })
 
   it('advances cursor after processing blocks', async () => {

@@ -9,13 +9,30 @@ const bodySchema = z.object({
   initData: z.string().min(1),
 })
 
+/** The Telegram account a login is for, read before verification. A forged id
+ * only spends its own budget, and verification still rejects it. */
+export function loginRateLimitKey(req: { body?: unknown; ip: string }): string {
+  const initData = (req.body as { initData?: unknown } | undefined)?.initData
+  if (typeof initData === 'string') {
+    try {
+      const user = JSON.parse(new URLSearchParams(initData).get('user') ?? '') as { id?: unknown }
+      if (typeof user.id === 'number' || typeof user.id === 'string') return `tg:${user.id}`
+    } catch {
+      // fall through to the address
+    }
+  }
+  return `ip:${req.ip}`
+}
+
 export const sessionRoutes: FastifyPluginAsync<{ appConfig: Config }> = async (
   fastify,
   { appConfig },
 ) => {
   /**
    * POST /api/session — verify Telegram initData, upsert user, issue session token.
-   * Rate-limited to 10 req/min per IP.
+   * Rate-limited to 10 req/min per Telegram account. Not per IP: behind nginx
+   * every request comes from the same address, and a tournament start sends
+   * everyone in at once.
    * The 401 reason is logged server-side only — never echoed to the client.
    */
   fastify.post(
@@ -25,7 +42,9 @@ export const sessionRoutes: FastifyPluginAsync<{ appConfig: Config }> = async (
         rateLimit: {
           max: 10,
           timeWindow: '1 minute',
-          keyGenerator: (req) => `ip:${req.ip}`,
+          // After body parsing, so the key can read initData.
+          hook: 'preHandler',
+          keyGenerator: loginRateLimitKey,
         },
       },
     },

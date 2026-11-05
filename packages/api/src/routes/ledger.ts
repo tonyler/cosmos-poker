@@ -31,7 +31,7 @@ export const ledgerRoutes: FastifyPluginAsync = async (fastify) => {
   )
 
   /**
-   * GET /api/ledger?limit=50&cursor=<id>
+   * GET /api/ledger?limit=50&cursor=<id> → { entries, nextCursor }
    * Keyset pagination, newest first. Only returns entries for the calling user.
    */
   fastify.get(
@@ -55,26 +55,30 @@ export const ledgerRoutes: FastifyPluginAsync = async (fastify) => {
         deposit:        'Deposit',
         withdrawal:     'Withdrawal',
         withdrawal_gas: 'Network fee',
-        buyin:          'Table buy-in',
-        payout:         'Tournament winnings',
-        entry_fee:      'Tournament fee',
+        buyin:          'Buy-in',
+        payout:         'Winnings',
+        entry_fee:      'Fee',
         adjustment:     'Balance adjustment',
       }
 
       function labelFor(e: (typeof entries)[number]): string {
-        if (e.reason === 'adjustment' && e.ref_type === 'sng_id' && e.amount_uatom > 0n) return 'Table refund'
+        if (e.reason === 'adjustment' && e.ref_type === 'sng_id' && e.amount_uatom > 0n) return 'Refund'
         if (e.reason === 'adjustment' && e.amount_uatom > 0n) return 'Balance credit'
         if (e.reason === 'adjustment' && e.amount_uatom < 0n) return 'Balance deduction'
         return LABELS[e.reason] ?? e.reason
       }
 
-      return entries.map((e) => ({
-        id: String(e.id),
-        type: e.reason,
-        label: labelFor(e),
-        amountUatom: String(e.amount_uatom),
-        createdAt: e.created_at,
-      }))
+      return {
+        entries: entries.map((e) => ({
+          id: String(e.id),
+          type: e.reason,
+          label: labelFor(e),
+          amountUatom: String(e.amount_uatom),
+          createdAt: e.created_at,
+        })),
+        // A full page may have more behind it; pass this back as ?cursor=.
+        nextCursor: entries.length === limit ? String(entries[entries.length - 1]!.id) : null,
+      }
     },
   )
 }

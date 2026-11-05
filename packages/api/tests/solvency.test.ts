@@ -64,7 +64,7 @@ describe('runSolvencyCheck', () => {
     expect(getLastSolvency()?.ok).toBe(false)
   })
 
-  it('fires notifier when chain balance is higher than ledger (positive drift)', async () => {
+  it('does not alert when the chain holds more than users are owed (positive drift)', async () => {
     await runSolvencyCheck(
       makePool(900_000n, 0n) as any,
       makeBalance(1_000_000n),
@@ -73,9 +73,9 @@ describe('runSolvencyCheck', () => {
       silentLog as any,
       notifyFn,
     )
-    expect(notifyFn).toHaveBeenCalledOnce()
+    expect(notifyFn).not.toHaveBeenCalled()
     expect(getLastSolvency()?.drift).toBe('100000')
-    expect(getLastSolvency()?.ok).toBe(false)
+    expect(getLastSolvency()?.ok).toBe(true)
   })
 
   it('accounts for in-flight withdrawals when computing drift', async () => {

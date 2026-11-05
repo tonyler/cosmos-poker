@@ -18,17 +18,10 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
     async (request) => {
       const { id, telegramId } = request.user!
 
-      const [user, balance, reserved, activeGame] = await Promise.all([
+      const [user, balance, available, activeGame] = await Promise.all([
         ledger.getUserByTelegramId(BigInt(telegramId)),
         ledger.getBalance(id),
-        pool.query<{ reserved: bigint }>(
-          `SELECT COALESCE(SUM(t.buyin_uatom + t.fee_uatom), 0)::bigint AS reserved
-           FROM sng_registrations r
-           JOIN sngs s ON s.id = r.sng_id
-           JOIN sng_templates t ON t.id = s.template_id
-           WHERE r.user_id = $1 AND r.unregistered_at IS NULL AND s.status IN ('registering', 'checkin')`,
-          [id],
-        ).then(res => res.rows[0]?.reserved ?? 0n),
+        ledger.getAvailableBalance(id),
         pool.query<{ sng_id: string }>(
           `SELECT r.sng_id FROM sng_registrations r
            JOIN sngs s ON s.id = r.sng_id
@@ -49,7 +42,7 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
         firstName: user!.first_name,
         username: user!.username,
         balanceUatom: String(balance), // bigint → string; JSON-safe
-        availableBalanceUatom: String(balance - reserved),
+        availableBalanceUatom: String(available),
         withdrawalsEnabled: appConfig.WITHDRAWALS_ENABLED,
         depositAddress: appConfig.DEPOSIT_ADDRESS,
         isAdmin: appConfig.ADMIN_TELEGRAM_ID

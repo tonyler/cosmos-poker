@@ -373,7 +373,14 @@ describe('Antes and forced all-ins', () => {
     expect(initial.status).toBe('running')
     expect(initial.transition).toEqual({ kind: 'forced_runout', deadline: 0 })
 
-    const state = tick(initial, 0)
+    // A tie splits the pot and deals again (both are all-in from the ante every
+    // hand), so play hands until someone busts. No one ever gets to act.
+    let state = tick(initial, 0)
+    for (let i = 0; state.status !== 'finished' && i < 100; i++) {
+      expect(state.actingUserId).toBeNull()
+      assertChipsConserved(state, 2, `after split hand ${i}`)
+      state = tick(state, state.transition?.deadline ?? 0)
+    }
     expect(state.status).toBe('finished')
     expect(state.actingUserId).toBeNull()
     expect(state.finishPlacements).toHaveLength(2)
@@ -627,7 +634,7 @@ describe('Heads-up blind rules', () => {
 describe('Elimination ordering', () => {
   it('two players bust same hand: larger starting stack finishes higher', () => {
     // Create a scenario where 2 players bust in the same hand
-    // Use a tournament where after bustout, placements are ordered by bustStartingStack
+    // Use a game where after bustout, placements are ordered by bustStartingStack
     const config: TableConfig = {
       sngId: 'test',
       seats: [
@@ -803,5 +810,29 @@ describe('Commit-reveal fairness', () => {
     const result = verifyDeal(tamperedEvents)
     expect(result.ok).toBe(false)
     expect(result.reason).toContain('mismatch')
+  })
+})
+
+describe('Run-out pacing', () => {
+  it('holds a preflop all-in run-out one street pause longer per street dealt', () => {
+    const config: TableConfig = {
+      sngId: 'test',
+      seats: [
+        { seatIndex: 0, userId: 'p0', startingChips: 1 },
+        { seatIndex: 1, userId: 'p1', startingChips: 1 },
+      ],
+      blindStructure: [{ level: 0, smallBlind: 1, bigBlind: 2, ante: 1, durationMs: 600_000 }],
+      buttonSeat: 0,
+      turnTimeoutMs: 30_000,
+      streetTransitionMs: 1_000,
+      showdownTransitionMs: 2_500,
+    }
+    // Both are all-in from the ante, so the whole board is run out at once. A
+    // bust ends the game (no pause), so deal until a split (~4% of deals).
+    let state = tick(createTable(config, 0), 0)
+    for (let i = 0; state.status === 'finished' && i < 2_000; i++) state = tick(createTable(config, 0), 0)
+    expect(state.status).toBe('running')
+    expect(state.communityCards).toHaveLength(5)
+    expect(state.transition).toEqual({ kind: 'next_hand', deadline: 2_500 + 3 * 1_000 })
   })
 })

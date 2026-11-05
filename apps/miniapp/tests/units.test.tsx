@@ -3,6 +3,9 @@ import { render } from '@testing-library/react'
 import { Seat } from '../src/components/table/Seat.js'
 import { ActionBar } from '../src/components/table/ActionBar.js'
 import { CommunityCards } from '../src/components/table/CommunityCards.js'
+import { Pot } from '../src/components/table/MotionLayer.js'
+import { emptyCue } from '../src/components/table/director.js'
+import { makeGeometry, seatPercents } from '../src/components/table/geometry.js'
 import { getDisplayedPotTotal } from '../src/lib/pot.js'
 import type { ClientView, ClientPlayerView } from '../src/types.js'
 
@@ -102,45 +105,41 @@ describe('Table components - no ATOM branding', () => {
     expect(hasAtomBranding(container)).toBe(false)
   })
 
-  it('CommunityCards does not render ATOM text', () => {
-    const { container } = render(
-      <CommunityCards
-        cards={['2h', '7d', 'Qc']}
-        street="flop"
-        myUserId="usr_001"
-        potTotal={800}
-      />,
-    )
-
-    // Pot shown as plain number
-    expect(container.textContent).toContain('800')
-    // No ATOM branding
+  it('CommunityCards and the pot render plain numbers, no ATOM', () => {
+    const { container } = render(<CommunityCards cards={['2h', '7d', 'Qc']} handNumber={1} />)
+    expect(container.querySelectorAll('[role="img"]')).toHaveLength(3)
     expect(hasAtomBranding(container)).toBe(false)
+
+    const view = makeView({ potTotal: 800 })
+    const geo = makeGeometry(390, 640, seatPercents(view.players, view.myUserId), view.players.length, view.myUserId)
+    const pot = render(<Pot view={view} cue={emptyCue()} geo={geo} />)
+    expect(pot.getByTestId('pot').textContent).toContain('800')
+    expect(hasAtomBranding(pot.container)).toBe(false)
   })
 
-  it('Seat with folded status shows FOLDED not ATOM', () => {
+  it('Seat with folded status shows Folded not ATOM', () => {
     const view = makeView()
     const player = makePlayer({ status: 'folded', stack: 0 })
     const { container } = render(
       <Seat player={player} isMe={false} view={view} nameMap={{}} />,
     )
 
-    expect(container.textContent).toContain('FOLDED')
+    expect(container.textContent).toContain('Folded')
     expect(hasAtomBranding(container)).toBe(false)
   })
 
-  it('Seat with allin status shows ALL-IN not ATOM', () => {
+  it('Seat with allin status shows All-In not ATOM', () => {
     const view = makeView()
     const player = makePlayer({ status: 'allin', stack: 0 })
     const { container } = render(
       <Seat player={player} isMe={false} view={view} nameMap={{}} />,
     )
 
-    expect(container.textContent).toContain('ALL-IN')
+    expect(container.textContent).toContain('All-In')
     expect(hasAtomBranding(container)).toBe(false)
   })
 
-  it('ActionBar shows pre-action bar (no main buttons) when not my turn - no ATOM', () => {
+  it('ActionBar shows no buttons when not my turn - no ATOM', () => {
     const view = makeView({ actingUserId: 'usr_002' })
     const onAction = vi.fn()
     const { container } = render(

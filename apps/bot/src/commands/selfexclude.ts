@@ -1,6 +1,7 @@
 import type { Context } from 'grammy'
 import type { Pool } from 'pg'
 import * as ledger from '@poker/ledger'
+import * as sng from '@poker/sng'
 import { getUserSelfExclusion, setUserSelfExclusion } from '../db.js'
 
 const DURATIONS: Record<string, number> = {
@@ -40,10 +41,12 @@ export async function handleSelfExclude(ctx: Context, pool: Pool): Promise<void>
   const days = DURATIONS[arg]!
   const until = new Date(Date.now() + days * 24 * 60 * 60 * 1000)
   await setUserSelfExclusion(pool, user.id, until)
+  // Leave anything not yet started, so nothing deals them in later.
+  await sng.unregisterAll(pool, user.id)
 
   await ctx.reply(
     `Self-exclusion applied until ${until.toUTCString()}.\n\n` +
-    `You will not be able to join tournaments during this period. ` +
+    `You have left any game that hadn't started, and you will not be able to join games during this period. ` +
     `This cannot be reversed early.`,
   )
 }

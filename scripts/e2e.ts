@@ -23,68 +23,19 @@ import WebSocket from 'ws'
 import type { FastifyInstance } from 'fastify'
 
 import { buildApp } from '../packages/api/src/app.js'
-import type { Config } from '../packages/api/src/config.js'
+import { login, makeConfig } from '../packages/api/tests/helpers.js'
 import { Gateway, recoverRooms, silentLogger } from '@poker/gateway'
 import type { SngService } from '@poker/gateway'
 import { createSngService } from '@poker/sng'
-import { verifyDeal } from '@poker/table'
+import { verifyDeal, type GameEvent } from '@poker/table'
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
-const TEST_BOT_TOKEN = 'test:9999999999:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
-const TEST_DEPOSIT_ADDRESS = 'cosmos1testdeposit000000000000000000000'
 const BUYIN_UATOM = 5_000_000n   // 5 ATOM
 const FEE_UATOM   = 250_000n     // 0.25 ATOM
 const CREDIT_UATOM = 10_000_000n // 10 ATOM credit per user
 
 // ─── Low-level helpers ────────────────────────────────────────────────────────
-
-function signInitData(fields: Record<string, string>): string {
-  const pairs = Object.entries(fields)
-    .filter(([k]) => k !== 'hash')
-    .sort(([a], [b]) => a.localeCompare(b))
-  const dcs = pairs.map(([k, v]) => `${k}=${v}`).join('\n')
-  const sk = crypto.createHmac('sha256', 'WebAppData').update(TEST_BOT_TOKEN).digest()
-  const hash = crypto.createHmac('sha256', sk).update(dcs).digest('hex')
-  const p = new URLSearchParams(fields)
-  p.set('hash', hash)
-  return p.toString()
-}
-
-function makeInitData(telegramId: number): string {
-  return signInitData({
-    auth_date: String(Math.floor(Date.now() / 1000)),
-    user: JSON.stringify({ id: telegramId, first_name: 'E2EUser' }),
-  })
-}
-
-function makeConfig(dbUrl: string, redisUrl: string): Config {
-  return {
-    DATABASE_URL: dbUrl,
-    REDIS_URL: redisUrl,
-    TELEGRAM_BOT_TOKEN: TEST_BOT_TOKEN,
-    DEPOSIT_ADDRESS: TEST_DEPOSIT_ADDRESS,
-    PORT: 3001,
-    HOST: '127.0.0.1',
-    NODE_ENV: 'test',
-    LOG_LEVEL: 'silent',
-    GATEWAY_MGMT_URL: 'http://127.0.0.1:4001', // unused — in-process callback used
-    TURN_TIMEOUT_MS: 5_000,
-  }
-}
-
-// ─── Higher-level helpers ─────────────────────────────────────────────────────
-
-async function login(app: FastifyInstance, telegramId: number): Promise<string> {
-  const res = await app.inject({
-    method: 'POST',
-    url: '/api/session',
-    payload: { initData: makeInitData(telegramId) },
-  })
-  if (res.statusCode !== 200)
-    throw new Error(`login(${telegramId}) failed ${res.statusCode}: ${res.payload}`)
-  return (JSON.parse(res.payload) as { token: string }).token
-}
 
 async function getUserId(pool: pg.Pool, telegramId: number): Promise<string> {
   const { rows } = await pool.query<{ id: string }>(
@@ -141,8 +92,9 @@ async function connectAndAuth(
 
 /**
  * Drive both players to completion.
- * Strategy: always call/check; go all-in only when that's the only option.
- * Never folds. Resolves with [finished1, finished2] messages.
+ * Strategy: all-in whenever possible, else call/check, so a heads-up game ends
+ * in a hand or two (call/check-only can take minutes). Never folds.
+ * Resolves with [finished1, finished2] messages.
  */
 function playToFinish(
   ws0: WebSocket,
@@ -170,9 +122,9 @@ function playToFinish(
         const hasCheck = actions.some(a => a.action === 'check')
         const hasAllin = actions.some(a => a.action === 'allin')
 
-        const action = hasCall ? 'call'
+        const action = hasAllin ? 'allin'
+          : hasCall ? 'call'
           : hasCheck ? 'check'
-          : hasAllin ? 'allin'
           : actions[0]!.action
 
         ws.send(JSON.stringify({ type: 'action', tableId, seq: msg['seq'], action }))
@@ -218,6 +170,7 @@ beforeAll(async () => {
   recordResultsCalls = []
   const realSvc = createSngService(pool)
   const sngService: SngService = {
+    ...realSvc,
     recordResults: async (sngId, placements) => {
       recordResultsCalls.push({ sngId, placements })
       return realSvc.recordResults(sngId, placements)
@@ -231,7 +184,7 @@ beforeAll(async () => {
   gatewayUrl = `ws://127.0.0.1:${addr.port}`
 
   // API in-process, onSngStarted wired directly to gateway (no HTTP)
-  app = await buildApp(makeConfig(dbUrl, redisUrl), {
+  app = await buildApp({ ...makeConfig(dbUrl, redisUrl), TURN_TIMEOUT_MS: 5_000 }, {
     onSngStarted: (tableId, sngId, config) => { gateway.createRoom(tableId, sngId, config) },
     turnTimeoutMs: 5_000,
   })
@@ -313,7 +266,7 @@ async function registerBoth(sngId: string, token1: string, token2: string): Prom
 // ─── Part 2: SNG lifecycle ────────────────────────────────────────────────────
 
 describe('Part 2: SNG lifecycle (9 steps)', () => {
-  it('full 2-player tournament: registration → running → play → payouts → verify', async () => {
+  it('full 2-player game: registration → running → play → payouts → verify', async () => {
     const { sngId, token1, token2, userId1, userId2 } = await bootstrapSng()
     const baseCallCount = recordResultsCalls.length
 
@@ -359,7 +312,7 @@ describe('Part 2: SNG lifecycle (9 steps)', () => {
     expect(sumRow!.total).toBe(0n)
 
     // Step 9: hand_histories row exists, verifyDeal passes
-    const { rows: histRows } = await pool.query<{ event_log: unknown[] }>(
+    const { rows: histRows } = await pool.query<{ event_log: GameEvent[] }>(
       `SELECT event_log FROM hand_histories WHERE table_id = $1`, [tableId],
     )
     expect(histRows).toHaveLength(1)
@@ -466,7 +419,7 @@ describe('Part 3: end-to-end invariants', () => {
     expect(dupes).toHaveLength(0)
   })
 
-  it('kill gateway mid-hand (no history): recovery moves room to needs_review, SNG stays running', async () => {
+  it('kill gateway mid-hand (no history): recovery resumes the room from its snapshot', async () => {
     const { sngId, token1, token2 } = await bootstrapSng()
     await registerBoth(sngId, token1, token2)
 
@@ -486,14 +439,15 @@ describe('Part 3: end-to-end invariants', () => {
     // Fresh gateway restart: call recoverRooms
     const freshSvc = createSngService(pool)
     const freshRedis = new Redis(inject('redisUrl'))
-    await recoverRooms(pool, freshRedis, freshSvc, silentLogger)
+    await recoverRooms(pool, freshRedis, freshSvc, silentLogger, gateway)
     await freshRedis.quit()
 
-    // No hand_history → needs_review (not silently lost)
+    // Every room saves a snapshot when it is created: the game resumes.
+    expect(gateway.getRoom(sngId)).toBeDefined()
     const { rows: [rrAfter] } = await pool.query<{ status: string }>(
       `SELECT status FROM room_registry WHERE table_id = $1`, [sngId],
     )
-    expect(rrAfter!.status).toBe('needs_review')
+    expect(rrAfter!.status).toBe('running')
 
     // SNG must remain 'running' (not silently finished or wiped)
     const { rows: [sngRow] } = await pool.query<{ status: string }>(
@@ -526,7 +480,7 @@ describe('Part 3: end-to-end invariants', () => {
     // Fresh restart
     const freshSvc = createSngService(pool)
     const freshRedis = new Redis(inject('redisUrl'))
-    await recoverRooms(pool, freshRedis, freshSvc, silentLogger)
+    await recoverRooms(pool, freshRedis, freshSvc, silentLogger, gateway)
     await freshRedis.quit()
 
     // room_registry → finished

@@ -59,4 +59,16 @@ describe('resolveStartParam', () => {
     expect(d.screen).toBe('lobby')
     expect(d.toast).toBeTruthy()
   })
+
+  it('tournament -> its waiting room, whatever its status', () => {
+    for (const status of ['open', 'running', 'finished'] as const) {
+      const d = resolveStartParam(sng({ status, startsAt: '2026-11-04T20:00:00Z' }))
+      expect(d).toEqual({ screen: 'waiting', opts: { sngId: 'sng_1' } })
+    }
+  })
+
+  it('tournament table -> its tournament', () => {
+    const d = resolveStartParam(sng({ status: 'running', parentId: 'tour_1' }))
+    expect(d).toEqual({ screen: 'waiting', opts: { sngId: 'tour_1' } })
+  })
 })

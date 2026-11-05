@@ -73,14 +73,6 @@ describe('requestWithdrawal — validation', () => {
       requestWithdrawal(pool, user.id, 999_999n, VALID_ADDR, DEFAULT_CONFIG),
     ).rejects.toMatchObject({ code: 'BELOW_MIN' })
   })
-
-  it('rejects when fee >= amount', async () => {
-    const user = await createFundedUser(5_000_000n)
-    const badConfig = { ...DEFAULT_CONFIG, minWithdrawalUatom: 1, withdrawalFeeUatom: 2_000_000 }
-    await expect(
-      requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, badConfig),
-    ).rejects.toMatchObject({ code: 'FEE_EXCEEDS_AMOUNT' })
-  })
 })
 
 describe('requestWithdrawal — DB checks', () => {
@@ -111,7 +103,7 @@ describe('requestWithdrawal — DB checks', () => {
 })
 
 describe('requestWithdrawal — happy path', () => {
-  it('creates the withdrawal row and exactly two ledger entries, reducing balance by gross amount', async () => {
+  it('creates the withdrawal row and two ledger entries; the house pays the chain fee', async () => {
     const initialBalance = 5_000_000n
     const user = await createFundedUser(initialBalance)
 
@@ -120,10 +112,10 @@ describe('requestWithdrawal — happy path', () => {
     expect(w.status).toBe('requested')
     expect(w.amount_uatom).toBe(2_000_000n)
     expect(w.fee_uatom).toBe(2_500n)
-    expect(w.net_uatom).toBe(1_997_500n)
+    expect(w.net_uatom).toBe(2_000_000n) // user receives the full amount
     expect(w.to_address).toBe(VALID_ADDR)
 
-    // Balance drops by gross amount (fee credited to house, net goes to user later)
+    // User balance drops by the amount; the fee is debited from the house
     const balance = await ledger.getBalance(user.id)
     expect(balance).toBe(initialBalance - 2_000_000n)
 

@@ -125,9 +125,10 @@ let _houseUserId: string | null = null
 // ─── Public API ──────────────────────────────────────────────────────────────
 
 /** Returns the UUID of the special house account (telegram_id = 0). */
-export async function getHouseUserId(): Promise<string> {
+/** The house account's id (cached; it never changes). Pass a client to read it inside a transaction. */
+export async function getHouseUserId(db: { query: PoolClient['query'] } = pool()): Promise<string> {
   if (_houseUserId) return _houseUserId
-  const { rows } = await pool().query<{ id: string }>(
+  const { rows } = await db.query<{ id: string }>(
     'SELECT id FROM users WHERE telegram_id = 0',
   )
   if (!rows[0]) throw new Error('House account not found — run migrations')
@@ -176,6 +177,41 @@ export async function getBalance(userId: string): Promise<bigint> {
     [userId],
   )
   return rows[0].balance
+}
+
+/** Exact uatom → ATOM text, trailing zeros trimmed: 1_500_000n → "1.5". */
+export function formatAtom(uatom: bigint | number | string): string {
+  const n = BigInt(uatom)
+  const sign = n < 0n ? '-' : ''
+  const abs = n < 0n ? -n : n
+  const frac = (abs % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '')
+  return `${sign}${abs / 1_000_000n}${frac ? `.${frac}` : ''}`
+}
+
+/**
+ * What a player can spend: their ledger balance minus open table registrations.
+ * Table (SNG) entries are reservations charged when the table fills; event
+ * entries are charged at registration, so they are already in the ledger sum.
+ * The one definition used by registration, withdrawals and /api/me.
+ */
+export async function getAvailableBalance(
+  userId: string,
+  db: { query: PoolClient['query'] } = pool(),
+): Promise<bigint> {
+  const { rows } = await db.query<{ available: bigint }>(
+    `SELECT
+       COALESCE((SELECT SUM(amount_uatom) FROM ledger_entries WHERE user_id = $1), 0)::bigint
+       - COALESCE((
+         SELECT SUM(t.buyin_uatom + t.fee_uatom)
+         FROM sng_registrations r
+         JOIN sngs s ON s.id = r.sng_id
+         JOIN sng_templates t ON t.id = s.template_id
+         WHERE r.user_id = $1 AND r.unregistered_at IS NULL
+           AND s.status = 'registering'
+       ), 0)::bigint AS available`,
+    [userId],
+  )
+  return BigInt(rows[0].available)
 }
 
 /**
@@ -361,7 +397,8 @@ export async function getGameHistory(userId: string, limit = 50): Promise<GameHi
        FROM sng_registrations r
        JOIN sngs s ON s.id = r.sng_id
        JOIN sng_templates t ON t.id = s.template_id
-      WHERE r.user_id = $1
+      -- A tournament is one game: its tables are rounds, not separate entries.
+      WHERE r.user_id = $1 AND s.parent_id IS NULL
       ORDER BY r.registered_at DESC
       LIMIT $2`,
     [userId, Math.min(limit, 100)],

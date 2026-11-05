@@ -1,3 +1,4 @@
+import { formatAtom } from '@poker/ledger'
 import type { Api } from 'grammy'
 import type { Pool } from 'pg'
 import type { SngDetail } from '@poker/sng'
@@ -18,14 +19,10 @@ function deepLink(botUsername: string, miniappName: string, sngId: string): stri
   return `https://t.me/${botUsername}/${miniappName}?startapp=${sngId}`
 }
 
-function uatomToAtom(uatom: bigint): string {
-  return (Number(uatom) / 1_000_000).toFixed(2)
-}
-
 function announcementText(detail: SngDetail, registered: number): string {
   const { template } = detail
-  const buyin = uatomToAtom(template.buyin_uatom)
-  const fee = uatomToAtom(template.fee_uatom)
+  const buyin = formatAtom(template.buyin_uatom)
+  const fee = formatAtom(template.fee_uatom)
   return (
     `🃏 <b>${template.name}</b>\n` +
     `Buy-in: ${buyin} ATOM + ${fee} ATOM fee\n` +
@@ -94,7 +91,7 @@ export async function handleStarted(deps: AnnouncementDeps, sngId: string): Prom
   const { template } = detail
   const text =
     `🃏 <b>${template.name}</b>\n` +
-    `Buy-in: ${uatomToAtom(template.buyin_uatom)} ATOM\n` +
+    `Buy-in: ${formatAtom(template.buyin_uatom)} ATOM\n` +
     `Status: <b>Game in progress</b>`
 
   await deps.queue.enqueue(() =>

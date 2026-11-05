@@ -108,8 +108,7 @@ describe('replaceView store action', () => {
     useStore.setState({
       sngId: 'sng_test',
       tableId: 'sng_test',
-      preAction: 'call',
-      pendingEvents: [{ seq: 1, type: 'action', payload: {}, at: Date.now() }],
+      gameLog: ['── Hand #1 ──'],
     })
     store.replaceView(makeView(), 42)
 
@@ -120,8 +119,7 @@ describe('replaceView store action', () => {
       tableId: null,
       view: null,
       lastSeq: 0,
-      preAction: null,
-      pendingEvents: [],
+      gameLog: [],
       toast: null,
     })
   })

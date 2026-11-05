@@ -8,16 +8,15 @@ import { RedisLock } from './lock.js'
 import { runWatcher } from './watcher.js'
 import { runWithdrawalWorker } from './withdrawal-worker.js'
 import { createCosmosSigningAdapter } from './signing.js'
-import { getWatcherStatus } from './status.js'
 import pino from 'pino'
 
 export { pollOnce } from './watcher.js'
-export { getWatcherStatus } from './status.js'
+export { getWatcherHealth } from './cursor.js'
 export { resolveUnmatched, insertUnmatched } from './unmatched.js'
 export { requestWithdrawal, transition, WithdrawalError } from './withdrawals.js'
 export { reconcileSolvency } from './reconcile.js'
 export { createRpcAdapter, checkTxByHash } from './rpc.js'
-export type { WatcherStatus } from './status.js'
+export type { WatcherHealth } from './cursor.js'
 export type { Deposit, TxData, WatcherConfig, WithdrawalRow, WithdrawalStatus, BalanceAdapter, Logger } from './types.js'
 export type { SolvencyReport } from './reconcile.js'
 export type { SigningAdapter, SignerData } from './signing.js'
@@ -55,8 +54,6 @@ export async function startWatcher(): Promise<never> {
     config: {
       depositAddress: config.DEPOSIT_ADDRESS,
       pollIntervalMs: config.POLL_INTERVAL_MS,
-      batchSize: config.BATCH_SIZE,
-      batchDelayMs: config.BATCH_DELAY_MS,
       denom: config.DENOM,
     },
     log,

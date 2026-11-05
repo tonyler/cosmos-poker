@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStore } from './store/index.js'
 import { api } from './lib/api.js'
 import { resolveStartParam } from './lib/startParam.js'
@@ -73,7 +73,9 @@ export function App() {
   }, [setToken, setMe, showToast])
 
   // Deposits are credited asynchronously by the chain watcher. Keep the
-  // displayed balance current even while the miniapp stays open on one screen.
+  // displayed balance current, and quicker while the wallet is open: that is
+  // where a player waits for a deposit to land.
+  const watchingWallet = screen === 'wallet'
   useEffect(() => {
     if (IS_DEV || !token) return
     let active = true
@@ -81,9 +83,22 @@ export function App() {
       api.me(token).then((me) => { if (active) setMe(me) }).catch(() => {})
     }
     refresh()
-    const timer = setInterval(refresh, 15_000)
+    const timer = setInterval(refresh, watchingWallet ? 5_000 : 15_000)
     return () => { active = false; clearInterval(timer) }
-  }, [token, setMe])
+  }, [token, setMe, watchingWallet])
+
+  // Seat the player as soon as a table they registered for starts, wherever
+  // they wandered off to. Only a change counts: a player who busted and left a
+  // still-running table keeps the same activeGameId and must not be pulled back.
+  const activeGameId = useStore((s) => s.me?.activeGameId ?? null)
+  const seenGameRef = useRef<string | null | undefined>(undefined)
+  useEffect(() => {
+    if (!ready) return
+    const seen = seenGameRef.current
+    seenGameRef.current = activeGameId
+    if (seen === undefined || !activeGameId || activeGameId === seen) return
+    if (screen === 'lobby' || screen === 'wallet') setScreen('table', { sngId: activeGameId, tableId: activeGameId })
+  }, [ready, activeGameId, screen, setScreen])
 
   if (!ready) {
     return (

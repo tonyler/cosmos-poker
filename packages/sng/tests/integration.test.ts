@@ -121,8 +121,6 @@ afterAll(async () => {
 describe('SNG Gateway Integration', () => {
   it('table finishing through gateway records results through real sng package', async () => {
     // Clean up
-    await pool.query(`DELETE FROM tournament_phase_tables`)
-    await pool.query(`DELETE FROM tournament_phases`)
     await pool.query(`DELETE FROM sng_registrations`)
     await pool.query(`DELETE FROM sngs`)
     await pool.query(`DELETE FROM sng_templates`)
@@ -148,7 +146,7 @@ describe('SNG Gateway Integration', () => {
     }
 
     const template = await createTemplate(pool, templateSpec)
-    const tournament = await createSng(pool, template.id)
+    const sng = await createSng(pool, template.id)
 
     // Create 2 funded users
     const telegramId0 = BigInt(Math.floor(Math.random() * 1e13) + 1_000_000)
@@ -181,17 +179,17 @@ describe('SNG Gateway Integration', () => {
     )
 
     // Register both players
-    await register(pool, tournament.id, user0.id)
-    const { started } = await register(pool, tournament.id, user1.id)
+    await register(pool, sng.id, user0.id)
+    const { started } = await register(pool, sng.id, user1.id)
     expect(started).toBe(true)
 
     // Assign seats
-    const seats = await assignSeats(pool, tournament.id)
+    const seats = await assignSeats(pool, sng.id)
     expect(seats).toHaveLength(2)
 
     // Build table config from SNG data
     const tableConfig = {
-      sngId: tournament.id,
+      sngId: sng.id,
       seats: seats.map((s) => ({
         seatIndex: s.seat_index!,
         userId: s.user_id,
@@ -225,11 +223,11 @@ describe('SNG Gateway Integration', () => {
       // Register room in room_registry
       await pool.query(
         `INSERT INTO room_registry (table_id, sng_id, table_config) VALUES ($1, $2, $3)`,
-        [tournament.id, tournament.id, JSON.stringify(tableConfig)],
+        [sng.id, sng.id, JSON.stringify(tableConfig)],
       )
 
       // Create room in gateway
-      gateway.createRoom(tournament.id, tournament.id, tableConfig)
+      gateway.createRoom(sng.id, sng.id, tableConfig)
 
       // Create auth sessions
       const session0 = await auth.createSession(Number(telegramId0))
@@ -243,7 +241,7 @@ describe('SNG Gateway Integration', () => {
       const { finished0, finished1 } = await playToFinish(
         ws0,
         ws1,
-        tournament.id,
+        sng.id,
         user0.id,
         user1.id,
       )
@@ -255,13 +253,13 @@ describe('SNG Gateway Integration', () => {
       await new Promise((r) => setTimeout(r, 500))
 
       // Verify SNG is finished in DB
-      const finalSng = await getSng(pool, tournament.id)
+      const finalSng = await getSng(pool, sng.id)
       expect(finalSng!.status).toBe('finished')
 
       // Verify payouts were distributed
       const { rows: regs } = await pool.query(
         `SELECT * FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL`,
-        [tournament.id],
+        [sng.id],
       )
       for (const reg of regs) {
         expect(reg.finish_place).not.toBeNull()
@@ -274,12 +272,12 @@ describe('SNG Gateway Integration', () => {
       const netDelta = balancesAfter.reduce((a, b) => a + b, 0n)
       // The net balance for house + both users should be 0
       // (They started with +/- fundAmount each, which already sums to 0)
-      // After the tournament, total should still sum to 0
+      // After the game, total should still sum to 0
       // Actually the balances themselves sum to fundAmount * 2 before (users) - fundAmount * 2 (house)
       // We just check the SNG-specific ledger entries net to 0
       const { rows: sngEntries } = await pool.query(
         `SELECT COALESCE(SUM(amount_uatom), 0)::bigint AS total FROM ledger_entries WHERE ref_id = $1`,
-        [tournament.id],
+        [sng.id],
       )
       expect(sngEntries[0].total).toBe(0n)
 
@@ -293,8 +291,6 @@ describe('SNG Gateway Integration', () => {
   it('recordResults idempotency: crash-replay does not create duplicate ledger entries', async () => {
     // Minimal setup — register two users, assign seats, call recordResults twice,
     // confirm ledger entry count is unchanged on the second call.
-    await pool.query(`DELETE FROM tournament_phase_tables`)
-    await pool.query(`DELETE FROM tournament_phases`)
     await pool.query(`DELETE FROM sng_registrations`)
     await pool.query(`DELETE FROM sngs`)
     await pool.query(`DELETE FROM sng_templates`)
@@ -315,7 +311,7 @@ describe('SNG Gateway Integration', () => {
     }
 
     const template = await createTemplate(pool, templateSpec)
-    const tournament = await createSng(pool, template.id)
+    const sng = await createSng(pool, template.id)
 
     const tgA = BigInt(Math.floor(Math.random() * 1e12) + 2_000_000)
     const tgB = BigInt(Math.floor(Math.random() * 1e12) + 2_000_000)
@@ -335,9 +331,9 @@ describe('SNG Gateway Integration', () => {
       )
     }
 
-    await register(pool, tournament.id, userA.id)
-    await register(pool, tournament.id, userB.id)
-    const seats = await assignSeats(pool, tournament.id)
+    await register(pool, sng.id, userA.id)
+    await register(pool, sng.id, userB.id)
+    const seats = await assignSeats(pool, sng.id)
 
     const sngSvc = createSngService(pool)
     const placements = [
@@ -346,19 +342,19 @@ describe('SNG Gateway Integration', () => {
     ]
 
     // First call
-    await sngSvc.recordResults(tournament.id, placements)
+    await sngSvc.recordResults(sng.id, placements)
 
     const { rows: [{ n: before }] } = await pool.query<{ n: string }>(
       `SELECT COUNT(*)::text AS n FROM ledger_entries WHERE ref_id = $1`,
-      [tournament.id],
+      [sng.id],
     )
 
     // Second call (simulates crash-recovery replay)
-    await sngSvc.recordResults(tournament.id, placements)
+    await sngSvc.recordResults(sng.id, placements)
 
     const { rows: [{ n: after }] } = await pool.query<{ n: string }>(
       `SELECT COUNT(*)::text AS n FROM ledger_entries WHERE ref_id = $1`,
-      [tournament.id],
+      [sng.id],
     )
 
     expect(after).toBe(before)
