@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import { getAvailableBalance, getHouseUserId, withSerializable } from '@poker/ledger'
+import { getAvailableBalance, getHouseUserId, getPockets, withSerializable } from '@poker/ledger'
 import type { SngTemplate, Sng, SngRegistration, SngDetail, BlindLevelSpec } from './types.js'
 import { payoutSplit } from './payouts.js'
 import { SngError } from './types.js'
@@ -257,8 +257,11 @@ export async function register(
     }
 
     // 6. Insert registration. This is a reservation, not a ledger debit.
+    // Someone who left this game before it started joins it again on the same
+    // row (one row per player per game; a game that started can't be left).
     await client.query(
-      `INSERT INTO sng_registrations (sng_id, user_id) VALUES ($1, $2)`,
+      `INSERT INTO sng_registrations (sng_id, user_id) VALUES ($1, $2)
+       ON CONFLICT (sng_id, user_id) DO UPDATE SET unregistered_at = NULL, registered_at = now()`,
       [sngId, userId],
     )
 
@@ -312,6 +315,44 @@ export async function unregisterAll(pool: Pool, userId: string): Promise<string[
   return rows.map(r => r.sng_id)
 }
 
+type Posting = [userId: string, amount: bigint, pocket: 'cash' | 'bonus', reason: string, key: string]
+
+/** Write a game's ledger entries (skipping zero amounts). A key already
+ * written is skipped, so a retried settlement never pays twice. */
+async function post(db: { query: PoolClient['query'] }, entries: Posting[], sngId: string): Promise<void> {
+  for (const [userId, amount, pocket, reason, key] of entries) {
+    if (amount === 0n) continue
+    await db.query(
+      `INSERT INTO ledger_entries (user_id, amount_uatom, pocket, reason, ref_type, ref_id, idempotency_key)
+       VALUES ($1, $2, $3, $4, 'sng_id', $5, $6)
+       ON CONFLICT (idempotency_key) DO NOTHING`,
+      [userId, String(amount), pocket, reason, sngId, key],
+    )
+  }
+}
+
+/** Each payout's bonus share: its proportion of the pool's bonus money,
+ * rounded down, with the leftover uatom given to payouts that have room, so the
+ * shares add up to exactly the pool's bonus and none exceeds its payout. */
+export function splitBonus(payouts: Map<string, bigint>, pool: bigint, poolBonus: bigint): Map<string, bigint> {
+  const shares = new Map<string, bigint>()
+  if (pool === 0n || poolBonus === 0n) return shares
+  let left = poolBonus
+  for (const [uid, amount] of payouts) {
+    const share = (amount * poolBonus) / pool
+    shares.set(uid, share)
+    left -= share
+  }
+  for (const [uid, amount] of payouts) {
+    if (left === 0n) break
+    const room = amount - shares.get(uid)!
+    const add = room < left ? room : left
+    shares.set(uid, shares.get(uid)! + add)
+    left -= add
+  }
+  return shares
+}
+
 /** Turn every open reservation into a paid entry and move the game to `status`.
  * Without `charge` (free play) no money moves and the prize pool stays 0. */
 export async function chargeEntries(
@@ -330,20 +371,27 @@ export async function chargeEntries(
     `SELECT user_id FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL ORDER BY registered_at`,
     [sngId],
   )
+  // Buy-ins are paid from the bonus pocket first. The prize pool remembers
+  // how much of it is bonus money, and pays that share out as bonus.
+  let poolBonus = 0n
   if (charge && buyin + fee > 0n) {
     const houseId = await getHouseUserId(client)
     for (const reg of regs) {
-      await client.query(
-        `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
-         VALUES ($1, $2, 'buyin', 'sng_id', $3, $4),
-                ($5, $6, 'entry_fee', 'sng_id', $3, $7)`,
-        [reg.user_id, String(-(buyin + fee)), sngId, `buyin:${sngId}:${reg.user_id}`, houseId, String(fee), `entry_fee:${sngId}:${reg.user_id}`],
-      )
+      const { bonus } = await getPockets(reg.user_id, client)
+      const fromBonus = bonus <= 0n ? 0n : bonus < buyin + fee ? bonus : buyin + fee
+      const bonusBuyin = fromBonus < buyin ? fromBonus : buyin
+      poolBonus += bonusBuyin
+      await post(client, [
+        [reg.user_id, -(buyin + fee - fromBonus), 'cash', 'buyin', `buyin:${sngId}:${reg.user_id}`],
+        [reg.user_id, -fromBonus, 'bonus', 'buyin', `buyin_bonus:${sngId}:${reg.user_id}`],
+        [houseId, fee - (fromBonus - bonusBuyin), 'cash', 'entry_fee', `entry_fee:${sngId}:${reg.user_id}`],
+        [houseId, fromBonus - bonusBuyin, 'bonus', 'entry_fee', `entry_fee_bonus:${sngId}:${reg.user_id}`],
+      ], sngId)
     }
   }
   await client.query(
-    `UPDATE sngs SET prize_pool_uatom = $2, status = $3, started_at = now() WHERE id = $1`,
-    [sngId, charge ? String(buyin * BigInt(regs.length)) : '0', status],
+    `UPDATE sngs SET prize_pool_uatom = $2, prize_pool_bonus_uatom = $3, status = $4, started_at = now() WHERE id = $1`,
+    [sngId, charge ? String(buyin * BigInt(regs.length)) : '0', String(poolBonus), status],
   )
   return regs.map(r => r.user_id)
 }
@@ -410,17 +458,7 @@ export async function cancelSng(pool: Pool, sngId: string, reason?: string, forc
       throw new SngError('Cannot cancel SNG in current status', 'INVALID_STATUS')
     }
 
-    // Get template for amounts
-    const { rows: templateRows } = await client.query(
-      'SELECT * FROM sng_templates WHERE id = $1',
-      [sng.template_id],
-    )
-    const template = templateRows[0]
-    const buyin = BigInt(template.buyin_uatom)
-    const fee = BigInt(template.fee_uatom)
-    const total = buyin + fee
 
-    const houseId = await getHouseUserId(client)
 
     // Find all active registrations
     const { rows: regs } = await client.query(
@@ -443,23 +481,15 @@ export async function cancelSng(pool: Pool, sngId: string, reason?: string, forc
         continue
       }
 
-      // Check idempotency — skip if already refunded
-      const { rows: existingRefund } = await client.query(
-        `SELECT id FROM ledger_entries WHERE idempotency_key = $1`,
-        [`cancel_refund:${sngId}:${uid}`],
+      // Give back exactly what was charged, to the pocket it came from
+      // (and take back the house's fee the same way).
+      const { rows: charged } = await client.query<{ user_id: string; amount_uatom: bigint; pocket: 'cash' | 'bonus'; idempotency_key: string }>(
+        `SELECT user_id, amount_uatom, pocket, idempotency_key FROM ledger_entries WHERE idempotency_key = ANY($1)`,
+        [[`buyin:${sngId}:${uid}`, `buyin_bonus:${sngId}:${uid}`, `entry_fee:${sngId}:${uid}`, `entry_fee_bonus:${sngId}:${uid}`]],
       )
-      if (existingRefund.length > 0) continue
-
-      await client.query(
-        `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
-         VALUES ($1, $2, 'adjustment', 'sng_id', $3, $4)`,
-        [uid, String(total), sngId, `cancel_refund:${sngId}:${uid}`],
-      )
-      await client.query(
-        `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
-         VALUES ($1, $2, 'adjustment', 'sng_id', $3, $4)`,
-        [houseId, String(-fee), sngId, `cancel_fee_refund:${sngId}:${uid}`],
-      )
+      await post(client, charged.map((e): Posting => [
+        e.user_id, -BigInt(e.amount_uatom), e.pocket, 'adjustment', e.idempotency_key.replace(/^(buyin|entry_fee)/, (m) => m === 'buyin' ? 'cancel_refund' : 'cancel_fee_refund'),
+      ]), sngId)
 
       await client.query(
         `UPDATE sng_registrations SET unregistered_at = now() WHERE id = $1`,
@@ -558,14 +588,6 @@ export async function recordResults(
   // Idempotent: already finished. A cancelled game was refunded: its result no longer pays.
   if (sng.status === 'finished' || sng.status === 'cancelled') return
 
-  // Load template
-  const { rows: templateRows } = await pool.query(
-    'SELECT * FROM sng_templates WHERE id = $1',
-    [sng.template_id],
-  )
-  const template = templateRows[0]
-  const buyin = BigInt(template.buyin_uatom)
-
   // Load active registrations
   const { rows: regRows } = await pool.query(
     `SELECT * FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL`,
@@ -635,40 +657,24 @@ export async function recordResults(
       throw new SngError('Cannot record results unless SNG is running', 'INVALID_STATUS')
     }
 
-    // Credit house for the buyin portion of each registrant's payment.
-    // During registration, only the fee was credited to house (off-ledger prize pool).
-    // This settles that off-ledger amount back into the ledger so the books balance.
-    // ponytail: buyin_pool entries make register + recordResults sum to zero net
-    // Skip entirely in free-play mode (prizePool=0 means no real money was collected)
-    if (prizePool > 0n) {
-      for (const reg of regRows) {
-        await client.query(
-          `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
-           VALUES ($1, $2, 'buyin', 'sng_id', $3, $4)
-           ON CONFLICT (idempotency_key) DO NOTHING`,
-          [houseId, String(buyin), sngId, `buyin_pool:${sngId}:${reg.user_id}`],
-        )
-      }
-    }
-
-    if (prizePool > 0n) {
-      for (const [uid, amount] of payouts) {
-        const idemKey = `payout:${sngId}:${uid}`
-        await client.query(
-          `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
-           VALUES ($1, $2, 'payout', 'sng_id', $3, $4)
-           ON CONFLICT (idempotency_key) DO NOTHING`,
-          [uid, String(amount), sngId, idemKey],
-        )
-        // House pays out
-        await client.query(
-          `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
-           VALUES ($1, $2, 'payout', 'sng_id', $3, $4)
-           ON CONFLICT (idempotency_key) DO NOTHING`,
-          [houseId, String(-amount), sngId, `payout_house:${sngId}:${uid}`],
-        )
-      }
-    }
+    // The prize pool was held off the ledger while the game ran. Book it to
+    // the house, then pay it out: every payout is cash and bonus in the same
+    // proportion as the pool, so bonus money never becomes withdrawable cash.
+    // (Free play: the pool is 0 and nothing is posted.)
+    const bonusShares = splitBonus(payouts, prizePool, BigInt(sng.prize_pool_bonus_uatom))
+    await post(client, [
+      [houseId, prizePool - BigInt(sng.prize_pool_bonus_uatom), 'cash', 'buyin', `buyin_pool:${sngId}`],
+      [houseId, BigInt(sng.prize_pool_bonus_uatom), 'bonus', 'buyin', `buyin_pool_bonus:${sngId}`],
+      ...[...payouts].flatMap(([uid, amount]): Posting[] => {
+        const bonus = bonusShares.get(uid) ?? 0n
+        return [
+          [uid, amount - bonus, 'cash', 'payout', `payout:${sngId}:${uid}`],
+          [uid, bonus, 'bonus', 'payout', `payout_bonus:${sngId}:${uid}`],
+          [houseId, -(amount - bonus), 'cash', 'payout', `payout_house:${sngId}:${uid}`],
+          [houseId, -bonus, 'bonus', 'payout', `payout_house_bonus:${sngId}:${uid}`],
+        ]
+      }),
+    ], sngId)
 
     // Update registrations with finish_place and payout_uatom
     for (const { userId, place } of placements) {

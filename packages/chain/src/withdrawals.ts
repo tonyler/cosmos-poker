@@ -102,11 +102,11 @@ export async function requestWithdrawal(
           )
         }
 
-        // 2. Balance check
-        const balance = await ledger.getAvailableBalance(userId, client)
-        if (balance < amountUatom) {
+        // 2. Balance check: only cash is withdrawable (the bonus is play money)
+        const withdrawable = await ledger.getWithdrawableBalance(userId, client)
+        if (withdrawable < amountUatom) {
           throw new WithdrawalError(
-            `Insufficient balance: you have ${ledger.formatAtom(balance)} ATOM, tried to withdraw ${ledger.formatAtom(amountUatom)} ATOM`,
+            `You can withdraw up to ${ledger.formatAtom(withdrawable)} ATOM`,
             'INSUFFICIENT_BALANCE',
           )
         }

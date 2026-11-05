@@ -17,11 +17,14 @@ CREATE TABLE users (
   created_at            timestamptz NOT NULL DEFAULT now()
 );
 
--- Append-only. A balance is the sum of a user's entries.
+-- Append-only. A balance is the sum of a user's entries, in two pockets:
+-- cash (deposits, and winnings from other players' cash; withdrawable) and
+-- bonus (the welcome bonus, and winnings from bonus money; playable only).
 CREATE TABLE ledger_entries (
   id              bigserial PRIMARY KEY,
   user_id         uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   amount_uatom    bigint NOT NULL,
+  pocket          text NOT NULL DEFAULT 'cash' CONSTRAINT ledger_entries_pocket_check CHECK (pocket IN ('cash', 'bonus')),
   reason          text NOT NULL CONSTRAINT ledger_entries_reason_check CHECK (reason IN
                     ('deposit', 'withdrawal', 'withdrawal_gas', 'buyin', 'payout', 'entry_fee', 'welcome_bonus', 'adjustment')),
   ref_type        text,
@@ -79,6 +82,8 @@ CREATE TABLE sngs (
   status           text NOT NULL DEFAULT 'registering' CONSTRAINT sngs_status_check CHECK (status IN
                      ('registering', 'starting', 'running', 'finished', 'cancelled', 'needs_review')),
   prize_pool_uatom bigint NOT NULL DEFAULT 0,
+  -- The part of the prize pool that is bonus money: paid out as bonus.
+  prize_pool_bonus_uatom bigint NOT NULL DEFAULT 0,
   allow_bots       boolean NOT NULL DEFAULT false,
   starts_at        timestamptz,
   parent_id        uuid REFERENCES sngs(id),
