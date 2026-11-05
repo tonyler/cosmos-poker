@@ -96,6 +96,15 @@ sandbox/sb run sandbox/scenarios/tournament.ts --players 7 --start 40
 sandbox/sb run sandbox/scenarios/tournament.ts --players 9 --absent 5   # no-shows sit out
 ```
 
+`scenarios/rejoin.ts` closes the real app on the player's turn and opens it
+again a few seconds later, at a Sit & Go table, in a tournament, and between
+tournament rounds. It checks the player is back in the same hand, not sat out,
+and can act (exits non-zero on a failed check).
+
+```bash
+sandbox/sb run sandbox/scenarios/rejoin.ts --away 5
+```
+
 Action buttons have `data-testid="action-<fold|check|call|bet|raise>"`. Fold
 needs two taps (the second one confirms).
 
