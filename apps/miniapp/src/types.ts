@@ -94,6 +94,7 @@ export interface MeResponse {
   username?: string
   balanceUatom: string
   availableBalanceUatom?: string
+  withdrawableUatom?: string
   withdrawalsEnabled?: boolean
   depositAddress: string
   isAdmin: boolean

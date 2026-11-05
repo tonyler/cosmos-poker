@@ -57,7 +57,7 @@ function Deposit({ address, memo }: { address: string; memo: string }) {
   )
 }
 
-function Withdraw({ token, enabled, onSuccess }: { token: string; enabled: boolean; onSuccess: () => void }) {
+function Withdraw({ token, enabled, withdrawable, onSuccess }: { token: string; enabled: boolean; withdrawable: string; onSuccess: () => void }) {
   const [address, setAddress] = useState('')
   const [amount, setAmount] = useState('')
   const [loading, setLoading] = useState(false)
@@ -91,7 +91,13 @@ function Withdraw({ token, enabled, onSuccess }: { token: string; enabled: boole
   return (
     <>
       <Field label="Address"><input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="cosmos1…" style={inputStyle} /></Field>
-      <Field label="Amount"><input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" inputMode="decimal" style={{ ...inputStyle, fontSize: 18 }} /></Field>
+      <Field label="Amount">
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
+          <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" inputMode="decimal" style={{ ...inputStyle, fontSize: 18 }} />
+          {/* Cash only: the welcome bonus is for playing, not withdrawing. */}
+          <Button variant="secondary" onClick={() => setAmount(formatAtom(withdrawable))} style={{ fontFamily: T.mono }}>Max {formatAtom(withdrawable)}</Button>
+        </div>
+      </Field>
       <div style={{ display: 'flex' }}><Button disabled={loading} onClick={submit}>{loading ? 'Sending…' : 'Withdraw'}</Button></div>
     </>
   )
@@ -171,7 +177,7 @@ export function Wallet() {
     <Screen onBack={() => setScreen('lobby')} title={<Atom uatom={me.availableBalanceUatom ?? me.balanceUatom} size={22} free={false} />}>
       <Segmented options={TABS} value={tab} onChange={setTab} />
       {tab === 'deposit' && <Deposit address={me.depositAddress} memo={me.memoCode} />}
-      {tab === 'withdraw' && <Withdraw token={token} enabled={me.withdrawalsEnabled === true} onSuccess={() => setTab('history')} />}
+      {tab === 'withdraw' && <Withdraw token={token} enabled={me.withdrawalsEnabled === true} withdrawable={me.withdrawableUatom ?? '0'} onSuccess={() => setTab('history')} />}
       {tab === 'history' && <History token={token} />}
     </Screen>
   )

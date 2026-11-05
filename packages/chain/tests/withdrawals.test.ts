@@ -76,6 +76,14 @@ describe('requestWithdrawal — validation', () => {
 })
 
 describe('requestWithdrawal — DB checks', () => {
+  it('refuses the welcome bonus: it can be played, not withdrawn', async () => {
+    const user = await ledger.createUser(BigInt(Math.floor(Math.random() * 1e12) + 1))
+    await ledger.grantWelcomeBonus(user.id)
+    await expect(
+      requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_CONFIG),
+    ).rejects.toMatchObject({ code: 'INSUFFICIENT_BALANCE', message: 'You can withdraw up to 0 ATOM' })
+  })
+
   it('rejects when balance is insufficient — no row and no ledger entries created', async () => {
     const user = await createFundedUser(500_000n) // less than min
 
