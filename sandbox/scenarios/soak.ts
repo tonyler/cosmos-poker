@@ -210,7 +210,7 @@ console.log('  games:', counts.map(r => `${r.status} ${r.n}`).join(' · '))
 
 const [total] = await q<{ sum: string }>(`SELECT COALESCE(SUM(amount_uatom), 0)::text AS sum FROM ledger_entries`)
 check(total!.sum === '0', 'the ledger sums to zero', total)
-const negative = await q(`SELECT user_id, SUM(amount_uatom)::text AS balance FROM ledger_entries l JOIN users u ON u.id = l.user_id WHERE u.telegram_id <> 0 GROUP BY user_id HAVING SUM(amount_uatom) < 0`)
+const negative = await q(`SELECT user_id, SUM(amount_uatom)::text AS balance FROM ledger_entries l JOIN users u ON u.id = l.user_id WHERE u.telegram_id IS DISTINCT FROM 0 GROUP BY user_id HAVING SUM(amount_uatom) < 0`)
 check(negative.length === 0, 'no player has a negative balance', negative)
 const unbalanced = await q(`SELECT ref_id, SUM(amount_uatom)::text AS net FROM ledger_entries WHERE ref_type = 'sng_id' GROUP BY ref_id HAVING SUM(amount_uatom) <> 0
   AND ref_id NOT IN (SELECT id::text FROM sngs WHERE status IN ('registering', 'starting', 'running'))`)

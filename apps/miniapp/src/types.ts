@@ -88,7 +88,9 @@ export interface SngInfo {
 
 export interface MeResponse {
   id: string
-  telegramId: string
+  telegramId: string | null
+  /** Set for a web (Keplr) account: deposits come from it and withdrawals go back to it. */
+  walletAddress?: string | null
   memoCode: string
   firstName: string
   username?: string

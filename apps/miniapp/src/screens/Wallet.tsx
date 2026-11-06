@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { useStore } from '../store/index.js'
 import { api } from '../lib/api.js'
+import { depositWithKeplr, savedSession } from '../lib/keplr.js'
 import { formatAtom, ordinal } from '../lib/atoms.js'
 import { Atom, Button, Field, Screen, Segmented, card, inputStyle } from '../components/ui/kit.js'
 import type { WithdrawalRow, GameHistoryItem } from '../types.js'
@@ -57,8 +58,40 @@ function Deposit({ address, memo }: { address: string; memo: string }) {
   )
 }
 
-function Withdraw({ token, enabled, onSuccess }: { token: string; enabled: boolean; onSuccess: () => void }) {
-  const [address, setAddress] = useState('')
+/** A web player deposits from the connected wallet: Keplr signs a transfer
+ * with the account's memo. */
+function KeplrDeposit({ from, memo }: { from: string; memo: string }) {
+  const [amount, setAmount] = useState('')
+  const [loading, setLoading] = useState(false)
+  const showToast = useStore((s) => s.showToast)
+
+  const submit = async () => {
+    const uatom = atomToUatom(amount)
+    if (uatom === null || uatom <= 0n) return showToast('Invalid amount')
+    setLoading(true)
+    try {
+      await depositWithKeplr(await api.config(), from, uatom, memo)
+      showToast('Deposit sent. It shows up in a few seconds.')
+      setAmount('')
+    } catch (err) {
+      showToast(err instanceof Error && err.message ? err.message : 'Deposit failed')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <>
+      <Field label="Amount"><input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" inputMode="decimal" style={{ ...inputStyle, fontSize: 18 }} /></Field>
+      <div style={{ display: 'flex' }}><Button disabled={loading} onClick={submit}>{loading ? 'Confirm in Keplr…' : 'Deposit'}</Button></div>
+    </>
+  )
+}
+
+/** A web player's withdrawals go to their own wallet; a Telegram player's
+ * to any address. */
+function Withdraw({ token, enabled, to, onSuccess }: { token: string; enabled: boolean; to: string | null; onSuccess: () => void }) {
+  const [address, setAddress] = useState(to ?? '')
   const [amount, setAmount] = useState('')
   const [loading, setLoading] = useState(false)
   const idempotencyKey = useRef<string | null>(null)
@@ -77,7 +110,7 @@ function Withdraw({ token, enabled, onSuccess }: { token: string; enabled: boole
       idempotencyKey.current ??= crypto.randomUUID()
       await api.createWithdrawal(token, String(uatom), address.trim(), idempotencyKey.current)
       showToast('Withdrawal sent')
-      setAddress('')
+      if (!to) setAddress('')
       setAmount('')
       idempotencyKey.current = null
       onSuccess()
@@ -90,7 +123,11 @@ function Withdraw({ token, enabled, onSuccess }: { token: string; enabled: boole
 
   return (
     <>
-      <Field label="Address"><input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="cosmos1…" style={inputStyle} /></Field>
+      <Field label="To">
+        {to
+          ? <div style={{ ...inputStyle, display: 'flex', alignItems: 'center', fontFamily: T.mono, fontSize: 13, color: T.textSecondary, wordBreak: 'break-all' }}>{to}</div>
+          : <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="cosmos1…" style={inputStyle} />}
+      </Field>
       <Field label="Amount"><input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" inputMode="decimal" style={{ ...inputStyle, fontSize: 18 }} /></Field>
       <div style={{ display: 'flex' }}><Button disabled={loading} onClick={submit}>{loading ? 'Sending…' : 'Withdraw'}</Button></div>
     </>
@@ -170,9 +207,16 @@ export function Wallet() {
   return (
     <Screen onBack={() => setScreen('lobby')} title={<Atom uatom={me.availableBalanceUatom ?? me.balanceUatom} size={22} free={false} />}>
       <Segmented options={TABS} value={tab} onChange={setTab} />
-      {tab === 'deposit' && <Deposit address={me.depositAddress} memo={me.memoCode} />}
-      {tab === 'withdraw' && <Withdraw token={token} enabled={me.withdrawalsEnabled === true} onSuccess={() => setTab('history')} />}
+      {tab === 'deposit' && (me.walletAddress
+        ? <KeplrDeposit from={me.walletAddress} memo={me.memoCode} />
+        : <Deposit address={me.depositAddress} memo={me.memoCode} />)}
+      {tab === 'withdraw' && <Withdraw token={token} enabled={me.withdrawalsEnabled === true} to={me.walletAddress ?? null} onSuccess={() => setTab('history')} />}
       {tab === 'history' && <History token={token} />}
+      {me.walletAddress && (
+        <div style={{ display: 'flex', marginTop: 'auto' }}>
+          <Button variant="secondary" onClick={() => { void api.signOut(token); savedSession.clear(); window.location.reload() }}>Disconnect</Button>
+        </div>
+      )}
     </Screen>
   )
 }

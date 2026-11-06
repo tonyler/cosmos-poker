@@ -146,6 +146,17 @@ Fund the hot wallet before running `pnpm preflight`.
 
 ---
 
+### Two ways in: Telegram and the web app (Keplr)
+
+The same app, the same tables. In **Telegram** a player signs in with their
+Telegram account, deposits to the platform's address with their memo, plays
+from that balance, and withdraws to any address. On the **web** (the same URL
+in a browser) there is no Telegram: the player taps Connect Keplr and signs a
+one-time message (no transaction, no fee); the wallet is the account. They
+deposit from Keplr in the app, play from that balance, and withdrawals only go
+back to that wallet. A deposit from a player's own wallet is theirs even
+without the memo. `CHAIN_ID` and `RPC_URL` tell the web app which chain to use.
+
 ### Alerts and the admin page
 
 Anything a person has to look at (a game that couldn't settle, a withdrawal in

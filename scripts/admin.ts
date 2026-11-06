@@ -13,7 +13,7 @@
  *   resolve-withdrawal <id> --landed --txhash <hash> [--rpc-url <url>]
  *   resolve-withdrawal <id> --did-not-land [--rpc-url <url>]
  *   unmatched
- *   resolve-unmatched <id> --user <telegramId>
+ *   resolve-unmatched <id> --user <telegramId|walletAddress>
  *   solvency
  */
 
@@ -343,17 +343,22 @@ export async function resolveWithdrawalDidNotLand(
   })
 }
 
+/** `who` is a Telegram user id, or a wallet address (a web player). */
+export async function findUser(who: string): Promise<ledger.User | null> {
+  return /^\d+$/.test(who) ? ledger.getUserByTelegramId(BigInt(who)) : ledger.getUserByWalletAddress(who)
+}
+
 export async function resolveUnmatchedDeposit(
   pool: pg.Pool,
   unmatchedId: number,
-  telegramId: bigint,
+  who: string,
 ): Promise<void> {
-  const user = await ledger.getUserByTelegramId(telegramId)
-  if (!user) throw new Error(`No user found with telegram_id ${telegramId}`)
+  const user = await findUser(who)
+  if (!user) throw new Error(`No user ${who}`)
 
   await chainResolveUnmatched(pool, unmatchedId, user.id)
   await logAdminAction(pool, 'resolve-unmatched', 'unmatched_deposit', String(unmatchedId), {
-    telegram_id: String(telegramId),
+    user: who,
     user_id: user.id,
   })
 }
@@ -469,35 +474,28 @@ async function main(): Promise<void> {
       case 'resolve-unmatched': {
         const id = Number(args[1])
         if (!id) { usage(); break }
-        const telegramIdStr = getArg(args, '--user')
-        if (!telegramIdStr) { console.error('--user <telegramId> is required'); process.exit(1) }
-        const telegramId = BigInt(telegramIdStr)
-
-        const { rows: uRows } = await pool.query(
-          `SELECT * FROM users WHERE telegram_id = $1`,
-          [String(telegramId)],
-        )
+        const who = getArg(args, '--user')
+        if (!who) { console.error('--user <telegramId|walletAddress> is required'); process.exit(1) }
+        const user = await findUser(who)
         const { rows: dRows } = await pool.query(
           `SELECT * FROM unmatched_deposits WHERE id = $1`,
           [id],
         )
         if (!dRows[0]) { console.error(`Unmatched deposit ${id} not found`); process.exit(1) }
         const dep = dRows[0]
-        const user = uRows[0]
-
         if (!user) {
-          console.error(`No user found with telegram_id ${telegramId}`)
+          console.error(`No user ${who}`)
           process.exit(1)
         }
 
         await confirm(
           `Credit unmatched deposit ${id} to user ${user.id}.\n` +
-          `  telegram_id: ${user.telegram_id}  name: ${user.first_name ?? '(none)'}  @${user.username ?? '(none)'}\n` +
+          `  ${user.wallet_address ? `wallet: ${user.wallet_address}` : `telegram_id: ${user.telegram_id}`}  name: ${user.first_name ?? '(none)'}  @${user.username ?? '(none)'}\n` +
           `  amount: ${fmtAmount(BigInt(dep.amount_uatom))}  from: ${dep.from_address}\n` +
           `  txhash: ${dep.txhash}`,
-          `confirm-credit-${user.telegram_id}`,
+          `confirm-credit-${id}`,
         )
-        await resolveUnmatchedDeposit(pool, id, telegramId)
+        await resolveUnmatchedDeposit(pool, id, who)
         console.log('✓ Deposit credited.')
         break
       }
@@ -542,7 +540,7 @@ Commands:
   resolve-withdrawal <id> --landed --txhash <hash> [--rpc-url <url>]
   resolve-withdrawal <id> --did-not-land [--rpc-url <url>]
   unmatched
-  resolve-unmatched <id> --user <telegramId>
+  resolve-unmatched <id> --user <telegramId|walletAddress>
   solvency
 
 Environment:

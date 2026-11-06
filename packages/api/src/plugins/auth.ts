@@ -5,7 +5,8 @@ import { resolveSession } from '@poker/auth'
 // Augment FastifyRequest so route handlers see these fields after authenticate runs
 declare module 'fastify' {
   interface FastifyRequest {
-    user?: { id: string; telegramId: number }
+    /** telegramId for a Telegram account, walletAddress for a wallet one. */
+    user?: { id: string; telegramId: number | null; walletAddress: string | null }
     sessionToken?: string
   }
 }
@@ -27,14 +28,17 @@ export async function authenticate(request: FastifyRequest, reply: FastifyReply)
     return void reply.status(401).send({ error: 'Unauthorized' })
   }
 
-  // Resolve the ledger UUID for this telegram user
-  const user = await ledger.getUserByTelegramId(BigInt(session.telegramUserId))
+  const user = await ledger.getUserById(session.userId)
   if (!user) {
     return void reply.status(401).send({ error: 'Unauthorized' })
   }
 
   request.sessionToken = token
-  request.user = { id: user.id, telegramId: Number(user.telegram_id) }
+  request.user = {
+    id: user.id,
+    telegramId: user.telegram_id === null ? null : Number(user.telegram_id),
+    walletAddress: user.wallet_address,
+  }
 }
 
 /** Rate-limit key generator for authenticated routes: one bucket per session token. */

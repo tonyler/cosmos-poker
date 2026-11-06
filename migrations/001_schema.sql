@@ -2,11 +2,14 @@
 
 -- ── Players and money ────────────────────────────────────────────────────────
 
+-- A player is a Telegram account (custodial: plays from a stored balance) or
+-- a Keplr wallet (signs in with it, deposits from it, withdraws only to it).
 -- The house is telegram_id 0: the other side of every buy-in, fee and payout,
 -- so the ledger always sums to zero.
 CREATE TABLE users (
   id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  telegram_id           bigint NOT NULL CONSTRAINT users_telegram_id_key UNIQUE,
+  telegram_id           bigint CONSTRAINT users_telegram_id_key UNIQUE,
+  wallet_address        text CONSTRAINT users_wallet_address_key UNIQUE,
   -- Deposit memo that routes an on-chain transfer to this player.
   memo_code             text NOT NULL CONSTRAINT users_memo_code_key UNIQUE,
   first_name            text,
@@ -14,7 +17,8 @@ CREATE TABLE users (
   photo_url             text,
   notifications_enabled boolean NOT NULL DEFAULT false,
   self_excluded_until   timestamptz,
-  created_at            timestamptz NOT NULL DEFAULT now()
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT users_one_identity CHECK ((telegram_id IS NULL) <> (wallet_address IS NULL))
 );
 
 -- Append-only. A balance is the sum of a user's entries.

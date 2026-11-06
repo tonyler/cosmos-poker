@@ -84,8 +84,11 @@ async function processDeposit(
   pool: Pool,
   log: Logger,
 ): Promise<void> {
+  // The memo names the account. A deposit from a wallet that signs in to the
+  // web app is that wallet's own, even with no (or a mistyped) memo.
   const memoCode = deposit.memo.trim().toUpperCase()
-  const user = memoCode ? await ledger.getUserByMemoCode(memoCode) : null
+  const user = (memoCode ? await ledger.getUserByMemoCode(memoCode) : null)
+    ?? (deposit.fromAddress ? await ledger.getUserByWalletAddress(deposit.fromAddress) : null)
 
   if (!user) {
     await insertUnmatched(pool, deposit, height)

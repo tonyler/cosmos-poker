@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useStore } from './store/index.js'
 import { api } from './lib/api.js'
 import { resolveStartParam } from './lib/startParam.js'
@@ -8,6 +8,8 @@ import { Wallet } from './screens/Wallet.js'
 import { TableScreen } from './screens/TableScreen.js'
 import { Result } from './screens/Result.js'
 import { Toast } from './components/ui/Toast.js'
+import { Connect } from './screens/Connect.js'
+import { savedSession } from './lib/keplr.js'
 import { MOCK_ME, MOCK_VIEW, MOCK_VIEW_SHOWDOWN } from './lib/fixtures.js'
 
 const IS_DEV = import.meta.env.DEV
@@ -24,6 +26,44 @@ export function App() {
   const [ready, setReady] = useState(IS_DEV)
   const [initError, setInitError] = useState<string | null>(null)
 
+  const [needsWallet, setNeedsWallet] = useState(false)
+
+  /** Signed in (Telegram or Keplr): load the player and open where they belong. */
+  const enter = useCallback(async (token: string, startParam: string | null) => {
+    setToken(token)
+    const me = await api.me(token)
+    setMe(me)
+    if (!startParam && me.activeGameId) {
+      // Already seated: straight to the table.
+      setScreen('table', { sngId: me.activeGameId, tableId: me.activeGameId })
+    } else if (!startParam) {
+      // Between tournament rounds: back to the tournament I'm still in.
+      const games = await api.sngs(token).catch(() => [])
+      const live = games.find((g) => g.startsAt && g.status === 'running' && g.myRegistered && g.myFinishPlace == null)
+      if (live) setScreen('waiting', { sngId: live.id })
+    } else {
+      const sng = await api.sng(token, startParam).catch(() => null)
+      const { screen: target, opts, toast } = resolveStartParam(sng)
+      if (toast) showToast(toast)
+      setScreen(target, opts)
+    }
+    setReady(true)
+  }, [setToken, setMe, setScreen, showToast])
+
+  // A web player who switches Keplr account is signed out: the app never acts
+  // for a wallet other than the one Keplr shows.
+  const walletAddress = useStore((s) => s.me?.walletAddress ?? null)
+  useEffect(() => {
+    if (!walletAddress) return
+    const signOut = () => {
+      if (token) void api.signOut(token)
+      savedSession.clear()
+      window.location.reload()
+    }
+    window.addEventListener('keplr_keystorechange', signOut)
+    return () => window.removeEventListener('keplr_keystorechange', signOut)
+  }, [walletAddress, token])
+
   useEffect(() => {
     if (IS_DEV) {
       // Dev mode: use mock token and mock user
@@ -33,54 +73,34 @@ export function App() {
       return
     }
 
-    // Production: initialize Telegram SDK
+    // Production: in Telegram, sign in with Telegram; on the web, with Keplr.
     ;(async () => {
       try {
         const { retrieveLaunchParams, retrieveRawInitData } = await import('@telegram-apps/sdk-react')
-        // retrieveRawInitData() returns the raw URL-encoded initData string before SDK parsing
-        const initDataRaw = retrieveRawInitData()
+        let initDataRaw: string | undefined
+        try {
+          initDataRaw = retrieveRawInitData()
+        } catch {
+          initDataRaw = undefined
+        }
         if (!initDataRaw) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const lp = retrieveLaunchParams() as any
-          throw new Error(`No initData from Telegram SDK (keys: ${Object.keys(lp).join(', ')})`)
+          // The web app. A session saved by an earlier visit skips Connect.
+          const saved = savedSession.get()
+          if (saved && (await api.me(saved).then(() => true, () => false))) return await enter(saved, null)
+          savedSession.clear()
+          setNeedsWallet(true)
+          return
         }
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const lp = retrieveLaunchParams() as any
         const startParam: string | null = lp.tgWebAppStartParam ?? lp.startParam ?? null
         const { token } = await api.session(initDataRaw)
-        setToken(token)
-        const me = await api.me(token)
-        setMe(me)
-
-        // Auto-navigate to active game if the user is already seated
-        if (!startParam && me.activeGameId) {
-          setScreen('table', { sngId: me.activeGameId, tableId: me.activeGameId })
-          setReady(true)
-          return
-        }
-        // Between tournament rounds: back to the tournament I'm still in.
-        if (!startParam) {
-          const games = await api.sngs(token).catch(() => [])
-          const live = games.find((g) => g.startsAt && g.status === 'running' && g.myRegistered && g.myFinishPlace == null)
-          if (live) {
-            setScreen('waiting', { sngId: live.id })
-            setReady(true)
-            return
-          }
-        }
-
-        if (startParam) {
-          const sng = await api.sng(token, startParam).catch(() => null)
-          const { screen: target, opts, toast } = resolveStartParam(sng)
-          if (toast) showToast(toast)
-          setScreen(target, opts)
-        }
-        setReady(true)
+        await enter(token, startParam)
       } catch (err) {
         setInitError(err instanceof Error ? err.message : 'Failed to initialize')
       }
     })()
-  }, [setToken, setMe, showToast])
+  }, [enter, setToken, setMe])
 
   // Deposits are credited asynchronously by the chain watcher. Keep the
   // displayed balance current, and quicker while the wallet is open: that is
@@ -109,6 +129,15 @@ export function App() {
     if (seen === undefined || !activeGameId || activeGameId === seen) return
     if (screen === 'lobby' || screen === 'wallet') setScreen('table', { sngId: activeGameId, tableId: activeGameId })
   }, [ready, activeGameId, screen, setScreen])
+
+  if (needsWallet && !ready) {
+    return (
+      <>
+        <Connect onSignedIn={(token) => { void enter(token, null).then(() => setNeedsWallet(false), (err) => setInitError(err instanceof Error ? err.message : 'Failed to sign in')) }} />
+        <Toast />
+      </>
+    )
+  }
 
   if (!ready) {
     return (

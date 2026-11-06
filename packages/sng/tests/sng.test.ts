@@ -38,8 +38,8 @@ beforeEach(async () => {
   await pool.query(`DELETE FROM sng_registrations`)
   await pool.query(`DELETE FROM sngs`)
   await pool.query(`DELETE FROM sng_templates`)
-  await pool.query(`DELETE FROM ledger_entries WHERE user_id IN (SELECT id FROM users WHERE telegram_id != 0)`)
-  await pool.query(`DELETE FROM users WHERE telegram_id != 0`)
+  await pool.query(`DELETE FROM ledger_entries WHERE user_id IN (SELECT id FROM users WHERE telegram_id IS DISTINCT FROM 0)`)
+  await pool.query(`DELETE FROM users WHERE telegram_id IS DISTINCT FROM 0`)
 })
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

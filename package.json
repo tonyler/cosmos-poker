@@ -13,7 +13,8 @@
     "typecheck:scripts": "tsc -p tsconfig.scripts.json"
   },
   "devDependencies": {
-    "@cosmjs/encoding": "^0.32.4",
+    "@cosmjs/amino": "^0.32.4",
+    "@cosmjs/encoding": "^0.32.0",
     "@cosmjs/proto-signing": "^0.32.4",
     "@cosmjs/stargate": "^0.32.4",
     "@testcontainers/postgresql": "^10.13.0",

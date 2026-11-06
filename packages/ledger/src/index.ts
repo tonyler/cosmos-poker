@@ -20,9 +20,13 @@ export type Reason =
   | 'entry_fee'
   | 'adjustment'
 
+/** A player is a Telegram account (custodial: plays from a stored balance)
+ * or a Keplr wallet (signs in with the wallet; deposits from it and withdraws
+ * only back to it). */
 export interface User {
   id: string
-  telegram_id: bigint
+  telegram_id: bigint | null
+  wallet_address: string | null
   memo_code: string
   first_name: string | null
   username: string | null
@@ -127,7 +131,6 @@ let _houseUserId: string | null = null
 
 // ─── Public API ──────────────────────────────────────────────────────────────
 
-/** Returns the UUID of the special house account (telegram_id = 0). */
 /** The house account's id (cached; it never changes). Pass a client to read it inside a transaction. */
 export async function getHouseUserId(db: { query: PoolClient['query'] } = pool()): Promise<string> {
   if (_houseUserId) return _houseUserId
@@ -140,21 +143,40 @@ export async function getHouseUserId(db: { query: PoolClient['query'] } = pool()
 }
 
 export async function createUser(telegramId: bigint): Promise<User> {
+  return insertUser('telegram_id', String(telegramId), null)
+}
+
+/** A player who signs in with their wallet. Named by their short address. */
+export async function createWalletUser(address: string): Promise<User> {
+  return insertUser('wallet_address', address, `${address.slice(0, 10)}…${address.slice(-4)}`)
+}
+
+async function insertUser(column: 'telegram_id' | 'wallet_address', value: string, firstName: string | null): Promise<User> {
   for (let i = 0; i < 10; i++) {
     const code = generateMemoCode()
     try {
       const { rows } = await pool().query<User>(
-        `INSERT INTO users (telegram_id, memo_code) VALUES ($1, $2) RETURNING *`,
-        [String(telegramId), code],
+        `INSERT INTO users (${column}, memo_code, first_name) VALUES ($1, $2, $3) RETURNING *`,
+        [value, code, firstName],
       )
       return rows[0]
     } catch (e: any) {
-      // Retry only on memo_code collision; propagate telegram_id dupe
+      // Retry only on memo_code collision; propagate a duplicate account
       if (e.code === '23505' && String(e.constraint).includes('memo_code')) continue
       throw e
     }
   }
   throw new Error('Failed to generate unique memo_code after 10 attempts')
+}
+
+export async function getUserById(id: string): Promise<User | null> {
+  const { rows } = await pool().query<User>('SELECT * FROM users WHERE id = $1', [id])
+  return rows[0] ?? null
+}
+
+export async function getUserByWalletAddress(address: string): Promise<User | null> {
+  const { rows } = await pool().query<User>('SELECT * FROM users WHERE wallet_address = $1', [address])
+  return rows[0] ?? null
 }
 
 export async function getUserByTelegramId(telegramId: bigint): Promise<User | null> {

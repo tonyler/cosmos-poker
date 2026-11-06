@@ -153,7 +153,7 @@ let telegramIdCounter = 100_000
 async function createTestUser() {
   const telegramId = BigInt(telegramIdCounter++)
   const user = await ledger.createUser(telegramId)
-  const session = await auth.createSession(Number(telegramId))
+  const session = await auth.createSession(user.id)
   return { user, token: session.token, telegramId }
 }
 
