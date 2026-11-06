@@ -19,7 +19,7 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
       const { id, telegramId } = request.user!
 
       const [user, balance, available, activeGame] = await Promise.all([
-        ledger.getUserByTelegramId(BigInt(telegramId)),
+        ledger.getUserById(id),
         ledger.getBalance(id),
         ledger.getAvailableBalance(id),
         pool.query<{ sng_id: string }>(
@@ -38,6 +38,7 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
       return {
         id,
         telegramId,
+        walletAddress: request.user!.walletAddress,
         memoCode: user!.memo_code,
         firstName: user!.first_name,
         username: user!.username,
@@ -45,9 +46,7 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
         availableBalanceUatom: String(available),
         withdrawalsEnabled: appConfig.WITHDRAWALS_ENABLED,
         depositAddress: appConfig.DEPOSIT_ADDRESS,
-        isAdmin: appConfig.ADMIN_TELEGRAM_ID
-          ? String(telegramId) === appConfig.ADMIN_TELEGRAM_ID
-          : false,
+        isAdmin: appConfig.ADMIN_TELEGRAM_ID !== undefined && telegramId !== null && String(telegramId) === appConfig.ADMIN_TELEGRAM_ID,
         activeGameId: activeGame,  // tableId/sngId if user is in a running game, else null
       }
     },

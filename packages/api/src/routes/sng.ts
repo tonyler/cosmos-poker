@@ -68,8 +68,8 @@ function toSngInfo(detail: Awaited<ReturnType<typeof sng.getSng>>, userId: strin
 }
 
 export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { pool, onSngStarted, turnTimeoutMs = 30_000, streetTransitionMs = 1_000, showdownTransitionMs = 2_500, publishEvent, adminTelegramId, freePlay = false }) => {
-  const isAdmin = (telegramId: number): boolean =>
-    adminTelegramId !== undefined && String(telegramId) === adminTelegramId
+  const isAdmin = (telegramId: number | null): boolean =>
+    telegramId !== null && adminTelegramId !== undefined && String(telegramId) === adminTelegramId
 
   // Tournaments move on their own: start on time, seat each round, pay out.
   let ticking = false

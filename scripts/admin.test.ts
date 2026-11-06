@@ -163,7 +163,7 @@ describe('resolve-unmatched', () => {
     const unmatchedId = await makeUnmatched(5_000_000n)
     const balanceBefore = await ledger.getBalance(user.id)
 
-    await resolveUnmatchedDeposit(pool, unmatchedId, user.telegram_id)
+    await resolveUnmatchedDeposit(pool, unmatchedId, String(user.telegram_id))
 
     const balanceAfter = await ledger.getBalance(user.id)
     expect(balanceAfter - balanceBefore).toBe(5_000_000n)
@@ -173,10 +173,10 @@ describe('resolve-unmatched', () => {
     const user = await createTestUser(BigInt(200_002 + Math.floor(Math.random() * 1_000_000)))
     const unmatchedId = await makeUnmatched(3_000_000n)
 
-    await resolveUnmatchedDeposit(pool, unmatchedId, user.telegram_id)
+    await resolveUnmatchedDeposit(pool, unmatchedId, String(user.telegram_id))
     const balanceAfterFirst = await ledger.getBalance(user.id)
 
-    await resolveUnmatchedDeposit(pool, unmatchedId, user.telegram_id)
+    await resolveUnmatchedDeposit(pool, unmatchedId, String(user.telegram_id))
     const balanceAfterSecond = await ledger.getBalance(user.id)
 
     expect(balanceAfterSecond).toBe(balanceAfterFirst) // no double credit
@@ -254,7 +254,7 @@ describe('admin_actions audit log', () => {
     const { rows: dRows } = await pool.query(`SELECT id FROM unmatched_deposits WHERE txhash = $1`, [uniqueHash])
     const depId = dRows[0].id
 
-    await resolveUnmatchedDeposit(pool, depId, user.telegram_id)
+    await resolveUnmatchedDeposit(pool, depId, String(user.telegram_id))
 
     const { rows } = await pool.query(
       `SELECT * FROM admin_actions WHERE target_id = $1`,

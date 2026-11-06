@@ -29,7 +29,7 @@ beforeEach(async () => {
   await pool.query(`DELETE FROM withdrawals`)
   await pool.query(`DELETE FROM ledger_entries`)
   await pool.query(`DELETE FROM unmatched_deposits`)
-  await pool.query(`DELETE FROM users WHERE telegram_id != 0`)
+  await pool.query(`DELETE FROM users WHERE telegram_id IS DISTINCT FROM 0`)
   await pool.query(`UPDATE chain_cursor SET last_height = 0`)
 })
 
@@ -99,6 +99,14 @@ describe('pollOnce', () => {
 
     const balance = await ledger.getBalance(user.id)
     expect(balance).toBe(5_000_000n)
+  })
+
+  it('credits a deposit with no memo to the wallet account that sent it', async () => {
+    const user = await ledger.createWalletUser(SENDER)
+    await pollOnce(makeDeps({ 1: [makeTx('TXHASH0W1', 1, '', '3000000')] }, 1))
+    expect(await ledger.getBalance(user.id)).toBe(3_000_000n)
+    const { rows } = await pool.query(`SELECT 1 FROM unmatched_deposits WHERE txhash = 'TXHASH0W1'`)
+    expect(rows).toHaveLength(0)
   })
 
   it('stores unmatched deposit when memo is unknown', async () => {

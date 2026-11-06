@@ -38,7 +38,7 @@ export const adminRoutes: FastifyPluginAsync<{ pool: Pool; adminToken?: string }
           `SELECT COALESCE(SUM(l.amount_uatom), 0)::text AS total,
                   (SELECT COALESCE(SUM(prize_pool_uatom), 0) FROM sngs
                    WHERE parent_id IS NULL AND status IN ('starting', 'running', 'needs_review'))::text AS in_play,
-                  COALESCE(SUM(l.amount_uatom) FILTER (WHERE u.telegram_id <> 0), 0)::text AS players,
+                  COALESCE(SUM(l.amount_uatom) FILTER (WHERE u.telegram_id IS DISTINCT FROM 0), 0)::text AS players,
                   COALESCE(SUM(l.amount_uatom) FILTER (WHERE u.telegram_id = 0), 0)::text AS house
            FROM ledger_entries l JOIN users u ON u.id = l.user_id`,
         ),

@@ -27,7 +27,7 @@ beforeEach(async () => {
   await pool.query(`DELETE FROM sngs`)
   await pool.query(`DELETE FROM sng_templates`)
   await pool.query(`DELETE FROM ledger_entries`)
-  await pool.query(`DELETE FROM users WHERE telegram_id != 0`)
+  await pool.query(`DELETE FROM users WHERE telegram_id IS DISTINCT FROM 0`)
   await createTemplate(pool, {
     name: 'Default', buyin_uatom: 1_000_000n, fee_uatom: 0n, max_players: 6, starting_chips: 1500,
     blind_structure: [{ level: 0, smallBlind: 10, bigBlind: 20, ante: 0, durationMs: 600_000 }],

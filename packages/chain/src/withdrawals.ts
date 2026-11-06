@@ -22,7 +22,8 @@ export class WithdrawalError extends Error {
       | 'INVALID_ADDRESS'
       | 'WRONG_PREFIX'
       | 'INSUFFICIENT_BALANCE'
-      | 'TOO_MANY_PENDING',
+      | 'TOO_MANY_PENDING'
+      | 'NOT_OWN_WALLET',
   ) {
     super(message)
     this.name = 'WithdrawalError'
@@ -88,6 +89,15 @@ export async function requestWithdrawal(
           [userId, idempotencyKey],
         )
         if (existing[0]) return existing[0]
+
+        // A wallet account's money only ever goes back to that wallet (a stolen
+        // session can't send it anywhere else).
+        const { rows: [owner] } = await client.query<{ wallet_address: string | null }>(
+          `SELECT wallet_address FROM users WHERE id = $1`, [userId],
+        )
+        if (owner?.wallet_address && owner.wallet_address !== toAddress) {
+          throw new WithdrawalError('Withdrawals go back to your connected wallet', 'NOT_OWN_WALLET')
+        }
 
         // 1. Count in-flight withdrawals for this user
         const { rows: pending } = await client.query<{ cnt: string }>(

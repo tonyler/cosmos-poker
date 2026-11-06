@@ -36,6 +36,8 @@ const schema = z.object({
   SOLVENCY_INTERVAL_MS: z.coerce.number().int().positive().default(300_000),
   /** Alert threshold: drift (uatom) must exceed this before notifier fires. Default: 0 (any drift). */
   SOLVENCY_DRIFT_THRESHOLD: z.coerce.number().int().nonnegative().default(0),
+  /** Chain Keplr signs in to and deposits on (e.g. cosmoshub-4, or a testnet's id). */
+  CHAIN_ID: z.string().default('cosmoshub-4'),
   /** Bech32 prefix for withdrawal destination address validation. Default: cosmos. */
   BECH32_PREFIX: z.string().default('cosmos'),
   MIN_WITHDRAWAL_UATOM: z.coerce.number().int().positive().default(20_000),

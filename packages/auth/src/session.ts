@@ -20,6 +20,9 @@ function r(): Redis {
   return _redis
 }
 
+/** The shared connection (used by wallet sign-in challenges). */
+export const redis = r
+
 // ─── Internal ────────────────────────────────────────────────────────────────
 
 const SESSION_PREFIX = 'session:'
@@ -38,16 +41,16 @@ function tokenHash(token: string): string {
 }
 
 /** Encode session value as "<userId>:<originalTtlSeconds>". */
-function encodeValue(userId: number, ttl: number): string {
+function encodeValue(userId: string, ttl: number): string {
   return `${userId}:${ttl}`
 }
 
-function decodeValue(raw: string): { userId: number; ttl: number } | null {
+function decodeValue(raw: string): { userId: string; ttl: number } | null {
   const sep = raw.lastIndexOf(':')
-  if (sep < 0) return null
-  const userId = Number(raw.slice(0, sep))
+  if (sep <= 0) return null
+  const userId = raw.slice(0, sep)
   const ttl = Number(raw.slice(sep + 1))
-  if (!Number.isFinite(userId) || !Number.isFinite(ttl)) return null
+  if (!Number.isFinite(ttl)) return null
   return { userId, ttl }
 }
 
@@ -59,12 +62,12 @@ export interface Session {
 }
 
 /**
- * Issue a new session for the given Telegram user.
+ * Issue a new session for a user (our users.id: a Telegram or a wallet account).
  * Token = 32 random bytes encoded as base64url.
  * Only SHA256(token_bytes) is persisted — never the token itself.
  */
 export async function createSession(
-  telegramUserId: number,
+  userId: string,
   opts: { ttlSeconds?: number } = {},
 ): Promise<Session> {
   const ttl = opts.ttlSeconds ?? DEFAULT_TTL_S
@@ -76,9 +79,9 @@ export async function createSession(
 
   await r()
     .pipeline()
-    .set(`${SESSION_PREFIX}${h}`, encodeValue(telegramUserId, ttl), 'EX', ttl)
-    .sadd(`${USER_SET_PREFIX}${telegramUserId}:sessions`, h)
-    .expire(`${USER_SET_PREFIX}${telegramUserId}:sessions`, ttl)
+    .set(`${SESSION_PREFIX}${h}`, encodeValue(userId, ttl), 'EX', ttl)
+    .sadd(`${USER_SET_PREFIX}${userId}:sessions`, h)
+    .expire(`${USER_SET_PREFIX}${userId}:sessions`, ttl)
     .exec()
 
   return { token, expiresAt: new Date(Date.now() + ttl * 1000) }
@@ -92,7 +95,7 @@ export async function createSession(
  */
 export async function resolveSession(
   token: string,
-): Promise<{ telegramUserId: number } | null> {
+): Promise<{ userId: string } | null> {
   const h = tokenHash(token)
   const key = `${SESSION_PREFIX}${h}`
 
@@ -109,7 +112,7 @@ export async function resolveSession(
     .expire(`${USER_SET_PREFIX}${decoded.userId}:sessions`, decoded.ttl)
     .exec()
 
-  return { telegramUserId: decoded.userId }
+  return { userId: decoded.userId }
 }
 
 /** Revoke a single session by its token. */
@@ -132,8 +135,8 @@ export async function pingRedis(): Promise<void> {
 }
 
 /** Revoke every active session for a user. */
-export async function revokeAllForUser(telegramUserId: number): Promise<void> {
-  const userSetKey = `${USER_SET_PREFIX}${telegramUserId}:sessions`
+export async function revokeAllForUser(userId: string): Promise<void> {
+  const userSetKey = `${USER_SET_PREFIX}${userId}:sessions`
   const hashes = await r().smembers(userSetKey)
   if (hashes.length === 0) return
 

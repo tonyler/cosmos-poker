@@ -3,7 +3,7 @@ import type { WebSocket } from 'ws'
 import type { Pool } from 'pg'
 import type { Redis } from 'ioredis'
 import { resolveSession } from '@poker/auth'
-import { getUserByTelegramId } from '@poker/ledger'
+import { getUserById } from '@poker/ledger'
 import { ClientMessage } from './types.js'
 import type { SngService, Logger } from './types.js'
 import { Room } from './room.js'
@@ -120,7 +120,6 @@ export class Gateway {
   private handleConnection(ws: WebSocket): void {
     let userId: string | null = null
     let sessionToken: string | null = null
-    let telegramUserId: number | null = null
     let authed = false
     let closed = false
     this.socketLiveness.set(ws, true)
@@ -169,13 +168,12 @@ export class Gateway {
           if (!session) { ws.close(4004, 'invalid token'); return }
           if (closed) return
 
-          const user = await getUserByTelegramId(BigInt(session.telegramUserId))
+          const user = await getUserById(session.userId)
           if (!user) { ws.close(4005, 'user not found'); return }
           if (closed) return
 
           userId = user.id
           sessionToken = msg.token
-          telegramUserId = session.telegramUserId
           authed = true
           // Map order is insertion order: the first of this user's sockets is the oldest.
           const mine = [...this.socketUsers].filter(([, id]) => id === userId).map(([socket]) => socket)
@@ -231,7 +229,7 @@ export class Gateway {
       // permanently authorized table connection.
       try {
         const currentSession = sessionToken ? await resolveSession(sessionToken) : null
-        if (!currentSession || currentSession.telegramUserId !== telegramUserId) {
+        if (!currentSession || currentSession.userId !== userId) {
           ws.close(4004, 'session expired or revoked')
           return
         }

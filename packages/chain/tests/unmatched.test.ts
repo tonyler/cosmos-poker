@@ -24,7 +24,7 @@ beforeEach(async () => {
   await pool.query(`DELETE FROM withdrawals`)
   await pool.query(`DELETE FROM ledger_entries`)
   await pool.query(`DELETE FROM unmatched_deposits`)
-  await pool.query(`DELETE FROM users WHERE telegram_id != 0`)
+  await pool.query(`DELETE FROM users WHERE telegram_id IS DISTINCT FROM 0`)
 })
 
 function makeDeposit(overrides: Partial<Deposit> = {}): Deposit {

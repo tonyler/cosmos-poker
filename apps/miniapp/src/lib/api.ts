@@ -15,9 +15,28 @@ async function req<T>(path: string, opts: RequestInit & { token?: string } = {})
   return res.json() as Promise<T>
 }
 
+export interface ChainConfig {
+  chainId: string
+  rpcUrl: string | null
+  bech32Prefix: string
+  denom: string
+  depositAddress: string
+}
+
 export const api = {
   session: (initData: string) =>
     req<{ token: string }>('/api/session', { method: 'POST', body: JSON.stringify({ initData }) }),
+
+  config: () => req<ChainConfig>('/api/config'),
+
+  walletChallenge: (address: string) =>
+    req<{ message: string }>('/api/session/wallet/challenge', { method: 'POST', body: JSON.stringify({ address }) }),
+
+  walletSession: (address: string, pubKey: string, signature: string) =>
+    req<{ token: string }>('/api/session/wallet', { method: 'POST', body: JSON.stringify({ address, pubKey, signature }) }),
+
+  signOut: (token: string) =>
+    fetch(`${BASE}/api/session`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }).then(() => undefined),
 
   me: (token: string) =>
     req<MeResponse>('/api/me', { token }),

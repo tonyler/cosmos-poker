@@ -65,7 +65,7 @@ export const withdrawalRoutes: FastifyPluginAsync<{
         if (e instanceof WithdrawalError) {
           const status =
             e.code === 'INSUFFICIENT_BALANCE' ? 402
-            : e.code === 'INVALID_ADDRESS' || e.code === 'WRONG_PREFIX' ? 400
+            : e.code === 'INVALID_ADDRESS' || e.code === 'WRONG_PREFIX' || e.code === 'NOT_OWN_WALLET' ? 400
             : 409
           return reply.status(status).send({ error: e.message, code: e.code })
         }

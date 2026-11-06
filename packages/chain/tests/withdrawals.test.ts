@@ -34,7 +34,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await pool.query(`DELETE FROM withdrawals`)
   await pool.query(`DELETE FROM ledger_entries`)
-  await pool.query(`DELETE FROM users WHERE telegram_id != 0`)
+  await pool.query(`DELETE FROM users WHERE telegram_id IS DISTINCT FROM 0`)
   // unmatched_deposits also references users
   await pool.query(`DELETE FROM unmatched_deposits`)
 })
@@ -76,6 +76,19 @@ describe('requestWithdrawal — validation', () => {
 })
 
 describe('requestWithdrawal — DB checks', () => {
+  it('a wallet account withdraws only to its own wallet', async () => {
+    const user = await ledger.createWalletUser(VALID_ADDR)
+    const houseId = await ledger.getHouseUserId()
+    await ledger.post([
+      { user_id: user.id, amount_uatom: 5_000_000n, reason: 'deposit', idempotency_key: `w:${user.id}` },
+      { user_id: houseId, amount_uatom: -5_000_000n, reason: 'deposit', idempotency_key: `w:${user.id}:h` },
+    ])
+    const elsewhere = 'cosmos1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu'
+    expect(elsewhere).not.toBe(VALID_ADDR)
+    await expect(requestWithdrawal(pool, user.id, 1_000_000n, elsewhere, DEFAULT_CONFIG)).rejects.toMatchObject({ code: 'NOT_OWN_WALLET' })
+    await expect(requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_CONFIG)).resolves.toMatchObject({ status: 'requested' })
+  })
+
   it('rejects when balance is insufficient — no row and no ledger entries created', async () => {
     const user = await createFundedUser(500_000n) // less than min
 

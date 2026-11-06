@@ -125,6 +125,16 @@ http://localhost:8088/poker/api/admin with the `ADMIN_TOKEN` in `env.sandbox`.
 sandbox/sb run sandbox/scenarios/admin.ts
 ```
 
+`scenarios/keplr.ts` is the web app outside Telegram, with a stand-in for
+Keplr that signs with a real key: connect, deposit, a table shared with
+Telegram players, withdrawals locked to the wallet, a reload keeping the
+session, and a Keplr account switch signing out. Open the web app yourself at
+http://localhost:8088/poker/ (with Keplr installed in that browser).
+
+```bash
+sandbox/sb run sandbox/scenarios/keplr.ts
+```
+
 Action buttons have `data-testid="action-<fold|check|call|bet|raise>"`. Fold
 needs two taps (the second one confirms).
 

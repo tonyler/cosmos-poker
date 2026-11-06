@@ -39,16 +39,16 @@ function tokenHash(token: string): string {
 
 // Unique user IDs per test group to avoid cross-test interference
 let uid = 10_000
-const nextUid = () => uid++
+const nextUid = () => `00000000-0000-4000-8000-${String(uid++).padStart(12, '0')}`
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
 
 describe('createSession / resolveSession', () => {
-  it('create then resolve returns the correct telegramUserId', async () => {
+  it('create then resolve returns the user id', async () => {
     const id = nextUid()
     const { token } = await createSession(id)
     const resolved = await resolveSession(token)
-    expect(resolved).toEqual({ telegramUserId: id })
+    expect(resolved).toEqual({ userId: id })
   })
 
   it('resolve with an unknown token returns null', async () => {
@@ -73,7 +73,7 @@ describe('createSession / resolveSession', () => {
     const { token } = await createSession(id, { ttlSeconds: 3 })
     await new Promise((r) => setTimeout(r, 1500))
     const resolved = await resolveSession(token)
-    expect(resolved?.telegramUserId).toBe(id)
+    expect(resolved?.userId).toBe(id)
     // Should still resolve 1.5s later (within the refreshed TTL)
     await new Promise((r) => setTimeout(r, 1500))
     expect(await resolveSession(token)).not.toBeNull()

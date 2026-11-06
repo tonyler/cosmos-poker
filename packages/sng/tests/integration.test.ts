@@ -126,8 +126,8 @@ describe('SNG Gateway Integration', () => {
     await pool.query(`DELETE FROM sng_templates`)
     await pool.query(`DELETE FROM hand_histories`)
     await pool.query(`DELETE FROM room_registry`)
-    await pool.query(`DELETE FROM ledger_entries WHERE user_id IN (SELECT id FROM users WHERE telegram_id != 0)`)
-    await pool.query(`DELETE FROM users WHERE telegram_id != 0`)
+    await pool.query(`DELETE FROM ledger_entries WHERE user_id IN (SELECT id FROM users WHERE telegram_id IS DISTINCT FROM 0)`)
+    await pool.query(`DELETE FROM users WHERE telegram_id IS DISTINCT FROM 0`)
 
     // Create 2-player template for simplicity
     const templateSpec: CreateTemplateSpec = {
@@ -226,8 +226,8 @@ describe('SNG Gateway Integration', () => {
       gateway.createRoom(sng.id, sng.id, tableConfig)
 
       // Create auth sessions
-      const session0 = await auth.createSession(Number(telegramId0))
-      const session1 = await auth.createSession(Number(telegramId1))
+      const session0 = await auth.createSession(user0.id)
+      const session1 = await auth.createSession(user1.id)
 
       // Connect both players
       const { ws: ws0 } = await connectAndAuth(gatewayUrl, session0.token)
@@ -289,8 +289,8 @@ describe('SNG Gateway Integration', () => {
     await pool.query(`DELETE FROM sng_registrations`)
     await pool.query(`DELETE FROM sngs`)
     await pool.query(`DELETE FROM sng_templates`)
-    await pool.query(`DELETE FROM ledger_entries WHERE user_id IN (SELECT id FROM users WHERE telegram_id != 0)`)
-    await pool.query(`DELETE FROM users WHERE telegram_id != 0`)
+    await pool.query(`DELETE FROM ledger_entries WHERE user_id IN (SELECT id FROM users WHERE telegram_id IS DISTINCT FROM 0)`)
+    await pool.query(`DELETE FROM users WHERE telegram_id IS DISTINCT FROM 0`)
 
     const templateSpec: CreateTemplateSpec = {
       name: 'Idempotency Test SNG',
