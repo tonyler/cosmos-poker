@@ -90,22 +90,6 @@ if (process.env.FREE_BOTS_ENABLED === 'true') {
   })
 }
 
-// The Telegram bot: lobby posts in the group, "your table is ready" messages
-// and admin commands. It shares the miniapp's bot token unless BOT_TOKEN is set.
-if (process.env.BOT_USERNAME) {
-  apps.push({
-    name: 'poker-bot',
-    script: TSX,
-    args: 'src/index.ts',
-    cwd: `${ROOT}/apps/bot`,
-    interpreter: 'none',
-    autorestart: true,
-    max_restarts: 10,
-    restart_delay: 5000,
-    env: { ...env, BOT_TOKEN: process.env.BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN },
-  })
-}
-
 // Do not expose withdrawals until a signing key is explicitly configured. When
 // it is configured, keep the processor under PM2 so accepted requests cannot
 // remain permanently queued.

@@ -123,9 +123,11 @@ It writes `.env` from `env.testnet.example` with a new hot wallet (funded from
 the testnet faucet), an admin token and a database password, starts Postgres
 and Redis with docker compose, makes the deploy key, and prints the three
 GitHub secrets (`DEPLOY_TARGET`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_SSH_KEY`) and
-the nginx locations. Fill in the `<FILL_IN>` values in `.env` (bot token,
-bot username, mini app name, group id). To deploy without a push, run the
-Deploy workflow from the Actions tab.
+the nginx locations. To deploy without a push, run the Deploy workflow from
+the Actions tab.
+
+On testnet players open `https://tonyler.is-not-a.dev/poker/` in a browser
+and connect Keplr; with no `TELEGRAM_BOT_TOKEN` there is no Telegram sign-in.
 
 The testnet is the Cosmos Hub public testnet (chain id `provider`).
 Faucet: `https://faucet.polypore.xyz/request?address=<ADDRESS>&chain=provider`.

@@ -3,7 +3,8 @@ import { z } from 'zod'
 const schema = z.object({
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1),
-  TELEGRAM_BOT_TOKEN: z.string().min(1),
+  /** From @BotFather. Unset: no Telegram sign-in, only Keplr in the browser. */
+  TELEGRAM_BOT_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
   DEPOSIT_ADDRESS: z.string().min(1),
   PORT: z.coerce.number().int().default(3000),
   HOST: z.string().default('0.0.0.0'),
