@@ -7,6 +7,9 @@ services:
       POSTGRES_DB: poker
     ports:
       - "127.0.0.1:5434:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
@@ -15,6 +18,11 @@ services:
 
   redis:
     image: redis:7-alpine
+    # Saves to disk, so sessions and live tables survive a restart.
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    restart: unless-stopped
     ports:
       # Redis contains sessions, live game snapshots and distributed locks.
       # It must never be reachable from the public network.
@@ -24,3 +32,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
+volumes:
+  pgdata:
+  redisdata:

@@ -105,44 +105,30 @@ If the gateway process dies mid-game, `recoverRooms()` runs on the next startup:
 - **Usable Redis snapshot** → restore the room and resume play
 - **No history or usable snapshot** → mark room `needs_review`; the SNG remains running until an operator resolves it
 
-## Testnet Run
+## Deploy (testnet)
 
-Use `env.testnet.example` as a starting point:
+Every commit on `main` that passes Verify is deployed to the server by
+`.github/workflows/deploy.yml`. The Action sends the commit over SSH as a git
+bundle, so the server needs no GitHub access, and its key can only run
+`scripts/deploy.sh`: check out, install, build, migrate, preflight, restart
+under PM2, publish the miniapp, wait for `/health`.
+
+Once, on the server, in a clone of this repo:
 
 ```bash
-cp env.testnet.example .env.testnet
-# Edit .env.testnet — fill every <FILL_IN> placeholder
-set -a; source .env.testnet; set +a
-
-# 1. Verify everything looks right before starting
-pnpm preflight
-
-# 2. Start services
-pnpm start
+bash scripts/deploy-setup.sh
 ```
 
-**Chain config for the testnet (chain-id: `provider`):**
+It writes `.env` from `env.testnet.example` with a new hot wallet (funded from
+the testnet faucet), an admin token and a database password, starts Postgres
+and Redis with docker compose, makes the deploy key, and prints the three
+GitHub secrets (`DEPLOY_TARGET`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_SSH_KEY`) and
+the nginx locations. Fill in the `<FILL_IN>` values in `.env` (bot token,
+bot username, mini app name, group id). To deploy without a push, run the
+Deploy workflow from the Actions tab.
 
-| Variable | Value |
-|---|---|
-| `RPC_URL` | `https://rpc.provider-sentry-01.hub-testnet.polypore.xyz` |
-| `BECH32_PREFIX` | `cosmos` |
-| `DENOM` | `uatom` |
-| `GAS_LIMIT` | `80000` |
-
-**Faucet:** request testnet ATOM via HTTP GET (no auth required):
-
-```
-https://faucet.polypore.xyz/request?address=<YOUR_ADDRESS>&chain=provider
-```
-
-Check balance:
-
-```
-https://faucet.polypore.xyz/balance?address=<YOUR_ADDRESS>&chain=provider
-```
-
-Fund the hot wallet before running `pnpm preflight`.
+The testnet is the Cosmos Hub public testnet (chain id `provider`).
+Faucet: `https://faucet.polypore.xyz/request?address=<ADDRESS>&chain=provider`.
 
 ---
 
@@ -184,7 +170,7 @@ The community group invite link is `https://t.me/+OSDP7QZHCJVkOGNk`. Its numeric
 1. Add the bot as an admin of the group
 2. Post any message in the group
 3. Call `GET https://api.telegram.org/bot<TOKEN>/getUpdates` — find the entry where `message.chat.type == "supergroup"` and read `chat.id` (also negative)
-4. Set `TELEGRAM_COMMUNITY_CHAT_ID=<that id>` in `.env.testnet`
+4. Set `ANNOUNCEMENT_CHAT_ID=<that id>` in `.env`
 
 ---
 
