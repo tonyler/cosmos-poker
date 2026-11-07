@@ -10,6 +10,11 @@ sandbox/.data/
 sandbox/env.local
 *.tsbuildinfo
 
+# Deploy state on the server: lock, last bundle, published miniapp
+.deploy/
+www/
+daily-withdrawals.json
+
 # Local tool output and data dumps: never commit
 .playwright-mcp/
 backups/

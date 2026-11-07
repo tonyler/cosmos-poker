@@ -28,8 +28,6 @@ const schema = z.object({
   ADMIN_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
   /** Operator's numeric Telegram user id — reserved for future direct-message alerts. */
   ADMIN_TELEGRAM_ID: z.string().optional(),
-  /** Numeric chat id of the community group where SNGs are announced (e.g. -1001234567890). */
-  TELEGRAM_COMMUNITY_CHAT_ID: z.string().optional(),
   /** Cosmos RPC URL. When set, the solvency cron starts in-process. */
   RPC_URL: z.string().url().optional(),
   /** How often to run the solvency check (ms). Default: 5 min. */
