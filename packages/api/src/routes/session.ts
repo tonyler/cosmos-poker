@@ -49,6 +49,7 @@ export const sessionRoutes: FastifyPluginAsync<{ appConfig: Config }> = async (
       },
     },
     async (request, reply) => {
+      if (!appConfig.TELEGRAM_BOT_TOKEN) return reply.status(404).send({ error: 'Telegram sign-in is off' })
       const { initData } = bodySchema.parse(request.body)
 
       const result = verifyInitData(initData, appConfig.TELEGRAM_BOT_TOKEN)
