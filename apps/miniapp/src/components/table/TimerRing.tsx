@@ -1,3 +1,4 @@
+import { T } from '../../lib/tokens.js'
 import { useState, useEffect } from 'react'
 
 interface TimerRingProps {
@@ -8,9 +9,9 @@ interface TimerRingProps {
 }
 
 function ringColor(fraction: number): string {
-  if (fraction > 0.5) return '#059669'
-  if (fraction > 0.25) return '#f59e0b'
-  return '#ef4444'
+  if (fraction > 0.5) return T.green
+  if (fraction > 0.25) return T.amber
+  return T.red
 }
 
 export function TimerRing({ deadline, timeoutMs, size = 48, showSeconds = true }: TimerRingProps) {
@@ -73,7 +74,7 @@ export function TimerRing({ deadline, timeoutMs, size = 48, showSeconds = true }
         textAnchor="middle"
         dominantBaseline="central"
         fontSize={size * 0.28}
-        fontFamily="DM Mono, monospace"
+        fontFamily={T.mono}
         fill="#fff"
         style={{ transform: `rotate(90deg)`, transformOrigin: `${size / 2}px ${size / 2}px` }}
       >

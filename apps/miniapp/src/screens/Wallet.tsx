@@ -37,7 +37,7 @@ function CopyRow({ label, value, warn }: { label: string; value: string; warn?: 
   }
   return (
     <div style={{ ...card, gap: 8, ...(warn ? { background: T.bgAmber, borderColor: T.borderAmber } : {}) }}>
-      <div style={{ fontFamily: T.syne, fontSize: 13, fontWeight: 800, color: warn ? T.textAmber : T.textMuted }}>{label}</div>
+      <div style={{ fontFamily: T.ui, fontSize: 13, fontWeight: 700, color: warn ? T.textAmber : T.textMuted }}>{label}</div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <div style={{ flex: 1, minWidth: 0, fontFamily: T.mono, fontSize: warn ? 22 : 13, color: T.textPrimary, wordBreak: 'break-all', lineHeight: 1.4 }}>{value}</div>
         <Button variant="secondary" onClick={copy} style={{ flex: '0 0 auto', width: 'auto', minHeight: 36, fontSize: 13, color: copied ? T.textGreen : T.textSecondary }}>{copied ? 'Copied' : 'Copy'}</Button>
@@ -98,7 +98,7 @@ function Withdraw({ token, enabled, to, onSuccess }: { token: string; enabled: b
   const showToast = useStore((s) => s.showToast)
 
   if (!enabled) {
-    return <div style={{ color: T.textDim, fontFamily: T.syne, fontSize: 14, textAlign: 'center', paddingTop: 32 }}>Withdrawals are paused</div>
+    return <div style={{ color: T.textDim, fontFamily: T.ui, fontSize: 14, textAlign: 'center', paddingTop: 32 }}>Withdrawals are paused</div>
   }
 
   const submit = async () => {
@@ -140,8 +140,8 @@ function Line({ left, sub, right, color }: { left: string; sub: string; right: s
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0', borderBottom: `1px solid ${T.borderRow}` }}>
       <div>
-        <div style={{ fontFamily: T.syne, fontSize: 14, fontWeight: 700, color: T.textSecondary }}>{left}</div>
-        <div style={{ fontFamily: T.syne, fontSize: 12, color: T.textDim, marginTop: 2 }}>{sub}</div>
+        <div style={{ fontFamily: T.ui, fontSize: 14, fontWeight: 700, color: T.textSecondary }}>{left}</div>
+        <div style={{ fontFamily: T.ui, fontSize: 12, color: T.textDim, marginTop: 2 }}>{sub}</div>
       </div>
       <div style={{ fontFamily: T.mono, fontSize: 14, color }}>{right}</div>
     </div>
@@ -181,7 +181,7 @@ function History({ token }: { token: string }) {
   }, [token])
 
   if (withdrawals.length === 0 && games.length === 0) {
-    return <div style={{ color: T.textDim, fontFamily: T.syne, fontSize: 14, textAlign: 'center', paddingTop: 32 }}>No history</div>
+    return <div style={{ color: T.textDim, fontFamily: T.ui, fontSize: 14, textAlign: 'center', paddingTop: 32 }}>No history</div>
   }
 
   // One list, newest first.

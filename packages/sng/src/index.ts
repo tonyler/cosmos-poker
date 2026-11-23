@@ -39,7 +39,7 @@ export {
   unregisterAll,
 } from './sng.js'
 export { createTournament, tickTournaments, TOURNAMENT_PLAYERS } from './tournament.js'
-export { payoutSplit, TABLE_SIZE } from './payouts.js'
+export { payoutSplit, prizes, TABLE_SIZE } from './payouts.js'
 export * from './types.js'
 export { pausedGames, pausedGame, resolveGame } from './review.js'
 export type { PausedGame, PausedTable, Resolution } from './review.js'

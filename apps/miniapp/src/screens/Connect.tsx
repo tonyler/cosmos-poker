@@ -24,7 +24,7 @@ export function Connect({ onSignedIn }: { onSignedIn: (token: string) => void })
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 28, padding: 24, background: T.base }}>
-      <div style={{ fontFamily: T.syne, fontSize: 28, fontWeight: 800, color: T.textPrimary, letterSpacing: '-0.02em' }}>ATOM POKER</div>
+      <div style={{ fontFamily: T.display, fontSize: 28, fontWeight: 800, color: T.textPrimary, letterSpacing: '-0.02em' }}>ATOM POKER</div>
       <div style={{ width: '100%', maxWidth: 320, display: 'flex' }}>
         {installed
           ? <Button disabled={busy} onClick={connect}>{busy ? 'Connecting…' : 'Connect Keplr'}</Button>

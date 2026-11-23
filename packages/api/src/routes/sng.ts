@@ -45,6 +45,11 @@ function atomToUatom(value: unknown): bigint | null {
 function toSngInfo(detail: Awaited<ReturnType<typeof sng.getSng>>, userId: string) {
   if (!detail) return null
   const { template, registrations, registrant_count } = detail
+  // The prize pool is set when the game starts. Before that, show what a full
+  // table pays, or a tournament with the players registered so far.
+  const open = detail.status === 'registering'
+  const players = !open ? registrant_count : detail.starts_at ? Math.max(2, registrant_count) : template.max_players
+  const prizePool = open ? template.buyin_uatom * BigInt(players) : detail.prize_pool_uatom
   return {
     id: detail.id,
     buyIn: String(template.buyin_uatom),
@@ -60,6 +65,9 @@ function toSngInfo(detail: Awaited<ReturnType<typeof sng.getSng>>, userId: strin
     myPayoutUatom: String(registrations.find(r => r.user_id === userId && !r.unregistered_at)?.payout_uatom ?? 0n),
     startsAt: detail.starts_at,
     parentId: detail.parent_id,
+    payouts: prizePool > 0n
+      ? sng.prizes(prizePool, players).map(({ place, amountUatom }) => ({ place, amountUatom: String(amountUatom) }))
+      : [],
     template: {
       buyin_uatom: String(template.buyin_uatom),
       fee_uatom: String(template.fee_uatom),

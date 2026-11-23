@@ -28,20 +28,21 @@ export function Toast() {
             position: 'fixed',
             // Never cover the poker action bar while a hand is live.
             bottom: screen === 'table'
-              ? 'max(92px, calc(env(safe-area-inset-bottom) + 76px))'
-              : 'max(28px, calc(env(safe-area-inset-bottom) + 12px))',
+              ? 'calc(var(--safe-bottom) + 84px)'
+              : 'calc(var(--safe-bottom) + 16px)',
             // Framer Motion owns `transform` for the slide animation. Keeping
             // the toast inset from both sides avoids its animation transform
             // replacing translateX(-50%) and clipping long messages offscreen.
             left: 16,
             right: 16,
+            margin: '0 auto',
             background: T.pillBg,
             border: `1px solid ${T.borderStrong}`,
             color: T.textSecondary,
             padding: '10px 20px',
             borderRadius: 20,
             fontSize: 13,
-            fontFamily: T.syne,
+            fontFamily: T.ui,
             fontWeight: 700,
             zIndex: 9999,
             // Keep server error messages inside small mobile viewports.

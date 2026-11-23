@@ -13,7 +13,7 @@ import {
   getSng,
 } from '../src/sng.js'
 import type { CreateTemplateSpec } from '../src/sng.js'
-import { payoutSplit } from '../src/payouts.js'
+import { payoutSplit, prizes } from '../src/payouts.js'
 
 // Parse bigint columns as JS BigInt
 pg.types.setTypeParser(20, BigInt)
@@ -423,5 +423,21 @@ describe('SNG', () => {
       netDelta += (balancesAfter.get(id) ?? 0n) - (balancesBefore.get(id) ?? 0n)
     }
     expect(netDelta).toBe(0n)
+  })
+})
+
+describe('prizes', () => {
+  it('splits a pool by place, leftovers to first, summing exactly to the pool', () => {
+    expect(prizes(6_000_000n, 6)).toEqual([
+      { place: 1, amountUatom: 3_900_000n },
+      { place: 2, amountUatom: 2_100_000n },
+    ])
+    for (const pool of [1n, 10_000_003n, 7_777_777n]) {
+      for (const players of [2, 6, 36]) {
+        const split = prizes(pool, players)
+        expect(split.reduce((sum, p) => sum + p.amountUatom, 0n)).toBe(pool)
+        expect(split.map((p) => p.place)).toEqual(payoutSplit(players).map((p) => p.place))
+      }
+    }
   })
 })

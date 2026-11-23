@@ -11,7 +11,7 @@ function title(sng: SngInfo | null): string {
   if (!sng) return ''
   if (sng.status === 'needs_review') return 'Paused for review'
   if (sng.status === 'starting') return 'Starting…'
-  if (!sng.startsAt) return sng.myRegistered ? 'Waiting for players' : 'Sit & Go'
+  if (!sng.startsAt) return sng.myRegistered ? 'Waiting for players' : 'Table'
   if (sng.status === 'open') return `Starts ${formatStart(sng.startsAt)}`
   if (!sng.myRegistered) return sng.status === 'finished' ? 'Finished' : 'In progress'
   const place = sng.myFinishPlace
@@ -23,7 +23,7 @@ function title(sng: SngInfo | null): string {
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, fontFamily: T.syne, fontSize: 14 }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, fontFamily: T.ui, fontSize: 14 }}>
       <span style={{ color: T.textMuted }}>{label}</span>
       <span style={{ color: T.textSecondary, fontWeight: 700, textAlign: 'right' }}>{children}</span>
     </div>
@@ -97,6 +97,7 @@ export function WaitingRoom() {
 
   const join = () => act(() => api.register(token, sngId), 'Couldn’t join')
   const leave = () => act(() => api.unregister(token, sngId), 'Couldn’t leave', back)
+  const cancel = () => act(() => api.cancelSng(token, sngId), 'Couldn’t cancel', back)
 
   const open = sng?.status === 'open'
   const required = sng ? BigInt(sng.buyIn) + BigInt(sng.fee) : 0n
@@ -106,10 +107,13 @@ export function WaitingRoom() {
 
   let primary: React.ReactNode = null
   if (open && !sng.myRegistered && !full) {
-    primary = <Button disabled={busy || !hasFunds} onClick={join}>{hasFunds ? (isTournament ? 'Register' : 'Join') : 'Insufficient funds'}</Button>
+    primary = hasFunds
+      ? <Button disabled={busy} onClick={join}>{isTournament ? 'Register' : 'Join'}</Button>
+      : <Button onClick={() => setScreen('wallet')}>Deposit to join</Button>
   } else if (open && sng.myRegistered) {
     primary = <Button variant="secondary" disabled={busy} onClick={leave}>Leave</Button>
   }
+  const payouts = sng?.payouts ?? []
 
   return (
     <Screen onBack={back} title={title(sng)}>
@@ -119,14 +123,20 @@ export function WaitingRoom() {
             {prize && <Row label="Prize"><Atom uatom={prize} size={15} /></Row>}
             <Row label="Buy-in"><Atom uatom={sng.buyIn} size={15} /></Row>
             {sng.status === 'needs_review' && <Row label="Ref"><span style={{ fontFamily: T.mono }}>{sng.id.slice(0, 12)}</span></Row>}
-            <Row label="Players">{open || !isTournament ? `${sng.registeredCount} / ${sng.maxPlayers}` : sng.registeredCount}</Row>
+            <Row label="Players"><span style={{ fontFamily: T.mono, fontWeight: 500 }}>{open || !isTournament ? `${sng.registeredCount} / ${sng.maxPlayers}` : sng.registeredCount}</span></Row>
             {open && (
               <div style={{ height: 6, borderRadius: 99, overflow: 'hidden', background: 'rgba(255,255,255,0.08)' }}>
                 <motion.div initial={{ width: 0 }} animate={{ width: `${Math.min(100, (sng.registeredCount / Math.max(1, sng.maxPlayers)) * 100)}%` }} transition={{ duration: 0.35 }} style={{ height: '100%', borderRadius: 99, background: T.purple }} />
               </div>
             )}
           </div>
+          {payouts.length > 0 && !prize && (
+            <div style={card}>
+              {payouts.map((p) => <Row key={p.place} label={ordinal(p.place)}><Atom uatom={p.amountUatom} size={15} free={false} /></Row>)}
+            </div>
+          )}
           {primary && <div style={{ display: 'flex' }}>{primary}</div>}
+          {me?.isAdmin && open && <div style={{ display: 'flex', marginTop: 'auto' }}><Button variant="danger" disabled={busy} onClick={cancel}>Cancel game</Button></div>}
         </>
       )}
     </Screen>

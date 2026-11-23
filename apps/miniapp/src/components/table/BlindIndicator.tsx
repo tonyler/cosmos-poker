@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import type { BlindLevel } from '../../types.js'
+import { T } from '../../lib/tokens.js'
 
 interface BlindIndicatorProps {
   blindLevel: BlindLevel
@@ -36,20 +37,20 @@ export function BlindIndicator({ blindLevel, levelEndsAt }: BlindIndicatorProps)
     >
       <div
         style={{
-          fontFamily: 'DM Mono, monospace',
+          fontFamily: T.mono,
           fontSize: 13,
           fontWeight: 500,
-          color: '#e2e8f0',
+          color: T.textSecondary,
         }}
       >
         {blindLevel.smallBlind}/{blindLevel.bigBlind}
       </div>
       <div
         style={{
-          fontFamily: 'Syne, sans-serif',
-          fontSize: 10,
-          fontWeight: 600,
-          color: '#6b7280',
+          fontFamily: T.mono,
+          fontSize: 11,
+          color: T.textDim,
+          fontVariantNumeric: 'tabular-nums',
         }}
       >
         {formatCountdown(remaining)}

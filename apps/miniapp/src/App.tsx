@@ -9,6 +9,10 @@ import { TableScreen } from './screens/TableScreen.js'
 import { Result } from './screens/Result.js'
 import { Toast } from './components/ui/Toast.js'
 import { Connect } from './screens/Connect.js'
+import { Create } from './screens/Create.js'
+import { Message } from './components/ui/ErrorBoundary.js'
+import { startTelegram } from './lib/telegram.js'
+import { T } from './lib/tokens.js'
 import { savedSession } from './lib/keplr.js'
 import { MOCK_ME, MOCK_VIEW, MOCK_VIEW_SHOWDOWN } from './lib/fixtures.js'
 
@@ -20,7 +24,6 @@ export function App() {
   const setToken = useStore((s) => s.setToken)
   const setMe = useStore((s) => s.setMe)
   const setScreen = useStore((s) => s.setScreen)
-  const replaceView = useStore((s) => s.replaceView)
   const showToast = useStore((s) => s.showToast)
 
   const [ready, setReady] = useState(IS_DEV)
@@ -91,6 +94,7 @@ export function App() {
           setNeedsWallet(true)
           return
         }
+        await startTelegram()
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const lp = retrieveLaunchParams() as any
         const startParam: string | null = lp.tgWebAppStartParam ?? lp.startParam ?? null
@@ -139,118 +143,44 @@ export function App() {
     )
   }
 
+  // Signing in takes a moment: plain background until then, so nothing flashes.
   if (!ready) {
-    return (
-      <div
-        style={{
-          height: '100%',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: '#0d0b1e',
-          color: initError ? '#f87171' : '#6b7280',
-          fontFamily: 'Syne, sans-serif',
-          fontSize: 13,
-          padding: 24,
-          textAlign: 'center',
-        }}
-      >
-        {initError ?? 'Loading...'}
-      </div>
-    )
+    return initError
+      ? <Message text={initError} tone="error" action="Retry" onAction={() => window.location.reload()} />
+      : <div style={{ height: '100%', background: T.base }} />
   }
 
   return (
-    <div
-      style={{
-        height: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-        background: '#0d0b1e',
-        overflow: 'hidden',
-      }}
-    >
-      {/* Dev panel */}
-      {IS_DEV && (
-        <div
-          style={{
-            display: 'flex',
-            gap: 4,
-            padding: '4px 8px',
-            background: 'rgba(124,58,237,0.2)',
-            borderBottom: '1px solid rgba(124,58,237,0.3)',
-            flexShrink: 0,
-            flexWrap: 'wrap',
-          }}
-        >
-          <span
-            style={{
-              fontFamily: 'DM Mono, monospace',
-              fontSize: 10,
-              color: '#a78bfa',
-              alignSelf: 'center',
-              marginRight: 4,
-            }}
-          >
-            DEV
-          </span>
-          {(
-            [
-              { label: 'Lobby', fn: () => setScreen('lobby') },
-              {
-                label: 'Table',
-                fn: () => {
-                  replaceView(MOCK_VIEW, 1)
-                  setScreen('table', { sngId: 'sng_open_1', tableId: 'tbl_001' })
-                },
-              },
-              {
-                label: 'Showdown',
-                fn: () => {
-                  replaceView(MOCK_VIEW_SHOWDOWN, 2)
-                  setScreen('table', { sngId: 'sng_open_1', tableId: 'tbl_001' })
-                },
-              },
-              {
-                label: 'Result',
-                fn: () => {
-                  replaceView(MOCK_VIEW_SHOWDOWN, 3)
-                  setScreen('result', { sngId: 'sng_open_1' })
-                },
-              },
-            ] as { label: string; fn: () => void }[]
-          ).map(({ label, fn }) => (
-            <button
-              key={label}
-              onClick={fn}
-              style={{
-                background: 'rgba(124,58,237,0.4)',
-                border: '1px solid rgba(124,58,237,0.5)',
-                color: '#fff',
-                fontFamily: 'Syne, sans-serif',
-                fontSize: 10,
-                fontWeight: 700,
-                padding: '2px 8px',
-                borderRadius: 6,
-                cursor: 'pointer',
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Screen content */}
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: T.base, overflow: 'hidden' }}>
+      {IS_DEV && <DevPanel />}
       <div style={{ flex: 1, overflow: 'hidden' }}>
         {screen === 'lobby' && <Lobby />}
+        {screen === 'create' && <Create />}
         {screen === 'waiting' && <WaitingRoom />}
         {screen === 'wallet' && <Wallet />}
         {screen === 'table' && <TableScreen />}
         {screen === 'result' && <Result />}
       </div>
-
       <Toast />
+    </div>
+  )
+}
+
+/** Dev only: jump between screens with mock data. */
+function DevPanel() {
+  const setScreen = useStore((s) => s.setScreen)
+  const replaceView = useStore((s) => s.replaceView)
+  const links: [string, () => void][] = [
+    ['Lobby', () => setScreen('lobby')],
+    ['Table', () => { replaceView(MOCK_VIEW, 1); setScreen('table', { sngId: 'sng_open_1', tableId: 'tbl_001' }) }],
+    ['Showdown', () => { replaceView(MOCK_VIEW_SHOWDOWN, 2); setScreen('table', { sngId: 'sng_open_1', tableId: 'tbl_001' }) }],
+    ['Result', () => { replaceView(MOCK_VIEW_SHOWDOWN, 3); setScreen('result', { sngId: 'sng_open_1' }) }],
+  ]
+  return (
+    <div style={{ display: 'flex', gap: 4, padding: '4px 8px', background: T.bgPurple, borderBottom: `1px solid ${T.border}`, flexShrink: 0, flexWrap: 'wrap' }}>
+      {links.map(([label, go]) => (
+        <button key={label} onClick={go} style={{ background: T.bgPurple, border: `1px solid ${T.border}`, color: T.textPrimary, fontFamily: T.ui, fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 6, cursor: 'pointer' }}>{label}</button>
+      ))}
     </div>
   )
 }

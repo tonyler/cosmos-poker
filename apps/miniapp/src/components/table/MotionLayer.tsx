@@ -143,9 +143,9 @@ export function Pot({ view, cue, geo }: { view: ClientView; cue: Cue; geo: Geome
       transition={{ delay: sec(cue.potLeave ?? 0), duration: 0.12 }}
       style={{ ...layer, zIndex: 6 }}
     >
-      <div data-testid="pot" style={{ ...at(geo.pot.x, geo.pot.y), translate: '-50% -50%', display: 'flex', alignItems: 'center', gap: 6 }}>
+      <div data-testid="pot" style={{ ...at(geo.pot.x, geo.pot.y), translate: '-50% -50%', display: 'flex', alignItems: 'center', gap: 6, padding: '3px 10px 3px 6px', borderRadius: 14, background: T.pillBg, border: `1px solid ${T.border}` }}>
         {collected > 0 && <ChipStack amount={collected} size={16} />}
-        <span style={{ fontFamily: T.mono, fontSize: 14, fontWeight: 500, color: T.textSecondary }}>
+        <span style={{ fontFamily: T.mono, fontSize: 14, fontWeight: 500, color: T.textPrimary, paddingLeft: collected > 0 ? 0 : 4 }}>
           <AnimatedNumber value={total} delayMs={cue.potCount} />
         </span>
       </div>

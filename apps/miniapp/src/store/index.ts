@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Screen, WsStatus, ClientView, MeResponse } from '../types.js'
+import type { Screen, LobbyTab, WsStatus, ClientView, MeResponse } from '../types.js'
 
 interface AppStore {
   // Auth (in memory only)
@@ -10,7 +10,7 @@ interface AppStore {
   screen: Screen
   sngId: string | null
   tableId: string | null
-  lobbyTab: 'games' | 'tournaments' | 'create'
+  lobbyTab: LobbyTab
 
   // Table state (always REPLACED, never merged)
   view: ClientView | null
@@ -46,7 +46,7 @@ interface AppStore {
   setToken: (token: string) => void
   setMe: (me: MeResponse) => void
   setScreen: (screen: Screen, opts?: { sngId?: string; tableId?: string }) => void
-  setLobbyTab: (tab: 'games' | 'tournaments' | 'create') => void
+  setLobbyTab: (tab: LobbyTab) => void
   clearTable: () => void
   replaceView: (view: ClientView, seq: number) => void
   setWsStatus: (status: WsStatus) => void
@@ -64,7 +64,7 @@ export const useStore = create<AppStore>((set, get) => ({
   screen: 'lobby',
   sngId: null,
   tableId: null,
-  lobbyTab: 'games',
+  lobbyTab: 'tables',
   view: null,
   lastSeq: 0,
   wsStatus: 'connecting',

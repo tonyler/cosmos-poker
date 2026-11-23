@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import type { ClientPlayerView, ClientView, RevealedHand } from '../../types.js'
 import { FlippingCard } from '../ui/FlippingCard.js'
@@ -43,7 +44,16 @@ const RING = AVATAR + 10
 const CARD_GAP = 5
 
 function initials(name: string): string {
-  return name.split(' ').map(w => w[0] ?? '').join('').slice(0, 2).toUpperCase()
+  return name.split(/[\s_]+/).map(w => w[0] ?? '').join('').slice(0, 2).toUpperCase()
+}
+
+/** The player's photo, or their initials when there is none or it fails to load. */
+export function Avatar({ photoUrl, name }: { photoUrl: string | null; name: string }) {
+  const [failed, setFailed] = useState<string | null>(null)
+  if (photoUrl && failed !== photoUrl) {
+    return <img src={photoUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={() => setFailed(photoUrl)} />
+  }
+  return <>{initials(name)}</>
 }
 
 const ROLE_LABELS: Record<string, string> = { btn: 'BTN', sb: 'SB', bb: 'BB' }
@@ -86,8 +96,6 @@ export function Seat({ player, isMe, view, nameMap, photoUrl, revealedHand, isWi
   const folded = player.status === 'folded'
   const showdown = Boolean(view.revealedHands?.length)
   const role = player.role ? ROLE_COLORS[player.role] : null
-  // Real photo, then robot avatars for opponents (bots look like bots), then initials.
-  const avatarSrc = photoUrl ?? (!isMe ? `https://robohash.org/${player.userId}?set=set1&size=80x80` : null)
   const emphasisMs = cue.emphasis ?? 0
   const box = isMe ? MY_SEAT_BOX : SEAT_BOX
 
@@ -142,11 +150,9 @@ export function Seat({ player, isMe, view, nameMap, photoUrl, revealedHand, isWi
           width: AVATAR, height: AVATAR, borderRadius: '50%',
           background: isMe ? 'linear-gradient(135deg, #7c3aed, #4f46e5)' : 'linear-gradient(135deg, #374151, #1f2937)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          fontSize: 11, fontWeight: 700, color: T.textPrimary, fontFamily: T.syne, overflow: 'hidden',
+          fontSize: 12, fontWeight: 700, color: T.textPrimary, fontFamily: T.ui, overflow: 'hidden',
         }}>
-          {avatarSrc ? (
-            <img src={avatarSrc} alt={name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={e => { (e.target as HTMLImageElement).style.display = 'none' }} />
-          ) : initials(name)}
+          <Avatar photoUrl={photoUrl} name={name} />
         </div>
 
         {/* An opponent's two cards, face down, fanned beside the avatar. */}
@@ -167,14 +173,14 @@ export function Seat({ player, isMe, view, nameMap, photoUrl, revealedHand, isWi
             position: 'absolute', top: -2, right: -16, height: 18, minWidth: 24, padding: '0 5px', borderRadius: 9,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             background: role.background, border: `1px solid ${role.border}`, boxShadow: '0 2px 6px rgba(0,0,0,0.55)',
-            color: role.color, fontSize: 9, lineHeight: 1, fontWeight: 800, fontFamily: T.mono, letterSpacing: '0.03em', zIndex: 2,
+            color: role.color, fontSize: 10, lineHeight: 1, fontWeight: 700, fontFamily: T.mono, letterSpacing: '0.03em', zIndex: 2,
           }}>
             {ROLE_LABELS[player.role]}
           </div>
         )}
       </div>
 
-      <div style={{ width: '100%', textAlign: 'center', fontSize: 10, lineHeight: '13px', fontFamily: T.syne, fontWeight: 800, color: isActing ? T.textPrimary : T.textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <div style={{ width: '100%', textAlign: 'center', fontSize: 11, lineHeight: '13px', fontFamily: T.ui, fontWeight: 700, color: isActing ? T.textPrimary : T.textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {name}
       </div>
 
@@ -232,7 +238,7 @@ export function Seat({ player, isMe, view, nameMap, photoUrl, revealedHand, isWi
               exit={{ opacity: 0, scale: 0.85, transition: { duration: 0.12 } }}
               transition={{ delay: sec(badgeDelay), type: 'spring', stiffness: 600, damping: 26 }}
               style={{
-                background: badge.bg, color: badge.color, fontFamily: T.syne, fontSize: 10, fontWeight: 800, lineHeight: '16px',
+                background: badge.bg, color: badge.color, fontFamily: T.ui, fontSize: 10, fontWeight: 700, lineHeight: '16px',
                 height: 18, boxSizing: 'border-box', padding: '0 8px', borderRadius: 9, border: `1px solid ${badge.color}55`,
                 whiteSpace: 'nowrap', maxWidth: 170, overflow: 'hidden', textOverflow: 'ellipsis',
               }}

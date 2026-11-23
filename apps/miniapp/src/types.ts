@@ -124,7 +124,8 @@ export interface GameHistoryItem {
   payoutUatom: string | null
 }
 
-export type Screen = 'lobby' | 'waiting' | 'table' | 'result' | 'wallet'
+export type Screen = 'lobby' | 'create' | 'waiting' | 'table' | 'result' | 'wallet'
+export type LobbyTab = 'tables' | 'tournaments'
 export type WsStatus = 'connecting' | 'connected' | 'disconnected' | 'reconnecting'
 
 export interface WsEvent {
