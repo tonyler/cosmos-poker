@@ -14,3 +14,12 @@ export function payoutSplit(players: number): PayoutSpec[] {
   const paid = players <= 3 ? 1 : players <= 2 * TABLE_SIZE ? 2 : Math.min(3, finalists)
   return SPLITS[paid]!.map((pctBps, i) => ({ place: i + 1, pctBps }))
 }
+
+/** What each paid place wins from a prize pool, first place first. Rounding
+ * leftovers go to first, as at settlement. */
+export function prizes(pool: bigint, players: number): { place: number; amountUatom: bigint }[] {
+  const split = payoutSplit(players).map(({ place, pctBps }) => ({ place, amountUatom: (pool * BigInt(pctBps)) / 10000n }))
+  const paid = split.reduce((sum, p) => sum + p.amountUatom, 0n)
+  if (split[0]) split[0].amountUatom += pool - paid
+  return split
+}

@@ -114,7 +114,7 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
   return (
     <MotionConfig reducedMotion="user">
       <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: T.base, overflow: 'hidden' }}>
-        <div ref={feltRef} style={{ flex: 1, position: 'relative', background: 'radial-gradient(ellipse at 50% 45%, #1a1060 0%, #0d0b1e 70%)' }}>
+        <div ref={feltRef} style={{ flex: 1, position: 'relative', background: T.felt }}>
           <div style={{ position: 'absolute', top: 12, right: 12, zIndex: 10 }}>
             <BlindIndicator blindLevel={view.blindLevel} levelEndsAt={view.levelEndsAt} />
           </div>
@@ -163,16 +163,17 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
           <Flights cue={cue} geo={geo} myUserId={view.myUserId} />
 
           <button
+            aria-label="Hand log"
+            title="Hand log"
             onClick={() => setLogOpen(o => !o)}
             style={{
-              position: 'absolute', bottom: 12, right: 12, zIndex: 20, display: 'flex', alignItems: 'center', gap: 5,
-              background: logOpen ? 'rgba(124,58,237,0.4)' : 'rgba(13,11,30,0.92)',
-              border: `1px solid ${logOpen ? T.borderStrong : 'rgba(167,139,250,0.25)'}`,
-              borderRadius: 20, padding: '5px 10px', cursor: 'pointer',
-              color: logOpen ? T.textPurple : T.textMuted, fontFamily: T.syne, fontSize: 11, fontWeight: 700, letterSpacing: '0.02em',
+              position: 'absolute', bottom: 12, right: 12, zIndex: 20, width: 40, height: 40, padding: 0,
+              display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 20, cursor: 'pointer',
+              background: logOpen ? T.bgPurple : T.pillBg, border: `1px solid ${logOpen ? T.borderStrong : T.border}`,
+              color: logOpen ? T.textPurple : T.textMuted,
             }}
           >
-            ≡ LOG
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><path d="M3 4h10M3 8h10M3 12h6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
           </button>
 
           {logOpen && <GameLog entries={gameLog} onClose={() => setLogOpen(false)} />}

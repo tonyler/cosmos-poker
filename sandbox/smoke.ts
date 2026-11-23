@@ -4,6 +4,7 @@
  *   2. real Telegram-style login for a dedicated smoke user + /api/me
  *   3. gateway WebSocket auth through the /poker/ws proxy
  *   4. headless browser opens the built miniapp as that user and renders the lobby
+ *   5. free-table bots fill a table a fresh user opens with bots
  *
  *   sandbox/sb smoke
  */
@@ -70,6 +71,22 @@ await check(`miniapp renders in browser as ${SMOKE_USER}`, async () => {
   } finally {
     await browser.close()
   }
+})
+
+await check('free-table bots fill a table', async () => {
+  // A fresh user each run: the table it opens keeps playing after the check.
+  const user = String(918_000_000 + Math.floor(Math.random() * 999_999))
+  const created = await api(user, 'POST', '/api/sngs', { buyInAtom: '0', addBots: true, maxPlayers: 2 })
+  if (!created.ok) throw new Error(`HTTP ${created.status} ${JSON.stringify(created.data)}`)
+  const { id } = created.data as { id: string }
+  const deadline = Date.now() + 20_000
+  while (Date.now() < deadline) {
+    const r = await api(user, 'GET', `/api/sngs/${id}`)
+    const sng = r.data as { status: string; registeredCount: number }
+    if (sng.status === 'running') return `seated in ${Math.round((Date.now() - (deadline - 20_000)) / 100) / 10}s`
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+  throw new Error('no bot joined in 20s (sb logs bots, sb logs api)')
 })
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall good')

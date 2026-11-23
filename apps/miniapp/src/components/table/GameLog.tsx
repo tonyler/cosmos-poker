@@ -39,53 +39,21 @@ export function GameLog({ entries, onClose }: GameLogProps) {
           overflow: 'hidden',
         }}
       >
-        {/* Header */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '12px 16px 10px',
-          borderBottom: `1px solid ${T.borderRow}`,
-          flexShrink: 0,
-        }}>
-          <span style={{ fontFamily: T.syne, fontSize: 12, fontWeight: 800, color: T.textPurple, letterSpacing: '0.04em' }}>
-            GAME LOG
-          </span>
-          <button
-            onClick={onClose}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: T.textDim,
-              fontSize: 18,
-              lineHeight: 1,
-              cursor: 'pointer',
-              padding: '0 2px',
-            }}
-          >
-            ×
-          </button>
-        </div>
-
         {/* Scrollable log */}
         <div style={{
           overflowY: 'auto',
-          padding: '10px 16px 16px',
+          padding: '14px 16px 20px',
           display: 'flex',
           flexDirection: 'column',
           gap: 4,
         }}>
-          {entries.length === 0 ? (
-            <div style={{ fontFamily: T.syne, fontSize: 12, color: T.textDim, textAlign: 'center', paddingTop: 12 }}>
-              No actions yet
-            </div>
-          ) : entries.map((entry, i) => {
+          {entries.map((entry, i) => {
             const isSeparator = entry.startsWith('──')
             return (
               <div
                 key={i}
                 style={{
-                  fontFamily: isSeparator ? T.syne : T.mono,
+                  fontFamily: isSeparator ? T.ui : T.mono,
                   fontSize: isSeparator ? 10 : 12,
                   fontWeight: isSeparator ? 700 : 400,
                   color: isSeparator ? T.textPurple : T.textSecondary,

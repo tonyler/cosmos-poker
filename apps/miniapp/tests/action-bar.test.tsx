@@ -105,7 +105,7 @@ describe('ActionBar', () => {
     expect(screen.getByTestId('action-allin')).toHaveTextContent('All In 1,500')
   })
 
-  it('uses current-street bets for the Pot raise preset', () => {
+  it('sizes in totals and sends the chips to add', () => {
     const view = makeView([{ action: 'fold' }, { action: 'raise', minAmount: 100, maxAmount: 2_000 }])
     view.players[0]!.currentBet = 100
     view.players[1]!.currentBet = 100
@@ -115,7 +115,24 @@ describe('ActionBar', () => {
 
     fireEvent.click(screen.getByTestId('action-raise'))
     fireEvent.click(screen.getByRole('button', { name: /^Pot/ }))
-    expect(screen.getByRole('button', { name: /^Raise by 700/ })).toBeInTheDocument()
+    // Amounts are totals: 100 in front of me, so a 700 pot raise adds 600.
+    fireEvent.click(screen.getByRole('button', { name: /^Raise to 700/ }))
+    expect(onAction).toHaveBeenCalledWith('raise', 600)
+  })
+
+  it('folds in one tap when facing a bet, and asks first when checking is free', () => {
+    const onAction = vi.fn(() => true)
+    const { unmount } = render(<ActionBar view={makeView([{ action: 'fold' }, { action: 'call', minAmount: 20 }])} wsStatus="connected" onAction={onAction} seq={1} />)
+    fireEvent.click(screen.getByTestId('action-fold'))
+    expect(onAction).toHaveBeenCalledWith('fold', undefined)
+    unmount()
+
+    onAction.mockClear()
+    render(<ActionBar view={makeView([{ action: 'fold' }, { action: 'check' }])} wsStatus="connected" onAction={onAction} seq={1} />)
+    fireEvent.click(screen.getByTestId('action-fold'))
+    expect(onAction).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('action-fold'))
+    expect(onAction).toHaveBeenCalledWith('fold', undefined)
   })
 
   it('shows pending state immediately after action and re-enables on new seq', () => {
@@ -148,7 +165,7 @@ describe('ActionBar', () => {
     fireEvent.change(input, { target: { value: '450' } })
 
     // Click confirm without blurring — must submit 450, not the stale slider value
-    fireEvent.click(screen.getByRole('button', { name: /^Raise by/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Raise to/ }))
     expect(onAction).toHaveBeenCalledWith('raise', 450)
   })
 

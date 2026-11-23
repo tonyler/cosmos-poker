@@ -4,6 +4,7 @@ import { useStore } from '../store/index.js'
 import { api } from '../lib/api.js'
 import { ordinal } from '../lib/atoms.js'
 import { Atom, Button } from '../components/ui/kit.js'
+import { Avatar } from '../components/table/Seat.js'
 import type { SngInfo } from '../types.js'
 import { T } from '../lib/tokens.js'
 
@@ -63,6 +64,7 @@ export function Result() {
   }
 
   const placements = view?.finishPlacements ?? []
+  const prizeFor = (place: number) => (settlementComplete ? sng.payouts?.find((p) => p.place === place)?.amountUatom : undefined)
   const myUserId = view?.myUserId
 
   const myPlacement = placements.find((p) => p.userId === myUserId)
@@ -80,7 +82,6 @@ export function Result() {
         justifyContent: 'flex-start',
         background: T.base,
         padding: '28px 24px 40px',
-        paddingBottom: 'max(40px, calc(env(safe-area-inset-bottom) + 24px))',
         gap: 24,
       }}
     >
@@ -100,19 +101,16 @@ export function Result() {
           >
             🏆
           </motion.div>
-          <div style={{ fontFamily: T.syne, fontSize: 28, fontWeight: 800, color: T.textAmber, textAlign: 'center' }}>
-            You Won!
+          <div style={{ fontFamily: T.display, fontSize: 28, fontWeight: 800, color: T.textAmber, textAlign: 'center' }}>
+            You won
           </div>
         </div>
       ) : (
-        <div style={{ fontFamily: T.syne, fontSize: 24, fontWeight: 800, color: T.textPrimary, textAlign: 'center' }}>
+        <div style={{ fontFamily: T.display, fontSize: 24, fontWeight: 800, color: T.textPrimary, textAlign: 'center' }}>
           {myPlace ? `You finished ${ordinal(myPlace)}` : 'Game over'}
         </div>
       )}
 
-      {settlementComplete && sng.myPayoutUatom && BigInt(sng.myPayoutUatom) > 0n && (
-        <Atom uatom={sng.myPayoutUatom} size={20} free={false} />
-      )}
       <div
         style={{
           width: '100%',
@@ -140,26 +138,25 @@ export function Result() {
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                {/* Telegram profile photo, with initials when no photo is available. */}
                 <div style={{
                   width: 34, height: 34, borderRadius: '50%', flexShrink: 0,
                   background: p.place <= 3 ? MEDAL_BG[p.place - 1] : 'linear-gradient(135deg, #374151, #1f2937)',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   border: p.place <= 3 ? `2px solid ${PLACE_COLORS[p.place - 1]}` : `1px solid ${T.borderRow}`,
-                  overflow: 'hidden', fontFamily: T.syne, fontSize: 13, fontWeight: 800, color: T.textPrimary,
+                  overflow: 'hidden', fontFamily: T.ui, fontSize: 13, fontWeight: 700, color: T.textPrimary,
                 }}>
-                  {photoUrl ? <img src={photoUrl} alt={playerName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : playerName.split(' ').map(part => part[0] ?? '').join('').slice(0, 2).toUpperCase()}
+                  <Avatar photoUrl={photoUrl ?? null} name={playerName} />
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                  <div style={{ fontFamily: T.syne, fontSize: 13, fontWeight: 700, color: isMe ? T.textPurple : T.textSecondary }}>
+                  <div style={{ fontFamily: T.ui, fontSize: 13, fontWeight: 700, color: isMe ? T.textPurple : T.textSecondary }}>
                     {playerName}
                   </div>
-                  <div style={{ fontFamily: T.syne, fontSize: 12, fontWeight: 700, color: PLACE_COLORS[p.place - 1] ?? T.textDim }}>
+                  <div style={{ fontFamily: T.ui, fontSize: 12, fontWeight: 700, color: PLACE_COLORS[p.place - 1] ?? T.textDim }}>
                     {ordinal(p.place)}
                   </div>
                 </div>
               </div>
-
+              {prizeFor(p.place) && <Atom uatom={prizeFor(p.place)!} size={14} free={false} />}
             </div>
           )
         })}

@@ -140,11 +140,10 @@ export function TableScreen() {
             showToast('Table closed')
             setScreen('lobby')
           } else {
-            showToast('Starting…')
             setTimeout(() => {
               if (missingTableSinceRef.current === since) {
                 clearTable()
-                showToast('This table is no longer active. You can join another one.')
+                showToast('Table closed')
                 setScreen('lobby')
               }
             }, 5_000)
@@ -152,11 +151,11 @@ export function TableScreen() {
         }
       } else if (msg.type === 'cancelled' && msg.tableId === tableId) {
         clearTable()
-        showToast('Game cancelled. Buy-ins refunded.')
+        showToast('Cancelled. Buy-ins refunded.')
         setScreen('lobby')
       } else if (msg.type === 'room_unavailable') {
         clearTable()
-        showToast('Table is recovering. Try again shortly.')
+        showToast('Table paused. Try again shortly.')
         setScreen('lobby')
       }
     },
@@ -236,7 +235,7 @@ export function TableScreen() {
       {!view && (
         <div style={{
           height: '100%',
-          background: 'radial-gradient(ellipse at 50% 45%, #1a1060 0%, #0d0b1e 70%)',
+          background: T.felt,
         }} />
       )}
       {/* Spinner: bottom-left, only while waiting for first state message */}
@@ -248,20 +247,19 @@ export function TableScreen() {
           display: 'flex',
           alignItems: 'center',
           gap: 8,
-          background: 'rgba(13,11,30,0.85)',
-          border: '1px solid rgba(167,139,250,0.2)',
+          background: T.pillBg,
+          border: `1px solid ${T.border}`,
           borderRadius: 20,
           padding: '6px 12px 6px 8px',
           backdropFilter: 'blur(6px)',
         }}>
           <svg width="16" height="16" viewBox="0 0 16 16" style={{ animation: 'spin 0.9s linear infinite', flexShrink: 0 }}>
-            <circle cx="8" cy="8" r="6" fill="none" stroke="rgba(167,139,250,0.25)" strokeWidth="2" />
-            <path d="M8 2 A6 6 0 0 1 14 8" fill="none" stroke="#a78bfa" strokeWidth="2" strokeLinecap="round" />
+            <circle cx="8" cy="8" r="6" fill="none" stroke={T.border} strokeWidth="2" />
+            <path d="M8 2 A6 6 0 0 1 14 8" fill="none" stroke={T.textPurple} strokeWidth="2" strokeLinecap="round" />
           </svg>
-          <span style={{ fontFamily: T.syne, fontSize: 11, fontWeight: 600, color: T.textPurple }}>
+          <span style={{ fontFamily: T.ui, fontSize: 12, fontWeight: 700, color: T.textPurple }}>
             Connecting…
           </span>
-          <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
         </div>
       )}
     </div>

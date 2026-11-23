@@ -17,48 +17,53 @@ const FILL_DELAY_MS = 1_000
 const POLL_MS = 10_000
 
 const BOTS = [
-  { telegramId: -2001, name: 'Table Bot Alpha', username: 'table_bot_alpha' },
-  { telegramId: -2002, name: 'Table Bot Bravo', username: 'table_bot_bravo' },
-  { telegramId: -2003, name: 'Table Bot Charlie', username: 'table_bot_charlie' },
-  { telegramId: -2004, name: 'Table Bot Delta', username: 'table_bot_delta' },
-  { telegramId: -2005, name: 'Table Bot Echo', username: 'table_bot_echo' },
-  { telegramId: -2006, name: 'Table Bot Foxtrot', username: 'table_bot_foxtrot' },
-  { telegramId: -2007, name: 'Table Bot Golf', username: 'table_bot_golf' },
-  { telegramId: -2008, name: 'Table Bot Hotel', username: 'table_bot_hotel' },
+  { telegramId: -2001, name: 'Alpha', username: 'bot_alpha' },
+  { telegramId: -2002, name: 'Bravo', username: 'bot_bravo' },
+  { telegramId: -2003, name: 'Charlie', username: 'bot_charlie' },
+  { telegramId: -2004, name: 'Delta', username: 'bot_delta' },
+  { telegramId: -2005, name: 'Echo', username: 'bot_echo' },
+  { telegramId: -2006, name: 'Foxtrot', username: 'bot_foxtrot' },
+  { telegramId: -2007, name: 'Golf', username: 'bot_golf' },
+  { telegramId: -2008, name: 'Hotel', username: 'bot_hotel' },
 ]
 
 const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 5 })
 const redis = new Redis(REDIS_URL)
 const subscriber = new Redis(REDIS_URL)
 const scheduled = new Set<string>()
+/** Bot user ids, by telegram id. */
+const botUserIds = new Map<number, string>()
 
 const MEMO_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 function memoCode() {
   return Array.from(crypto.randomBytes(6), b => MEMO_CHARS[b % MEMO_CHARS.length]).join('')
 }
 
-async function sessionToken(telegramId: number): Promise<string> {
+/** A fresh session for a bot, in the same shape the API's own sessions use. */
+async function sessionToken(userId: string): Promise<string> {
   // A fresh token avoids a bot becoming permanently unable to rejoin after a
   // quiet 24-hour period expires its prior session.
   const token = crypto.randomBytes(32).toString('base64url')
   const hash = crypto.createHash('sha256').update(Buffer.from(token, 'base64url')).digest('hex')
   const ttl = 24 * 60 * 60
   await redis.pipeline()
-    .set(`session:${hash}`, `${telegramId}:${ttl}`, 'EX', ttl)
-    .sadd(`user:${telegramId}:sessions`, hash)
-    .expire(`user:${telegramId}:sessions`, ttl)
+    .set(`session:${hash}`, `${userId}:${ttl}`, 'EX', ttl)
+    .sadd(`user:${userId}:sessions`, hash)
+    .expire(`user:${userId}:sessions`, ttl)
     .exec()
   return token
 }
 
 async function ensureBots(): Promise<void> {
   for (const bot of BOTS) {
-    await pool.query(
+    const { rows } = await pool.query<{ id: string }>(
       `INSERT INTO users (telegram_id, first_name, username, memo_code)
        VALUES ($1, $2, $3, $4)
-       ON CONFLICT (telegram_id) DO UPDATE SET first_name = EXCLUDED.first_name, username = EXCLUDED.username`,
+       ON CONFLICT (telegram_id) DO UPDATE SET first_name = EXCLUDED.first_name, username = EXCLUDED.username
+       RETURNING id`,
       [String(bot.telegramId), bot.name, bot.username, memoCode()],
     )
+    botUserIds.set(bot.telegramId, rows[0]!.id)
   }
 }
 
@@ -78,26 +83,32 @@ async function fillTable(sngId: string): Promise<void> {
     )
     const table = rows[0]
     if (!table) return
-    const missing = Math.max(0, table.max_players - table.registered)
-    for (let i = 0; i < Math.min(missing, BOTS.length); i++) {
-      const bot = BOTS[i]!
-      setTimeout(() => { void joinAndPlay(sngId, bot) }, (i + 1) * FILL_DELAY_MS)
+    // Try every bot in turn until the seats are filled: some may be busy at
+    // another table.
+    let missing = Math.max(0, table.max_players - table.registered)
+    for (const bot of BOTS) {
+      if (missing === 0) break
+      await new Promise((resolve) => setTimeout(resolve, FILL_DELAY_MS))
+      if (await joinAndPlay(sngId, bot)) missing -= 1
     }
   } finally {
-    setTimeout(() => scheduled.delete(sngId), Math.max(5_000, BOTS.length * FILL_DELAY_MS))
+    scheduled.delete(sngId)
   }
 }
 
-async function joinAndPlay(sngId: string, bot: typeof BOTS[number]): Promise<void> {
-  const token = await sessionToken(bot.telegramId)
+/** Registers a bot and plays its game. False if it couldn't take the seat. */
+async function joinAndPlay(sngId: string, bot: typeof BOTS[number]): Promise<boolean> {
+  const token = await sessionToken(botUserIds.get(bot.telegramId)!)
   try {
     const response = await fetch(`${API_BASE}/api/sngs/${sngId}/register`, {
       method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: '{}',
     })
-    if (!response.ok) return // filled, cancelled, or this bot is already in another game
+    if (!response.ok) return false // filled, cancelled, or this bot is already in another game
     play(sngId, token)
+    return true
   } catch (err) {
     console.error('[free-bots] register failed', { sngId, bot: bot.username, err: String(err) })
+    return false
   }
 }
 

@@ -4,27 +4,39 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>ATOM Poker</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@400;500&display=swap"
-      rel="stylesheet"
-    />
     <style>
       *, *::before, *::after {
         box-sizing: border-box;
         margin: 0;
         padding: 0;
       }
-      html, body, #root {
+      :root {
+        /* Safe areas: the device's, plus Telegram's own header in fullscreen. */
+        --safe-top: max(env(safe-area-inset-top), calc(var(--tg-viewport-safe-area-inset-top, 0px) + var(--tg-viewport-content-safe-area-inset-top, 0px)));
+        --safe-bottom: max(env(safe-area-inset-bottom), calc(var(--tg-viewport-safe-area-inset-bottom, 0px) + var(--tg-viewport-content-safe-area-inset-bottom, 0px)));
+        --safe-left: max(env(safe-area-inset-left), var(--tg-viewport-safe-area-inset-left, 0px));
+        --safe-right: max(env(safe-area-inset-right), var(--tg-viewport-safe-area-inset-right, 0px));
+      }
+      html, body {
         height: 100%;
         width: 100%;
         overflow: hidden;
       }
+      /* One phone-width column, on a phone and on a desktop browser alike. */
+      #root {
+        height: 100%;
+        max-width: 520px;
+        margin: 0 auto;
+        padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+        overflow: hidden;
+      }
+      button { font: inherit; }
+      button:focus-visible, input:focus-visible { outline: 2px solid #a78bfa; outline-offset: 2px; }
+      @keyframes spin { to { transform: rotate(360deg); } }
       body {
         background: #0d0b1e;
         color: #fff;
-        font-family: 'Syne', sans-serif;
+        font-family: system-ui, -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
       }

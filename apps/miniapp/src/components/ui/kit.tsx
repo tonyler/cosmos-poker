@@ -3,6 +3,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { T } from '../../lib/tokens.js'
 import { formatAtom } from '../../lib/atoms.js'
 import { AtomLogo } from './AtomLogo.js'
+import { useBackButton } from '../../lib/telegram.js'
 
 type Variant = 'primary' | 'secondary' | 'danger'
 
@@ -31,9 +32,9 @@ export function Button({ variant = 'primary', disabled, onClick, children, style
         minHeight: 44,
         borderRadius: 12,
         padding: '0 16px',
-        fontFamily: T.syne,
+        fontFamily: T.ui,
         fontSize: 14,
-        fontWeight: 800,
+        fontWeight: 700,
         cursor: disabled ? 'default' : 'pointer',
         opacity: disabled ? 0.45 : 1,
         WebkitTapHighlightColor: 'transparent',
@@ -53,7 +54,7 @@ export const inputStyle: CSSProperties = {
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontFamily: T.syne, fontSize: 13, fontWeight: 700, color: T.textMuted, minWidth: 0 }}>
+    <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontFamily: T.ui, fontSize: 13, fontWeight: 700, color: T.textMuted, minWidth: 0 }}>
       {label}
       {children}
     </label>
@@ -80,7 +81,7 @@ export function Segmented<V extends string | number>({ options, value, onChange 
               border: `1px solid ${on ? T.purple : T.border}`,
               background: on ? T.bgPurple : 'transparent',
               color: on ? T.textPurple : T.textMuted,
-              fontFamily: T.syne, fontSize: 13, fontWeight: 800,
+              fontFamily: T.ui, fontSize: 13, fontWeight: 700,
               WebkitTapHighlightColor: 'transparent',
             }}
           >
@@ -94,7 +95,7 @@ export function Segmented<V extends string | number>({ options, value, onChange 
 
 /** A buy-in or balance: "Free" for zero, otherwise the atom mark and amount. */
 export function Atom({ uatom, size = 16, free = true }: { uatom: string; size?: number; free?: boolean }) {
-  if (free && BigInt(uatom) === 0n) return <span style={{ fontFamily: T.syne, fontWeight: 800, fontSize: size, color: T.textGreen }}>Free</span>
+  if (free && BigInt(uatom) === 0n) return <span style={{ fontFamily: T.ui, fontWeight: 700, fontSize: size, color: T.textGreen }}>Free</span>
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontFamily: T.mono, fontWeight: 500, fontSize: size, color: T.textAmber }}>
       <AtomLogo size={Math.round(size * 0.9)} style={{ color: T.textAmber }} />
@@ -108,21 +109,44 @@ export const card: CSSProperties = {
   display: 'flex', flexDirection: 'column', gap: 12,
 }
 
-/** Full-height screen with an optional back button. */
-export function Screen({ title, onBack, children }: { title?: ReactNode; onBack?: () => void; children: ReactNode }) {
+/** Full-height screen: a title row (with a back button outside Telegram,
+ * whose own back button is used inside it, and optional actions on the right)
+ * over a scrolling body. */
+export function Screen({ title, onBack, actions, children }: { title?: ReactNode; onBack?: () => void; actions?: ReactNode; children: ReactNode }) {
+  const nativeBack = useBackButton(onBack)
+  const ownBack = onBack && !nativeBack
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: T.base, overflow: 'hidden' }}>
-      {(title || onBack) && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '14px 12px 6px', flexShrink: 0 }}>
-          {onBack && (
-            <button aria-label="Back" onClick={onBack} style={{ width: 40, height: 40, border: 'none', background: 'none', color: T.textMuted, fontSize: 26, lineHeight: 1, cursor: 'pointer', WebkitTapHighlightColor: 'transparent' }}>‹</button>
+      {(title || ownBack || actions) && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, minHeight: 60, padding: '8px 16px 4px', paddingLeft: ownBack ? 8 : 20, flexShrink: 0 }}>
+          {ownBack && (
+            <button aria-label="Back" onClick={onBack} style={{ width: 40, height: 40, border: 'none', background: 'none', color: T.textMuted, fontSize: 28, lineHeight: 1, cursor: 'pointer', WebkitTapHighlightColor: 'transparent' }}>‹</button>
           )}
-          <div style={{ fontFamily: T.syne, fontSize: 20, fontWeight: 800, color: T.textPrimary, paddingLeft: onBack ? 0 : 8 }}>{title}</div>
+          <div style={{ flex: 1, minWidth: 0, fontFamily: T.display, fontSize: 20, fontWeight: 800, color: T.textPrimary, letterSpacing: '-0.01em' }}>{title}</div>
+          {actions && <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>{actions}</div>}
         </div>
       )}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px', paddingBottom: 'max(24px, calc(env(safe-area-inset-bottom) + 16px))', display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
         {children}
       </div>
+    </div>
+  )
+}
+
+/** A round icon button for a header. */
+export function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button aria-label={label} title={label} onClick={onClick} style={{ width: 40, height: 40, borderRadius: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', background: T.bgPurple, border: `1px solid ${T.border}`, color: T.textPurple, cursor: 'pointer', WebkitTapHighlightColor: 'transparent', padding: 0 }}>
+      {children}
+    </button>
+  )
+}
+
+/** A centred empty state: the one thing to do next. */
+export function Empty({ action, onAction }: { action: string; onAction: () => void }) {
+  return (
+    <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', paddingBottom: 48 }}>
+      <div style={{ display: 'flex', width: '100%', maxWidth: 240 }}><Button variant="secondary" onClick={onAction}>{action}</Button></div>
     </div>
   )
 }

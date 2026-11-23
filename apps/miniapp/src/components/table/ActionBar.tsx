@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import type { ActionType, ClientView, LegalAction, WsStatus } from '../../types.js'
+import { T } from '../../lib/tokens.js'
 
 
 interface ActionBarProps {
@@ -15,22 +16,31 @@ interface ActionBarProps {
 
 interface SliderPanelProps {
   legalAction: LegalAction
+  /** Chips I already have in front of me this street. */
+  myBet: number
+  /** The street's bet to match, and what I need to call it. */
+  currentBet: number
+  callAmount: number
   potTotal: number
+  /** Called with the chips to add (what the engine takes). */
   onConfirm: (amount: number) => void
   onCancel: () => void
 }
 
-function SliderPanel({ legalAction, potTotal, onConfirm, onCancel }: SliderPanelProps) {
-  const min = legalAction.minAmount ?? 0
-  const max = legalAction.maxAmount ?? min
+/** Sizing a bet or raise. Every amount shown is the total I bet to, as
+ * players count it; the engine gets the chips to add. */
+function SliderPanel({ legalAction, myBet, currentBet, callAmount, potTotal, onConfirm, onCancel }: SliderPanelProps) {
+  const min = myBet + (legalAction.minAmount ?? 0)
+  const max = myBet + (legalAction.maxAmount ?? legalAction.minAmount ?? 0)
   const [amount, setAmount] = useState(min)
   // Raw text while user is typing; null = show numeric amount
   const [raw, setRaw] = useState<string | null>(null)
 
-  const halfPot = Math.min(max, Math.max(min, Math.floor(potTotal / 2)))
-  const pot = Math.min(max, Math.max(min, potTotal))
-
   const clamp = (v: number) => Math.min(max, Math.max(min, v))
+  // A pot-sized raise: call first, then raise by the pot that makes.
+  const potRaise = (fraction: number) => clamp(currentBet + Math.floor((potTotal + callAmount) * fraction))
+  const halfPot = potRaise(0.5)
+  const pot = potRaise(1)
 
   const resolveAmount = () =>
     raw !== null ? (isNaN(parseInt(raw, 10)) ? min : clamp(parseInt(raw, 10))) : amount
@@ -55,10 +65,10 @@ function SliderPanel({ legalAction, potTotal, onConfirm, onCancel }: SliderPanel
         bottom: '100%',
         zIndex: 50,
         padding: '12px 16px',
-        background: 'rgba(22, 14, 78, 0.97)',
+        background: T.sheetBg,
         backdropFilter: 'blur(8px)',
         borderRadius: '16px 16px 0 0',
-        borderTop: '1px solid rgba(167, 139, 250, 0.2)',
+        borderTop: `1px solid ${T.border}`,
       }}
     >
       {/* Preset buttons */}
@@ -76,12 +86,12 @@ function SliderPanel({ legalAction, potTotal, onConfirm, onCancel }: SliderPanel
               flex: 1,
               height: 40,
               borderRadius: 8,
-              border: amount === value && raw === null ? '1px solid #a78bfa' : '1px solid rgba(255,255,255,0.15)',
-              background: amount === value && raw === null ? 'rgba(124,58,237,0.4)' : 'rgba(255,255,255,0.05)',
-              color: '#fff',
-              fontSize: 10,
-              fontFamily: 'Syne, sans-serif',
-              fontWeight: 600,
+              border: `1px solid ${amount === value && raw === null ? T.textPurple : T.borderRow}`,
+              background: amount === value && raw === null ? T.bgPurple : T.inputBg,
+              color: T.textPrimary,
+              fontSize: 11,
+              fontFamily: T.ui,
+              fontWeight: 700,
               cursor: 'pointer',
               display: 'flex',
               flexDirection: 'column',
@@ -91,7 +101,7 @@ function SliderPanel({ legalAction, potTotal, onConfirm, onCancel }: SliderPanel
             }}
           >
             <span>{label}</span>
-            <span style={{ fontFamily: 'DM Mono, monospace', fontSize: 10, opacity: 0.8 }}>{value.toLocaleString()}</span>
+            <span style={{ fontFamily: T.mono, fontSize: 11, opacity: 0.8 }}>{value.toLocaleString()}</span>
           </button>
         ))}
       </div>
@@ -103,7 +113,7 @@ function SliderPanel({ legalAction, potTotal, onConfirm, onCancel }: SliderPanel
         max={max}
         value={amount}
         onChange={(e) => { setRaw(null); setAmount(Number(e.target.value)) }}
-        style={{ width: '100%', marginBottom: 10, accentColor: '#7c3aed' }}
+        style={{ width: '100%', marginBottom: 10, accentColor: T.purple }}
       />
 
       {/* Editable amount — type="text" avoids browser spin buttons on all engines */}
@@ -121,12 +131,12 @@ function SliderPanel({ legalAction, potTotal, onConfirm, onCancel }: SliderPanel
           display: 'block',
           width: '100%',
           textAlign: 'center',
-          fontFamily: 'DM Mono, monospace',
+          fontFamily: T.mono,
           fontSize: 22,
           fontWeight: 500,
-          color: '#a78bfa',
-          background: 'rgba(124,58,237,0.1)',
-          border: '1px solid rgba(167,139,250,0.3)',
+          color: T.textPurple,
+          background: T.bgPurple,
+          border: `1px solid ${T.border}`,
           borderRadius: 10,
           padding: '6px 0',
           marginBottom: 10,
@@ -143,12 +153,12 @@ function SliderPanel({ legalAction, potTotal, onConfirm, onCancel }: SliderPanel
             flex: 1,
             height: 44,
             borderRadius: 10,
-            border: '1px solid rgba(255,255,255,0.2)',
+            border: `1px solid ${T.border}`,
             background: 'transparent',
-            color: '#9ca3af',
+            color: T.textMuted,
             fontSize: 14,
-            fontFamily: 'Syne, sans-serif',
-            fontWeight: 600,
+            fontFamily: T.ui,
+            fontWeight: 700,
             cursor: 'pointer',
           }}
         >
@@ -160,22 +170,22 @@ function SliderPanel({ legalAction, potTotal, onConfirm, onCancel }: SliderPanel
             const finalAmt = resolveAmount()
             setRaw(null)
             setAmount(finalAmt)
-            onConfirm(finalAmt)
+            onConfirm(finalAmt - myBet)
           }}
           style={{
             flex: 2,
             height: 44,
             borderRadius: 10,
             border: 'none',
-            background: '#7c3aed',
-            color: '#fff',
+            background: T.purple,
+            color: T.textPrimary,
             fontSize: 14,
-            fontFamily: 'Syne, sans-serif',
+            fontFamily: T.ui,
             fontWeight: 700,
             cursor: 'pointer',
           }}
         >
-          {legalAction.action === 'raise' ? 'Raise by' : 'Bet'} {resolveAmount().toLocaleString()}
+          {legalAction.action === 'raise' ? 'Raise to' : 'Bet'} {resolveAmount().toLocaleString()}
         </button>
       </div>
     </motion.div>
@@ -207,8 +217,13 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
     if (!onAction(action, amount)) setPending(false)
   }
 
+  // Folding when checking is free is almost always a slip: ask once. Facing a
+  // bet, Fold is one tap like every other action.
+  const canCheck = view.legalActions.some((la) => la.action === 'check')
   const handleFoldClick = () => {
-    if (!foldPrimed) {
+    if (!canCheck) {
+      handleAction('fold')
+    } else if (!foldPrimed) {
       // First tap: arm the guard, auto-reset after 1.5s
       setFoldPrimed(true)
       foldTimerRef.current = setTimeout(() => setFoldPrimed(false), 1500)
@@ -236,11 +251,11 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
   // A busted player can leave immediately, even if the socket has since dropped.
   if (myStatus === 'eliminated') {
     return (
-      <div data-testid="action-bar" style={{ borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+      <div data-testid="action-bar" style={{ borderTop: `1px solid ${T.borderRow}` }}>
         <div style={{ display: 'flex', gap: 8, padding: '10px 12px', justifyContent: 'center' }}>
           <button
             onClick={onExitAfterBust}
-            style={{ flex: 1, minHeight: 48, borderRadius: 12, border: '1px solid rgba(167,139,250,0.6)', background: '#24134e', color: '#fff', fontSize: 13, fontFamily: 'Syne, sans-serif', fontWeight: 700, cursor: 'pointer' }}
+            style={{ flex: 1, minHeight: 48, borderRadius: 12, border: `1px solid ${T.borderStrong}`, background: T.bgPurple, color: T.textPrimary, fontSize: 14, fontFamily: T.ui, fontWeight: 700, cursor: 'pointer' }}
           >
             Back to lobby
           </button>
@@ -262,18 +277,18 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
-          borderTop: '1px solid rgba(255,255,255,0.1)',
+          borderTop: `1px solid ${T.borderRow}`,
         }}
       >
         <span
           style={{
-            color: '#6b7280',
+            color: T.textDim,
             fontSize: 13,
-            fontFamily: 'Syne, sans-serif',
-            fontWeight: 600,
+            fontFamily: T.ui,
+            fontWeight: 700,
           }}
         >
-          Reconnecting...
+          Reconnecting…
         </span>
       </div>
     )
@@ -282,11 +297,11 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
   // Missed too many turns: one button to come back.
   if (view.sittingOut && onBack) {
     return (
-      <div data-testid="action-bar" style={{ height: '100%', display: 'flex', alignItems: 'center', padding: '0 12px', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+      <div data-testid="action-bar" style={{ height: '100%', display: 'flex', alignItems: 'center', padding: '0 12px', borderTop: `1px solid ${T.borderRow}` }}>
         <button
           data-testid="im-back"
           onClick={onBack}
-          style={{ flex: 1, minHeight: 48, borderRadius: 12, border: 'none', background: '#7c3aed', color: '#fff', fontSize: 14, fontFamily: 'Syne, sans-serif', fontWeight: 800, cursor: 'pointer' }}
+          style={{ flex: 1, minHeight: 48, borderRadius: 12, border: 'none', background: T.purple, color: T.textPrimary, fontSize: 14, fontFamily: T.ui, fontWeight: 700, cursor: 'pointer' }}
         >
           I'm back
         </button>
@@ -301,12 +316,15 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
 
   // Main action bar
   return (
-    <div data-testid="action-bar" style={{ position: 'relative', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+    <div data-testid="action-bar" style={{ position: 'relative', borderTop: `1px solid ${T.borderRow}` }}>
       <AnimatePresence>
         {expandedAction && (
           <SliderPanel
             key="slider"
             legalAction={view.legalActions.find((a) => a.action === expandedAction)!}
+            myBet={me?.currentBet ?? 0}
+            currentBet={view.currentBet}
+            callAmount={callAmount}
             potTotal={pot}
             onConfirm={(amount) => handleAction(expandedAction, amount)}
             onCancel={() => setExpandedAction(null)}
@@ -329,10 +347,10 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: '#6b7280',
-              fontFamily: 'Syne, sans-serif',
+              color: T.textDim,
+              fontFamily: T.ui,
               fontSize: 13,
-              fontWeight: 600,
+              fontWeight: 700,
             }}
           >
             Action sent…
@@ -345,7 +363,7 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
             : actionLabel(action, minAmount)
           const style = isFold
             ? (foldPrimed
-                ? { bg: '#7f1d1d', color: '#fca5a5' }  // primed: darker red, warning text
+                ? { bg: '#7f1d1d', color: T.textRed }  // primed: darker red, warning text
                 : actionStyle(action))
             : actionStyle(action)
 
@@ -366,11 +384,11 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
                 flex: 1,
                 minHeight: 48,
                 borderRadius: 12,
-                border: foldPrimed && isFold ? '1px solid rgba(252,165,165,0.4)' : 'none',
+                border: foldPrimed && isFold ? `1px solid ${T.borderRed}` : 'none',
                 background: style.bg,
                 color: style.color,
-                fontSize: 13,
-                fontFamily: 'Syne, sans-serif',
+                fontSize: 14,
+                fontFamily: T.ui,
                 fontWeight: 700,
                 cursor: 'pointer',
                 transition: 'background 0.15s, color 0.15s',
@@ -398,17 +416,11 @@ function actionLabel(action: ActionType, minAmount?: number): string {
 
 function actionStyle(action: ActionType): { bg: string; color: string } {
   switch (action) {
-    case 'fold':
-      return { bg: '#dc2626', color: '#fff' }
+    case 'fold': return { bg: T.red, color: T.textPrimary }
     case 'check':
-      return { bg: '#059669', color: '#fff' }
-    case 'call':
-      return { bg: '#059669', color: '#fff' }
+    case 'call': return { bg: T.green, color: T.textPrimary }
     case 'bet':
-      return { bg: '#7c3aed', color: '#fff' }
-    case 'raise':
-      return { bg: '#7c3aed', color: '#fff' }
-    case 'allin':
-      return { bg: '#f59e0b', color: '#000' }
+    case 'raise': return { bg: T.purple, color: T.textPrimary }
+    case 'allin': return { bg: T.amber, color: '#000' }
   }
 }
