@@ -58,6 +58,12 @@ function toSngInfo(detail: Awaited<ReturnType<typeof sng.getSng>>, userId: strin
     myRegistered: registrations.some(r => r.user_id === userId && !r.unregistered_at),
     myFinishPlace: registrations.find(r => r.user_id === userId && !r.unregistered_at)?.finish_place ?? null,
     myPayoutUatom: String(registrations.find(r => r.user_id === userId && !r.unregistered_at)?.payout_uatom ?? 0n),
+    // What settlement recorded for each player, once the game is finished.
+    payoutsUatom: detail.status === 'finished'
+      ? Object.fromEntries(registrations
+          .filter(r => !r.unregistered_at && r.payout_uatom != null)
+          .map(r => [r.user_id, String(r.payout_uatom)]))
+      : null,
     startsAt: detail.starts_at,
     parentId: detail.parent_id,
     template: {
