@@ -18,6 +18,21 @@
   margin-top: auto;
 }
 
+.deposit-confirmation::backdrop {
+  background: rgba(6, 5, 16, 0.76);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .deposit-confirmation::backdrop {
+    animation: deposit-backdrop-in 180ms ease-out both;
+  }
+}
+
+@keyframes deposit-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 .lobby-games,
 .create-fields,
 .profile-editor {

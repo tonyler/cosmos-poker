@@ -99,20 +99,42 @@ export function App() {
     })()
   }, [enter, setToken, setMe])
 
-  // Deposits are credited asynchronously by the chain watcher. Keep the
-  // displayed balance current, and quicker while the wallet is open: that is
-  // where a player waits for a deposit to land.
   const watchingWallet = screen === 'wallet'
+  const balanceRefreshUntil = useStore((s) => s.balanceRefreshUntil)
   useEffect(() => {
     if (IS_DEV || !token) return
     let active = true
-    const refresh = () => {
-      api.me(token).then((me) => { if (active) setMe(me) }).catch(() => {})
+    let refreshing = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const refresh = async () => {
+      if (refreshing) return
+      clearTimeout(timer)
+      refreshing = true
+      try {
+        const me = await api.me(token)
+        if (active) setMe(me)
+      } catch {
+        // Retry on the next poll.
+      } finally {
+        refreshing = false
+      }
+      if (active) {
+        // The chain watcher credits the deposit after its transaction lands.
+        const delay = Date.now() < balanceRefreshUntil ? 1_500 : watchingWallet ? 5_000 : 15_000
+        timer = setTimeout(refresh, delay)
+      }
     }
-    refresh()
-    const timer = setInterval(refresh, watchingWallet ? 5_000 : 15_000)
-    return () => { active = false; clearInterval(timer) }
-  }, [token, setMe, watchingWallet])
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refresh()
+    }
+    void refresh()
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    return () => {
+      active = false
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
+  }, [token, setMe, watchingWallet, balanceRefreshUntil])
 
   // Seat the player as soon as a table they registered for starts, wherever
   // they wandered off to. Only a change counts: a player who busted and left a

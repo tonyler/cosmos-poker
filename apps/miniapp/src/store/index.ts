@@ -5,6 +5,7 @@ interface AppStore {
   // Auth (in memory only)
   token: string | null
   me: MeResponse | null
+  balanceRefreshUntil: number
 
   // Navigation
   screen: Screen
@@ -45,6 +46,7 @@ interface AppStore {
   // Actions
   setToken: (token: string) => void
   setMe: (me: MeResponse) => void
+  refreshBalanceAfterDeposit: () => void
   updateMe: (patch: Partial<MeResponse>) => void
   setScreen: (screen: Screen, opts?: { sngId?: string; tableId?: string }) => void
   setLobbyTab: (tab: 'games' | 'tournaments' | 'create') => void
@@ -62,6 +64,7 @@ interface AppStore {
 export const useStore = create<AppStore>((set, get) => ({
   token: null,
   me: null,
+  balanceRefreshUntil: 0,
   screen: 'lobby',
   sngId: null,
   tableId: null,
@@ -78,8 +81,9 @@ export const useStore = create<AppStore>((set, get) => ({
   photoMap: {},
   gameLog: [],
 
-  setToken: (token) => set({ token }),
+  setToken: (token) => set((state) => state.token === token ? state : { token, balanceRefreshUntil: 0 }),
   setMe: (me) => set({ me }),
+  refreshBalanceAfterDeposit: () => set({ balanceRefreshUntil: Date.now() + 45_000 }),
   updateMe: (patch) => set((state) => ({ me: state.me ? { ...state.me, ...patch } : state.me })),
 
   setScreen: (screen, opts) =>

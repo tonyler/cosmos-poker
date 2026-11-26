@@ -39,7 +39,7 @@ export const api = {
     fetch(`${BASE}/api/session`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }).then(() => undefined),
 
   me: (token: string) =>
-    req<MeResponse>('/api/me', { token }),
+    req<MeResponse>('/api/me', { token, cache: 'no-store' }),
 
   sngs: (token: string) =>
     req<SngInfo[]>('/api/sngs', { token }),

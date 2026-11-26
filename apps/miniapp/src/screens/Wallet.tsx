@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { QRCodeSVG } from 'qrcode.react'
 import { useStore } from '../store/index.js'
 import { api } from '../lib/api.js'
@@ -117,19 +118,27 @@ function AmountInput({ value, onChange }: { value: string; onChange: (v: string)
   )
 }
 
-function KeplrDeposit({ from, memo }: { from: string; memo: string }) {
+function KeplrDeposit({ from, memo, onStart, onSuccess }: {
+  from: string
+  memo: string
+  onStart: () => void
+  onSuccess: (amountUatom: bigint) => void
+}) {
   const [amount, setAmount] = useState('')
   const [loading, setLoading] = useState(false)
   const showToast = useStore((s) => s.showToast)
+  const refreshBalanceAfterDeposit = useStore((s) => s.refreshBalanceAfterDeposit)
 
   const submit = async () => {
     const uatom = atomToUatom(amount)
     if (uatom === null || uatom <= 0n) return showToast('Invalid amount')
+    onStart()
     setLoading(true)
     try {
       await depositWithKeplr(await api.config(), from, uatom, memo)
-      showToast('Deposit sent')
       setAmount('')
+      refreshBalanceAfterDeposit()
+      onSuccess(uatom)
     } catch (err) {
       showToast(err instanceof Error && err.message ? err.message : 'Deposit failed')
     } finally {
@@ -142,6 +151,67 @@ function KeplrDeposit({ from, memo }: { from: string; memo: string }) {
       <Field label="Amount"><AmountInput value={amount} onChange={setAmount} /></Field>
       <DepositButton disabled={loading} onClick={submit}>{loading ? 'Confirm in Keplr…' : 'Deposit with Keplr'}</DepositButton>
     </div>
+  )
+}
+
+function DepositConfirmation({ amountUatom, balance, onDismiss }: {
+  amountUatom: bigint
+  balance: string
+  onDismiss: () => void
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const reduce = useReducedMotion()
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current!
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+
+  return (
+    <motion.dialog
+      className="deposit-confirmation"
+      ref={dialogRef}
+      aria-labelledby="deposit-confirmation-title"
+      aria-describedby="deposit-confirmation-amount"
+      onCancel={(event) => { event.preventDefault(); onDismiss() }}
+      initial={reduce ? false : { opacity: 0, y: 16, scale: 0.94 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={reduce ? undefined : { opacity: 0, y: 8, scale: 0.98, transition: { duration: 0.15 } }}
+      transition={{ type: 'spring', stiffness: 340, damping: 27 }}
+      style={{
+        width: 380, maxWidth: 'calc(100% - 32px)', maxHeight: 'calc(100% - 32px)', margin: 'auto',
+        padding: 24, borderRadius: 22, border: `1px solid ${T.border}`, boxShadow: T.shadowModal,
+        background: `radial-gradient(ellipse at 50% 0%, ${T.bgGreen}, transparent 55%), ${T.base}`,
+        color: T.textPrimary, textAlign: 'center',
+      }}
+    >
+      <motion.span
+        aria-hidden="true"
+        initial={reduce ? false : { scale: 0.7, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ delay: 0.08, type: 'spring', stiffness: 350, damping: 19 }}
+        style={{
+          display: 'grid', placeItems: 'center', width: 56, height: 56, margin: '0 auto 14px',
+          borderRadius: '50%', background: T.bgGreen, border: `1px solid ${T.textGreen}`,
+          color: T.textGreen, fontSize: 26, fontWeight: 700,
+        }}
+      >✓</motion.span>
+      <h2 id="deposit-confirmation-title" style={{ fontFamily: T.syne, fontSize: 22, fontWeight: 800 }}>
+        Deposit successful
+      </h2>
+      <p id="deposit-confirmation-amount" style={{ marginTop: 6, fontSize: 14, color: T.textSecondary }}>
+        {formatAtom(String(amountUatom))} ATOM confirmed on Cosmos Hub.
+      </p>
+      <div role="status" style={{
+        display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12,
+        margin: '20px 0 16px', padding: '10px 12px', borderRadius: 12, background: T.rowBg,
+      }}>
+        <span style={{ fontSize: 13, color: T.textMuted }}>Available balance</span>
+        <Atom uatom={balance} size={17} free={false} />
+      </div>
+      <Button onClick={onDismiss}>Done</Button>
+    </motion.dialog>
   )
 }
 
@@ -257,6 +327,7 @@ export function Wallet() {
   const me = useStore((s) => s.me)
   const setScreen = useStore((s) => s.setScreen)
   const [tab, setTab] = useState<Tab>('deposit')
+  const [confirmedDeposit, setConfirmedDeposit] = useState<bigint | null>(null)
 
   if (!me) return null
   const balance = me.availableBalanceUatom ?? me.balanceUatom
@@ -268,14 +339,19 @@ export function Wallet() {
         <span className="wallet-identity">Wallet</span>
         <span className="wallet-mobile-balance"><Atom uatom={balance} size={22} free={false} /></span>
       </>}
-      right={<div className="wallet-identity" style={{ alignItems: 'center', gap: 10 }}>
+      right={<div className="wallet-identity" role="status" aria-label="Wallet balance" style={{ alignItems: 'center', gap: 10 }}>
         <span style={{ color: T.textMuted, fontSize: 13 }}>Available balance</span>
         <Atom uatom={balance} size={18} free={false} />
       </div>}
     >
       <Segmented options={TABS} value={tab} onChange={setTab} />
+      <AnimatePresence>
+        {confirmedDeposit !== null && (
+          <DepositConfirmation amountUatom={confirmedDeposit} balance={balance} onDismiss={() => setConfirmedDeposit(null)} />
+        )}
+      </AnimatePresence>
       {tab === 'deposit' && (me.walletAddress
-        ? <KeplrDeposit from={me.walletAddress} memo={me.memoCode} />
+        ? <KeplrDeposit from={me.walletAddress} memo={me.memoCode} onStart={() => setConfirmedDeposit(null)} onSuccess={setConfirmedDeposit} />
         : <Deposit address={me.depositAddress} memo={me.memoCode} />)}
       {tab === 'withdraw' && <Withdraw token={token} enabled={me.withdrawalsEnabled === true} to={me.walletAddress ?? null} onSuccess={() => setTab('history')} />}
       {tab === 'history' && <History token={token} />}
