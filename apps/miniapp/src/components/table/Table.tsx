@@ -73,8 +73,6 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
   const [logOpen, setLogOpen] = useState(false)
 
   const [feltRef, size] = useSize<HTMLDivElement>()
-  const seats = useMemo(() => seatPercents(view.players, view.myUserId), [view.players, view.myUserId])
-  const geo = useMemo(() => makeGeometry(size.width, size.height, seats, view.players.length, view.myUserId), [size, seats, view.players.length, view.myUserId])
   const { cue, busted } = useFrame(view)
   const reduceMotion = useReducedMotion()
   const handKey = `${view.sngId}:${view.handNumber}`
@@ -88,6 +86,16 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
     return () => clearTimeout(id)
   }, [bustHold])
   const heldBusts = !reduceMotion && bustHold?.handKey === handKey ? bustHold.userIds : []
+
+  // Layout only includes active players (+ those held briefly for the bust animation).
+  // This makes 3→2 reposition to the 2-player opposite layout once the bust clears.
+  const visiblePlayers = useMemo(
+    () => view.players.filter(p => !isBusted(p) || heldBusts.includes(p.userId)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [view.players, heldBusts],
+  )
+  const seats = useMemo(() => seatPercents(visiblePlayers, view.myUserId), [visiblePlayers, view.myUserId])
+  const geo = useMemo(() => makeGeometry(size.width, size.height, seats, visiblePlayers.length, view.myUserId), [size, seats, visiblePlayers.length, view.myUserId])
 
   const awards = view.roundAwards ?? []
   const winnerIds = useMemo(() => new Set(awards.map((a) => a.userId)), [awards])
