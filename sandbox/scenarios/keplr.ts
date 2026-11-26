@@ -104,7 +104,7 @@ await web.page.goto(`${WEB}/poker/`)
 await waitReady(web.page)
 await web.page.waitForTimeout(800)
 
-await web.page.getByText('Create', { exact: true }).click()
+await web.page.getByText('+ New', { exact: true }).click()
 await web.page.getByLabel('Buy-in in ATOM').fill('1')
 await web.page.getByText('4', { exact: true }).click()
 await web.page.getByText('Create table', { exact: true }).click()
