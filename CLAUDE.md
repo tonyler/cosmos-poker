@@ -1,7 +1,8 @@
 # Design
 
-`DESIGN.md` is the standard for every screen: Midnight Felt, a bold modern
-poker game that stays exact wherever money moves. Read it before any UI change.
+`DESIGN.md` is the standard for every screen: Midnight Velvet & Brushed Brass,
+a tactile 2.5D poker game that stays exact wherever money moves. Read it
+before any UI change.
 
 # Working in this repo
 
