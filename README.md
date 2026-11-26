@@ -182,5 +182,5 @@ The community group invite link is `https://t.me/+OSDP7QZHCJVkOGNk`. Its numeric
 ## Known Gaps (pre-production)
 
 - **Chain services are opt-in locally**: `scripts/start.sh` starts the deposit watcher (and the withdrawal worker when `WITHDRAWAL_MNEMONIC` is set) only with `CHAIN_ENABLED=true` and `RPC_URL`; PM2 (`ecosystem.config.cjs`) always starts the watcher. It polls every `POLL_INTERVAL_MS` (default 6 s, about one block) and reads one block behind the head, so the node has indexed what it reads; `/health` reports its cursor, lag and last poll. The e2e tests credit users directly via SQL.
-- **Paused games and withdrawals** need a person: alerts go to the admin page (and `ALERT_WEBHOOK_URL`), and someone has to own them.
+- **Paused games** need a person: alerts go to the admin page (and `ALERT_WEBHOOK_URL`), and someone has to own them. A withdrawal settles itself: every signed tx expires 100 blocks after signing, so one that never lands is refunded once the chain is past it and the wallet's sequence shows it was never used. Only a contradiction (sequence used, tx not found) goes to a person.
 - **Single gateway process**: no horizontal scaling. All rooms live in one process's memory. Snapshots go to Redis every 5 s, which is enough for crash recovery but not for multi-instance deployments.

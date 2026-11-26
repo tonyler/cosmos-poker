@@ -5,12 +5,25 @@ import { txHashFromBytes } from './signing.js'
 import { transition } from './withdrawals.js'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Lock, Logger, WithdrawalRow } from './types.js'
-import type { SigningAdapter } from './signing.js'
+import type { SignerData, SigningAdapter } from './signing.js'
 
 export interface WithdrawalWorkerConfig {
   pollIntervalMs: number
   pollTries: number
 }
+
+/**
+ * A withdrawal's tx is valid for this many blocks after signing (about ten
+ * minutes on Cosmos Hub). After that it can never land, so an unconfirmed
+ * withdrawal can be refunded instead of waiting for a person.
+ */
+export const EXPIRY_BLOCKS = 100
+
+/**
+ * Blocks past the expiry before the worker trusts that the tx is gone: the
+ * node indexes a block after committing it, and RPC nodes can lag a little.
+ */
+const EXPIRY_MARGIN_BLOCKS = 5
 
 export interface WithdrawalWorkerDeps {
   signing: SigningAdapter
@@ -21,9 +34,10 @@ export interface WithdrawalWorkerDeps {
 }
 
 /**
- * Main worker loop. Returns when:
- *   - an ambiguous broadcast outcome arises (human intervention required), OR
- *   - the optional AbortSignal is aborted (for graceful shutdown / tests).
+ * Main worker loop. Returns when the optional AbortSignal is aborted (for
+ * graceful shutdown / tests), or on startup when a row signed before expiry
+ * existed needs a person. An unclear broadcast no longer stops it: every
+ * signed tx expires, and the chain settles the row.
  *
  * SINGLE INSTANCE ONLY — enforced by the Redis lock.
  */
@@ -92,8 +106,15 @@ async function recoverStuckRows(deps: WithdrawalWorkerDeps): Promise<boolean> {
      WHERE status = 'signing' AND txhash IS NULL`,
   )
 
-  // A signing row with a hash may have been broadcast before the process died.
-  // Do not re-sign it: that could duplicate a payment or consume the sequence.
+  // A signing row with a hash and an expiry may have been broadcast before the
+  // process died. Never re-sign it; treat it as broadcast and let the chain
+  // settle it (confirmed, failed, or refunded once expired).
+  await pool.query(
+    `UPDATE withdrawals SET status = 'broadcast', updated_at = now()
+     WHERE status = 'signing' AND txhash IS NOT NULL AND timeout_height IS NOT NULL`,
+  )
+
+  // Signed before expiry existed: only a person can tell whether it landed.
   const { rows: signing } = await pool.query<WithdrawalRow>(
     `UPDATE withdrawals
      SET status = 'needs_review',
@@ -206,10 +227,11 @@ async function processWithdrawal(row: WithdrawalRow, deps: WithdrawalWorkerDeps)
     return true
   }
 
-  // Step 2: sign
+  // Step 2: sign, valid only until timeoutHeight
+  const timeoutHeight = BigInt(signerData.height + EXPIRY_BLOCKS)
   let txBytes: Uint8Array
   try {
-    txBytes = await signing.buildTxBytes(row.to_address, row.net_uatom, row.fee_uatom, signerData)
+    txBytes = await signing.buildTxBytes(row.to_address, row.net_uatom, row.fee_uatom, signerData, timeoutHeight)
   } catch (e: any) {
     // Signing failed before any broadcast. Persist the failure and refund in
     // one database transaction so an outage cannot leave a failed, unrefunded row.
@@ -218,30 +240,31 @@ async function processWithdrawal(row: WithdrawalRow, deps: WithdrawalWorkerDeps)
     return true
   }
 
-  // Step 3: compute hash and persist it BEFORE broadcast.
-  // If we crash after this point, we have the hash to check the chain manually.
+  // Step 3: persist the hash, sequence and expiry BEFORE broadcast. From here
+  // on the chain alone decides what happened to this withdrawal.
   const hash = txHashFromBytes(txBytes)
   await pool.query(
-    `UPDATE withdrawals SET txhash = $2, sequence = $3, updated_at = now()
+    `UPDATE withdrawals SET txhash = $2, sequence = $3, timeout_height = $4, updated_at = now()
      WHERE id = $1 AND status = 'signing'`,
-    [row.id, hash, String(signerData.sequence)],
+    [row.id, hash, String(signerData.sequence), String(timeoutHeight)],
   )
 
-  // Step 4: broadcast (ANY throw → needs_review, stop worker)
+  // Step 4: broadcast. An error here is ambiguous (the tx may still land), but
+  // the expiry settles it: polling confirms it, or refunds it once it can no
+  // longer land. Never re-sign this row.
   try {
     await signing.broadcastSync(txBytes)
+    log.info({ withdrawalId: row.id, txhash: hash }, 'Withdrawal broadcast')
   } catch (e: any) {
-    // Ambiguous outcome — tx may or may not have landed. Human must verify by hash.
-    await markNeedsReview(pool, row.id, `broadcast error: ${e.message}`, log)
-    return false
+    log.warn({ withdrawalId: row.id, txhash: hash, err: e }, 'Broadcast outcome unclear; the chain will settle it')
   }
-
-  // Step 5: committed to broadcast — must never re-sign this row
   await transition(pool, row.id, 'signing', 'broadcast')
-  log.info({ withdrawalId: row.id, txhash: hash }, 'Withdrawal broadcast')
 
-  // Step 6: poll for on-chain confirmation
-  const updatedRow = { ...row, txhash: hash, status: 'broadcast' as const }
+  // Step 5: poll for on-chain confirmation
+  const updatedRow = {
+    ...row, txhash: hash, sequence: BigInt(signerData.sequence), timeout_height: timeoutHeight,
+    status: 'broadcast' as const,
+  }
   await pollForConfirmation(updatedRow, deps)
 
   return true
@@ -255,8 +278,17 @@ async function pollForConfirmation(row: WithdrawalRow, deps: WithdrawalWorkerDep
     await sleep(config.pollIntervalMs)
     await lock.renew()
 
-    const tx = await signing.getTx(hash).catch(() => null)
-    if (!tx) continue
+    // An RPC error is not "not found": only a clean answer can lead to a refund.
+    let tx: { code: number } | null
+    try {
+      tx = await signing.getTx(hash)
+    } catch {
+      continue
+    }
+    if (!tx) {
+      if (await settleUnseen(row, deps)) return
+      continue
+    }
 
     if (tx.code === 0) {
       await transition(pool, row.id, 'broadcast', 'confirmed')
@@ -270,6 +302,36 @@ async function pollForConfirmation(row: WithdrawalRow, deps: WithdrawalWorkerDep
 
   // Timed out polling — leave as 'broadcast'; next restart will resume polling
   log.warn({ withdrawalId: row.id, txhash: hash }, 'Polling timed out; will resume on next restart')
+}
+
+/**
+ * A broadcast withdrawal whose tx the node can't find. Once the chain is past
+ * the tx's expiry it can never land, and the account's sequence says whether
+ * it did: unchanged means no tx with that sequence was ever included, so the
+ * money never left and the refund is safe. A used sequence with no tx found
+ * is a contradiction for a person. Returns true when the row is settled.
+ */
+async function settleUnseen(row: WithdrawalRow, deps: WithdrawalWorkerDeps): Promise<boolean> {
+  if (row.timeout_height == null || row.sequence == null) return false
+  let chain: SignerData
+  try {
+    chain = await deps.signing.getAccountInfo()
+  } catch {
+    return false
+  }
+  if (BigInt(chain.height) <= BigInt(row.timeout_height) + BigInt(EXPIRY_MARGIN_BLOCKS)) return false
+
+  // Look once more now that the chain is well past the expiry.
+  const tx = await deps.signing.getTx(row.txhash!).catch(() => undefined)
+  if (tx !== null) return false // found after all (next poll settles it) or RPC error
+
+  if (BigInt(chain.sequence) <= BigInt(row.sequence)) {
+    await refundAndFail(row, 'broadcast', `expired: not included by height ${row.timeout_height}`, deps)
+    deps.log.warn({ withdrawalId: row.id, txhash: row.txhash }, 'Withdrawal expired unconfirmed — refunded')
+    return true
+  }
+  await markNeedsReview(deps.pool, row.id, 'sequence used but tx not found after expiry', deps.log, 'broadcast')
+  return true
 }
 
 /** Atomically mark a non-broadcasting withdrawal failed and reverse its debit. */
@@ -317,12 +379,13 @@ async function markNeedsReview(
   id: string,
   reason: string,
   log: Logger,
+  from: 'signing' | 'broadcast' = 'signing',
 ): Promise<void> {
   await pool.query(
     `UPDATE withdrawals
      SET status = 'needs_review', failure_reason = $2, updated_at = now()
-     WHERE id = $1 AND status = 'signing'`,
-    [id, reason],
+     WHERE id = $1 AND status = $3`,
+    [id, reason, from],
   )
   log.error({ withdrawalId: id, reason }, 'Withdrawal moved to needs_review — STOP and inspect manually')
   await notify({ withdrawalId: id, reason })
