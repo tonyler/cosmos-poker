@@ -43,7 +43,7 @@ export function Button({ variant = 'primary', disabled, onClick, children, style
       disabled={disabled}
       style={{
         ...VARIANT[variant],
-        width: '100%',
+        width: 'var(--menu-button-width, 100%)',
         minHeight: 44,
         borderRadius: 12,
         padding: '0 16px',
@@ -187,7 +187,7 @@ export function Screen({ title, onBack, right, children }: {
       overflow: 'hidden',
     }}>
       {(title || onBack || right) && (
-        <div style={{
+        <div className="menu-measure" style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -241,7 +241,7 @@ export function Screen({ title, onBack, right, children }: {
           {right}
         </div>
       )}
-      <div style={{
+      <div className="menu-measure" style={{
         flex: 1,
         overflowY: 'auto',
         padding: '10px 16px',

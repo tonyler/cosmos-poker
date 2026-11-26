@@ -119,6 +119,7 @@ export function Result() {
   return (
     <MotionConfig reducedMotion="user">
       <div
+        className="menu-result"
         style={{
           position: 'relative',
           height: '100%',
@@ -134,11 +135,9 @@ export function Result() {
                 `radial-gradient(ellipse 90% 55% at 50% 18%, rgba(22, 97, 77, 0.28) 0%, ${T.base} 68%)`,
               ].join(', ')
             : `radial-gradient(ellipse 80% 42% at 50% 0%, rgba(22, 97, 77, 0.30) 0%, ${T.base} 58%)`,
-          paddingTop: 'max(44px, calc(env(safe-area-inset-top) + 28px))',
           paddingLeft: 20,
           paddingRight: 20,
           paddingBottom: 'max(36px, calc(env(safe-area-inset-bottom) + 20px))',
-          gap: 22,
         }}
       >
         {won && <GoldSparks />}
@@ -191,7 +190,7 @@ export function Result() {
         </div>
 
         {/* Standings list */}
-        <div style={{ position: 'relative', zIndex: 1, width: '100%', maxWidth: 335, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div className="result-measure" style={{ position: 'relative', zIndex: 1, width: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>
           {placements.slice().sort((a, b) => a.place - b.place).map((p) => {
             const isMe = p.userId === myUserId
             const playerName = nameMap[p.userId] ?? p.userId.slice(0, 8)
@@ -276,7 +275,7 @@ export function Result() {
         </div>
 
         {/* Exact settlement status in words + Back button */}
-        <div style={{
+        <div className="result-measure result-footer" style={{
           position: 'relative',
           zIndex: 1,
           display: 'flex',
@@ -284,8 +283,6 @@ export function Result() {
           alignItems: 'center',
           gap: 10,
           width: '100%',
-          maxWidth: 335,
-          marginTop: 'auto',
         }}>
           <div style={{
             fontFamily: T.sans,

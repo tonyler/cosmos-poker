@@ -71,6 +71,10 @@ export function ProfileSettings() {
   const token = useStore((s) => s.token)
   const updateMe = useStore((s) => s.updateMe)
   const setScreen = useStore((s) => s.setScreen)
+  const nameMap = useStore((s) => s.nameMap)
+  const setNameMap = useStore((s) => s.setNameMap)
+  const photoMap = useStore((s) => s.photoMap)
+  const setPhotoMap = useStore((s) => s.setPhotoMap)
 
   const currentName = me?.displayName ?? me?.username ?? me?.firstName ?? ''
   const [name, setName] = useState(currentName)
@@ -106,6 +110,13 @@ export function ProfileSettings() {
         customPhoto: photo ?? null,
       })
       updateMe({ displayName: result.displayName, customPhoto: result.customPhoto })
+      // Patch the live nameMap/photoMap so the table seat reflects the change
+      // immediately without waiting for the next WebSocket reconnect.
+      if (me?.id) {
+        const resolvedName = result.displayName ?? me.username ?? me.firstName ?? me.id.slice(0, 8)
+        setNameMap({ ...nameMap, [me.id]: resolvedName })
+        setPhotoMap({ ...photoMap, [me.id]: result.customPhoto ?? null })
+      }
       setScreen('lobby')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Save failed')
@@ -127,7 +138,7 @@ export function ProfileSettings() {
       overflowY: 'auto',
     }}>
       {/* Header */}
-      <div style={{
+      <div className="menu-measure" style={{
         paddingTop: 'max(16px, env(safe-area-inset-top))',
         paddingLeft: 16,
         paddingRight: 16,
@@ -157,10 +168,10 @@ export function ProfileSettings() {
       </div>
 
       {/* Body */}
-      <div style={{ padding: '32px 24px', display: 'flex', flexDirection: 'column', gap: 28, flex: 1 }}>
+      <div className="menu-measure profile-editor">
 
         {/* Avatar */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+        <div className="profile-photo" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
           <button
             onClick={() => fileRef.current?.click()}
             aria-label="Change profile picture"
@@ -218,7 +229,7 @@ export function ProfileSettings() {
         </div>
 
         {/* Display name */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div className="profile-name" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <label
             htmlFor="display-name"
             style={{ fontSize: 12, fontWeight: 600, color: T.textMuted, textTransform: 'uppercase', letterSpacing: '0.08em' }}
@@ -251,13 +262,14 @@ export function ProfileSettings() {
 
         {/* Error */}
         {error && (
-          <div style={{ fontSize: 13, color: T.textRed, background: T.bgRed, borderRadius: 8, padding: '10px 12px' }}>
+          <div className="profile-error" style={{ fontSize: 13, color: T.textRed, background: T.bgRed, borderRadius: 8, padding: '10px 12px' }}>
             {error}
           </div>
         )}
 
         {/* Save */}
         <button
+          className="profile-save"
           onClick={handleSave}
           disabled={saving}
           style={{

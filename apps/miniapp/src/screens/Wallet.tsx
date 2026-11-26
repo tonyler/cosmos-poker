@@ -72,19 +72,22 @@ function CopyRow({ label, value, warn }: { label: string; value: string; warn?: 
 
 function Deposit({ address, memo }: { address: string; memo: string }) {
   return (
-    <>
+    <div className="deposit-layout">
       <div style={{
         alignSelf: 'center',
+        justifySelf: 'start',
         background: '#ffffff',
         padding: 10,
         borderRadius: 16,
         boxShadow: T.shadowCard,
       }}>
-        <QRCodeSVG value={address} size={156} />
+        <QRCodeSVG title="Deposit address" value={address} size={156} style={{ display: 'block' }} />
       </div>
-      <CopyRow label="Address" value={address} />
-      <CopyRow label="Memo (required)" value={memo} warn />
-    </>
+      <div className="deposit-details">
+        <CopyRow label="Address" value={address} />
+        <CopyRow label="Memo (required)" value={memo} warn />
+      </div>
+    </div>
   )
 }
 
@@ -134,9 +137,9 @@ function KeplrDeposit({ from, memo }: { from: string; memo: string }) {
   }
 
   return (
-    <div style={card}>
+    <div className="keplr-deposit" style={{ ...card, display: 'var(--keplr-deposit-display, flex)' }}>
       <Field label="Amount"><AmountInput value={amount} onChange={setAmount} /></Field>
-      <Button disabled={loading} onClick={submit}>{loading ? 'Confirm in Keplr…' : 'Deposit'}</Button>
+      <Button disabled={loading} onClick={submit}>{loading ? 'Confirm in Keplr…' : 'Deposit with Keplr'}</Button>
     </div>
   )
 }
@@ -180,7 +183,9 @@ function Withdraw({ token, enabled, to, onSuccess }: { token: string; enabled: b
           : <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="cosmos1…" style={inputStyle} />}
       </Field>
       <Field label="Amount"><AmountInput value={amount} onChange={setAmount} /></Field>
-      <Button disabled={loading} onClick={submit}>{loading ? 'Sending…' : 'Withdraw'}</Button>
+      <div className="menu-action">
+        <Button disabled={loading} onClick={submit}>{loading ? 'Sending…' : 'Withdraw'}</Button>
+      </div>
     </div>
   )
 }
@@ -253,9 +258,20 @@ export function Wallet() {
   const [tab, setTab] = useState<Tab>('deposit')
 
   if (!me) return null
+  const balance = me.availableBalanceUatom ?? me.balanceUatom
 
   return (
-    <Screen onBack={() => setScreen('lobby')} title={<Atom uatom={me.availableBalanceUatom ?? me.balanceUatom} size={22} free={false} />}>
+    <Screen
+      onBack={() => setScreen('lobby')}
+      title={<>
+        <span className="wallet-identity">Wallet</span>
+        <span className="wallet-mobile-balance"><Atom uatom={balance} size={22} free={false} /></span>
+      </>}
+      right={<div className="wallet-identity" style={{ alignItems: 'center', gap: 10 }}>
+        <span style={{ color: T.textMuted, fontSize: 13 }}>Available balance</span>
+        <Atom uatom={balance} size={18} free={false} />
+      </div>}
+    >
       <Segmented options={TABS} value={tab} onChange={setTab} />
       {tab === 'deposit' && (me.walletAddress
         ? <KeplrDeposit from={me.walletAddress} memo={me.memoCode} />
@@ -263,7 +279,7 @@ export function Wallet() {
       {tab === 'withdraw' && <Withdraw token={token} enabled={me.withdrawalsEnabled === true} to={me.walletAddress ?? null} onSuccess={() => setTab('history')} />}
       {tab === 'history' && <History token={token} />}
       {me.walletAddress && (
-        <div style={{ display: 'flex', marginTop: 'auto' }}>
+        <div className="wallet-disconnect">
           <Button variant="secondary" onClick={() => { void api.signOut(token); savedSession.clear(); window.location.reload() }}>Disconnect</Button>
         </div>
       )}

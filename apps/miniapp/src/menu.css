@@ -1,0 +1,182 @@
+.wallet-identity {
+  display: none;
+}
+
+.menu-action,
+.wallet-disconnect {
+  display: flex;
+}
+
+.deposit-layout,
+.deposit-details,
+.waiting-details,
+.connect-panel {
+  display: contents;
+}
+
+.wallet-disconnect {
+  margin-top: auto;
+}
+
+.lobby-games,
+.create-fields,
+.profile-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lobby-games {
+  gap: 10px;
+}
+
+.profile-editor {
+  flex: 1;
+  padding: 32px 24px;
+  gap: 28px;
+}
+
+.menu-result {
+  padding-top: max(44px, calc(env(safe-area-inset-top) + 28px));
+  gap: 22px;
+}
+
+.result-measure {
+  max-width: 335px;
+}
+
+.result-footer {
+  margin-top: auto;
+}
+
+@media (min-width: 768px) {
+  .menu-measure,
+  .lobby-measure {
+    width: 100%;
+    max-width: 704px;
+    margin-inline: auto;
+  }
+
+  .lobby-measure {
+    max-width: 960px;
+  }
+
+  .lobby-games {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: 10px 14px;
+  }
+
+  .lobby-create {
+    width: 100%;
+    max-width: 584px;
+  }
+
+  .lobby-create .create-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 14px;
+  }
+
+  .lobby-create .create-fields-tournament {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 5fr);
+  }
+
+  .menu-action {
+    --menu-button-width: auto;
+    justify-content: flex-end;
+  }
+
+  .wallet-identity {
+    display: flex;
+  }
+
+  .wallet-mobile-balance {
+    display: none;
+  }
+
+  .deposit-layout {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 18px;
+    align-items: center;
+  }
+
+  .deposit-details {
+    display: grid;
+    gap: 10px;
+  }
+
+  .keplr-deposit {
+    --keplr-deposit-display: grid;
+    --menu-button-width: auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+  }
+
+  .wallet-disconnect {
+    --menu-button-width: auto;
+    margin-top: 4px;
+    align-self: flex-start;
+  }
+
+  .waiting-details {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 14px;
+    align-items: start;
+  }
+
+  .profile-editor {
+    display: grid;
+    flex: 0 0 auto;
+    grid-template-columns: 132px minmax(0, 1fr);
+    align-items: start;
+    gap: 14px 28px;
+    padding: 20px 16px;
+  }
+
+  .profile-photo {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+  }
+
+  .profile-name,
+  .profile-error,
+  .profile-save {
+    grid-column: 2;
+  }
+
+  .profile-save {
+    justify-self: end;
+    min-width: 112px;
+    padding-inline: 18px;
+  }
+
+  .connect-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+    width: 100%;
+    max-width: 400px;
+    padding: 32px;
+  }
+
+  .menu-result {
+    padding-top: max(32px, calc(env(safe-area-inset-top) + 20px));
+    gap: 16px;
+  }
+
+  .result-measure {
+    max-width: 440px;
+  }
+
+  .result-footer {
+    --menu-button-width: auto;
+    margin-top: 0;
+  }
+}
+

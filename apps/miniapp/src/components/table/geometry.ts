@@ -10,10 +10,10 @@ export interface Point { x: number; y: number }
 // on 375x667 screens or under top safe areas.
 const SEAT_POS: Record<number, Point[]> = {
   2: [{ x: 50, y: 76 }, { x: 50, y: 15 }],
-  3: [{ x: 50, y: 76 }, { x: 20, y: 23 }, { x: 80, y: 23 }],
-  4: [{ x: 50, y: 76 }, { x: 19, y: 31 }, { x: 50, y: 14 }, { x: 81, y: 31 }],
-  5: [{ x: 50, y: 76 }, { x: 19, y: 65 }, { x: 28, y: 15 }, { x: 72, y: 15 }, { x: 81, y: 65 }],
-  6: [{ x: 50, y: 77 }, { x: 18, y: 65 }, { x: 20, y: 23 }, { x: 50, y: 12 }, { x: 80, y: 23 }, { x: 82, y: 65 }],
+  3: [{ x: 50, y: 76 }, { x: 80, y: 23 }, { x: 20, y: 23 }],
+  4: [{ x: 50, y: 76 }, { x: 81, y: 31 }, { x: 50, y: 14 }, { x: 19, y: 31 }],
+  5: [{ x: 50, y: 76 }, { x: 81, y: 65 }, { x: 72, y: 15 }, { x: 28, y: 15 }, { x: 19, y: 65 }],
+  6: [{ x: 50, y: 77 }, { x: 82, y: 65 }, { x: 80, y: 23 }, { x: 50, y: 12 }, { x: 20, y: 23 }, { x: 18, y: 65 }],
 }
 
 /** Seat centres in game order, rotated so I am always at the bottom. */
@@ -27,7 +27,7 @@ export function seatPercents(players: ClientPlayerView[], myUserId: string): Map
     const rel = (i - me + n) % n
     if (fixed) out.set(p.userId, fixed[rel]!)
     else {
-      const a = ((90 + rel * (360 / n)) * Math.PI) / 180
+      const a = ((90 - rel * (360 / n)) * Math.PI) / 180
       out.set(p.userId, { x: 50 + 38 * Math.cos(a), y: 46 + 29 * Math.sin(a) })
     }
   })

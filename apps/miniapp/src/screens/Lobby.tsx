@@ -262,14 +262,18 @@ function CreateTable({ loading, onCreate }: { loading: boolean; onCreate: (buyIn
   const free = isZero(buyIn)
   return (
     <div style={card}>
-      <Field label="Buy-in">
-        <AtomInput ariaLabel="Buy-in in ATOM" value={buyIn} onChange={setBuyIn} />
-      </Field>
-      <Field label="Players">
-        <Segmented options={SEATS} value={players} onChange={setPlayers} mono />
-      </Field>
+      <div className="create-fields">
+        <Field label="Buy-in">
+          <AtomInput ariaLabel="Buy-in in ATOM" value={buyIn} onChange={setBuyIn} />
+        </Field>
+        <Field label="Players">
+          <Segmented options={SEATS} value={players} onChange={setPlayers} mono />
+        </Field>
+      </div>
       {free && <Toggle label="Add bots" checked={bots} onChange={setBots} />}
-      <Button disabled={loading} onClick={() => onCreate(buyIn.trim(), free && bots, players)}>Create table</Button>
+      <div className="menu-action">
+        <Button disabled={loading} onClick={() => onCreate(buyIn.trim(), free && bots, players)}>Create table</Button>
+      </div>
     </div>
   )
 }
@@ -287,16 +291,20 @@ function CreateTournament({ loading, onCreate }: { loading: boolean; onCreate: (
 
   return (
     <div style={card}>
-      <Field label="Buy-in">
-        <AtomInput ariaLabel="Buy-in in ATOM" value={buyIn} onChange={setBuyIn} />
-      </Field>
-      <Field label="Starts">
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
-          <input aria-label="Date" type="date" value={startsAt.slice(0, 10)} onChange={(e) => setStartsAt(e.target.value + 'T' + startsAt.slice(11, 16))} style={inputStyle} />
-          <input aria-label="Time" type="time" value={startsAt.slice(11, 16)} onChange={(e) => setStartsAt(startsAt.slice(0, 10) + 'T' + e.target.value)} style={{ ...inputStyle, width: 'auto' }} />
-        </div>
-      </Field>
-      <Button disabled={loading} onClick={submit}>{loading ? 'Creating…' : 'Create tournament'}</Button>
+      <div className="create-fields create-fields-tournament">
+        <Field label="Buy-in">
+          <AtomInput ariaLabel="Buy-in in ATOM" value={buyIn} onChange={setBuyIn} />
+        </Field>
+        <Field label="Starts">
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
+            <input aria-label="Date" type="date" value={startsAt.slice(0, 10)} onChange={(e) => setStartsAt(e.target.value + 'T' + startsAt.slice(11, 16))} style={inputStyle} />
+            <input aria-label="Time" type="time" value={startsAt.slice(11, 16)} onChange={(e) => setStartsAt(startsAt.slice(0, 10) + 'T' + e.target.value)} style={{ ...inputStyle, width: 'auto' }} />
+          </div>
+        </Field>
+      </div>
+      <div className="menu-action">
+        <Button disabled={loading} onClick={submit}>{loading ? 'Creating…' : 'Create tournament'}</Button>
+      </div>
     </div>
   )
 }
@@ -374,7 +382,7 @@ export function Lobby() {
       overflow: 'hidden',
     }}>
       {/* Top bar with safe-area padding & 44px brushed-gold wallet pill */}
-      <div style={{
+      <div className="lobby-measure" style={{
         paddingTop: 'max(16px, env(safe-area-inset-top))',
         paddingLeft: 16,
         paddingRight: 16,
@@ -446,7 +454,7 @@ export function Lobby() {
       </div>
 
       {/* Flattened navigation: Games | Tournaments + right-aligned + New */}
-      <div style={{
+      <div className="lobby-measure" style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -511,7 +519,7 @@ export function Lobby() {
       </div>
 
       {/* Main list / create panel */}
-      <div style={{
+      <div className="lobby-measure" style={{
         flex: 1,
         overflowY: 'auto',
         padding: '14px 16px',
@@ -522,14 +530,18 @@ export function Lobby() {
       }}>
         {tab === 'games' && (tables.length === 0
           ? <Empty>No open tables</Empty>
-          : tables.map((sng) => <TableCard key={sng.id} sng={sng} onCancel={cancel} isAdmin={me?.isAdmin ?? false} {...entry} />))}
+          : <div className="lobby-games">
+            {tables.map((sng) => <TableCard key={sng.id} sng={sng} onCancel={cancel} isAdmin={me?.isAdmin ?? false} {...entry} />)}
+          </div>)}
 
         {tab === 'tournaments' && (tournaments.length === 0
           ? <Empty>No upcoming tournaments</Empty>
-          : tournaments.map((sng) => <TournamentCard key={sng.id} sng={sng} {...entry} />))}
+          : <div className="lobby-games">
+            {tournaments.map((sng) => <TournamentCard key={sng.id} sng={sng} {...entry} />)}
+          </div>)}
 
         {tab === 'create' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="lobby-create" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <Segmented
               options={[{ value: 'sng', label: 'Sit & Go' }, { value: 'tournament', label: 'Tournament' }]}
               value={createKind}

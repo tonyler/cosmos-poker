@@ -75,7 +75,12 @@ describe('Table seating', () => {
       // Zero is straight down. Screen coordinates increase down and right.
       return (Math.atan2(50 - x, y - 46) + 2 * Math.PI) % (2 * Math.PI)
     })
-    expect(angles).toEqual([...angles].sort((a, b) => a - b))
+    // Hero (index 0) sits at the bottom (angle ≈ 0). The remaining seats go
+    // screen-clockwise (right → top-right → top → top-left → left), so their
+    // angles are strictly descending in this coordinate system.
+    expect(angles[0]).toBeCloseTo(0, 1)
+    const rest = angles.slice(1)
+    expect(rest).toEqual([...rest].sort((a, b) => b - a))
     expect(new Set(angles).size).toBe(count)
   })
 })

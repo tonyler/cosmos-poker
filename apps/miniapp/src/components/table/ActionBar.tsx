@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import type { ActionType, ClientView, LegalAction, WsStatus } from '../../types.js'
 import { T } from '../../lib/tokens.js'
@@ -40,13 +40,21 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
   const [amount, setAmount] = useState(0)
   const [raw, setRaw] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const [foldPrimed, setFoldPrimed] = useState(false)
+  const foldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => { setPending(false) }, [seq, actionResultVersion])
 
   useEffect(() => {
     setExpandedAction(null)
+    setFoldPrimed(false)
+    if (foldTimerRef.current) clearTimeout(foldTimerRef.current)
     setRaw(null)
   }, [view.actingUserId])
+
+  useEffect(() => () => {
+    if (foldTimerRef.current) clearTimeout(foldTimerRef.current)
+  }, [])
 
   const handleAction = (action: ActionType, amt?: number) => {
     haptic.impact(action === 'allin' ? 'medium' : 'light')
@@ -350,13 +358,28 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
           const { action, minAmount } = la
           const st = actionStyle(action)
 
+          const isFold = action === 'fold'
+          const label = isFold ? (foldPrimed ? 'Confirm?' : 'Fold') : actionLabel(action, minAmount)
+          const activeSt = isFold && foldPrimed
+            ? { bg: T.bgRed, edge: T.redEdge, color: T.textRed }
+            : st
+
           return (
             <button
               className="tactile-btn"
               key={action}
               data-testid={`action-${action}`}
               onClick={() => {
-                if (action === 'bet' || action === 'raise') {
+                if (isFold) {
+                  if (!foldPrimed) {
+                    setFoldPrimed(true)
+                    foldTimerRef.current = setTimeout(() => setFoldPrimed(false), 1500)
+                  } else {
+                    if (foldTimerRef.current) clearTimeout(foldTimerRef.current)
+                    setFoldPrimed(false)
+                    handleAction('fold')
+                  }
+                } else if (action === 'bet' || action === 'raise') {
                   openSizer(la)
                 } else {
                   handleAction(action, minAmount)
@@ -366,13 +389,13 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
                 flex: 1,
                 minHeight: 48,
                 borderRadius: 12,
-                borderTop: 'none',
-                borderLeft: 'none',
-                borderRight: 'none',
-                borderBottom: `3px solid ${st.edge}`,
-                background: st.bg,
+                borderTop: isFold && foldPrimed ? `1px solid ${T.borderRed}` : 'none',
+                borderLeft: isFold && foldPrimed ? `1px solid ${T.borderRed}` : 'none',
+                borderRight: isFold && foldPrimed ? `1px solid ${T.borderRed}` : 'none',
+                borderBottom: `3px solid ${activeSt.edge}`,
+                background: activeSt.bg,
                 boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.22), 0 4px 12px rgba(0,0,0,0.35)',
-                color: st.color,
+                color: activeSt.color,
                 fontSize: 14,
                 fontFamily: T.sans,
                 fontVariantNumeric: 'tabular-nums',
@@ -381,7 +404,7 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
                 WebkitTapHighlightColor: 'transparent',
               }}
             >
-              {actionLabel(action, minAmount)}
+              {label}
             </button>
           )
         })}

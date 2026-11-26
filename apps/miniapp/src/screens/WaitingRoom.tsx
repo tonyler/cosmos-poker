@@ -153,7 +153,7 @@ export function WaitingRoom() {
   return (
     <Screen onBack={back} title={title(sng)}>
       {sng && (
-        <>
+        <div className="waiting-details">
           {/* Prize pool hero card for paid games (exact, unanimated ATOM) */}
           {previewPool > 0n && (
             <div style={{
@@ -234,10 +234,9 @@ export function WaitingRoom() {
               </div>
             )}
           </div>
-
-          {primary && <div style={{ display: 'flex' }}>{primary}</div>}
-        </>
+        </div>
       )}
+      {primary && <div className="menu-action">{primary}</div>}
     </Screen>
   )
 }

@@ -118,13 +118,19 @@ describe('ActionBar', () => {
     expect(screen.getByRole('button', { name: /^Raise by 700/ })).toBeInTheDocument()
   })
 
-  it('sends fold on the first click and re-enables actions on new seq', () => {
+  it('requires two clicks to fold (confirm guard) and re-enables actions on new seq', () => {
     const view = makeView([{ action: 'fold' }, { action: 'check' }])
     const onAction = vi.fn(() => true)
     const { rerender } = render(
       <ActionBar view={view} wsStatus="connected" onAction={onAction} seq={1} />,
     )
 
+    // First click primes — no action sent yet, button shows "Confirm?"
+    fireEvent.click(screen.getByTestId('action-fold'))
+    expect(onAction.mock.calls).toEqual([])
+    expect(screen.getByText('Confirm?')).toBeInTheDocument()
+
+    // Second click confirms — action sent, bar goes pending
     fireEvent.click(screen.getByTestId('action-fold'))
     expect(onAction.mock.calls).toEqual([['fold', undefined]])
     expect(screen.queryByTestId('action-fold')).not.toBeInTheDocument()
