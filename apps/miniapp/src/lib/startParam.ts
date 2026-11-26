@@ -24,3 +24,17 @@ export function resolveStartParam(sng: SngInfo | null): RouteDecision {
   }
   return { screen: 'lobby', toast: 'That game has finished' }
 }
+
+const GAME_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** A game link (`/poker/?game=<id>`), read once: the parameter is removed so a
+ * reload opens wherever the player is now, not the old link. */
+export function takeLinkedGame(location: { search: string; pathname: string; hash: string } = window.location): string | null {
+  const params = new URLSearchParams(location.search)
+  const id = params.get('game')
+  if (id === null) return null
+  params.delete('game')
+  const rest = params.toString()
+  try { window.history.replaceState(null, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`) } catch { /* not in a browser */ }
+  return GAME_ID.test(id) ? id : null
+}

@@ -8,7 +8,7 @@
  * Options:
  *   --click <text>   click the first element with exactly this text, else containing it (repeatable, in order)
  *   --wait <ms>      wait after loading / after each click (default 600)
- *   --start <id>     Telegram start_param deep link (an SNG id)
+ *   --start <id>     open a game link (an SNG id)
  *   --out <file>     output path (default sandbox/.data/shots/<user>-<time>.png)
  *   --full           full-page screenshot
  *   --wide           desktop viewport (1280x800) instead of a phone

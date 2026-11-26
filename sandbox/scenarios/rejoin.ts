@@ -10,6 +10,8 @@
  * the player is back at the table, still in the hand, not sat out, and can act.
  */
 import { execSync } from 'node:child_process'
+import { addressOf } from '../lib/wallet.js'
+import { resolveUser } from '../lib/users.js'
 import WebSocket from 'ws'
 import type { Page } from 'playwright-core'
 import { api, token } from '../lib/api.js'
@@ -159,7 +161,9 @@ async function leaveAndReturn(userId: string, player: string, label: string) {
   // (on time) while the other table, all bots, keeps playing.
   let tableId: string | null = null
   while (!tableId) { await sleep(1000); tableId = (await me(player!)).activeGameId }
-  const mates = execSync(`psql "${process.env.DATABASE_URL}" -At -c "SELECT u.telegram_id FROM sng_registrations r JOIN users u ON u.id = r.user_id WHERE r.sng_id = '${tableId}'"`, { encoding: 'utf8' }).trim().split('\n')
+  const mateAddresses = execSync(`psql "${process.env.DATABASE_URL}" -At -c "SELECT u.wallet_address FROM sng_registrations r JOIN users u ON u.id = r.user_id WHERE r.sng_id = '${tableId}'"`, { encoding: 'utf8' }).trim().split('\n')
+  const mates: string[] = []
+  for (const u of users) if (mateAddresses.includes(await addressOf(resolveUser(u)))) mates.push(u)
   const stopPlayer = bots([player!])
   const stopOthers = bots(others.filter(u => !mates.includes(u)))
   console.log(`  my table has ${mates.length} players; waiting for it to finish`)

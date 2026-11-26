@@ -6,29 +6,26 @@
  *   /poker/health*     → API health
  *   /poker/ws          → gateway WebSocket
  *
- * plus a fake Telegram client:
+ * plus fake wallets (each fake user has a fixed key, signing like Keplr):
  *
  *   /                          → launcher page (pick a fake user)
- *   /sandbox/login?as=alice    → 302 to /poker/#tgWebAppData=<signed initData>…
- *   /sandbox/initdata?as=alice → { initData } for scripted API clients
+ *   /sandbox/login?as=alice    → signs in with alice's wallet, opens /poker/ signed in
+ *   /sandbox/token?as=alice    → { user, address, token } for scripted API clients
  *
- * Env: SANDBOX_WEB_PORT, PORT (API), GATEWAY_WS_PORT, TELEGRAM_BOT_TOKEN, SANDBOX_UI_DIST
+ * Env: SANDBOX_WEB_PORT, PORT (API), GATEWAY_WS_PORT, SANDBOX_UI_DIST
  */
 import http from 'node:http'
 import net from 'node:net'
 import fs from 'node:fs'
 import path from 'node:path'
 import { USERS, resolveUser } from './lib/users.js'
-import { signInitData, launchHash } from './lib/initdata.js'
+import { walletLogin } from './lib/wallet.js'
 
 const WEB_PORT = Number(process.env.SANDBOX_WEB_PORT ?? 8088)
 const API_PORT = Number(process.env.PORT ?? 3100)
 const GW_PORT = Number(process.env.GATEWAY_WS_PORT ?? 4100)
-const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN ?? ''
 const DIST = process.env.SANDBOX_UI_DIST ?? path.resolve(import.meta.dirname, '.data/miniapp-dist')
 const BASE = '/poker'
-
-if (!BOT_TOKEN) throw new Error('TELEGRAM_BOT_TOKEN is required')
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript',
@@ -46,7 +43,9 @@ function send(res: http.ServerResponse, status: number, body: string, type = 'te
 
 function proxyHttp(req: http.IncomingMessage, res: http.ServerResponse, targetPath: string) {
   const upstream = http.request(
-    { host: '127.0.0.1', port: API_PORT, method: req.method, path: targetPath, headers: { ...req.headers, host: `127.0.0.1:${API_PORT}` } },
+    // A fresh connection per request: a reused one can be closed by the API at
+    // the moment it is reused, which drops the client's request.
+    { host: '127.0.0.1', port: API_PORT, method: req.method, path: targetPath, headers: { ...req.headers, host: `127.0.0.1:${API_PORT}` }, agent: false },
     (up) => { res.writeHead(up.statusCode ?? 502, up.headers); up.pipe(res) },
   )
   upstream.on('error', (err) => send(res, 502, `sandbox: API unreachable on :${API_PORT} (${err.message}). Run: sandbox/sb status`))
@@ -67,28 +66,45 @@ function serveStatic(res: http.ServerResponse, urlPath: string) {
 
 function launcherPage(): string {
   const rows = Object.entries(USERS).map(([name, u]) =>
-    `<li><a href="/sandbox/login?as=${name}">${u.first_name}</a> <small>tg id ${u.id}</small></li>`).join('')
+    `<li><a href="/sandbox/login?as=${name}">${u.first_name}</a> <small>id ${u.id}</small></li>`).join('')
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Poker sandbox</title><style>body{font-family:system-ui;background:#0d0b1e;color:#ddd;padding:24px}
 a{color:#8ab4f8;font-size:18px}li{margin:10px 0}small{color:#888;margin-left:8px}</style></head><body>
-<h2>Poker sandbox: fake Telegram login</h2><p>Open the mini app as:</p><ul>${rows}</ul>
-<p><small>Any numeric id works too: /sandbox/login?as=123456. Add &amp;start=&lt;sngId&gt; for a deep link.</small></p>
+<h2>Poker sandbox: fake wallet login</h2><p>Open the mini app as:</p><ul>${rows}</ul>
+<p><small>Any numeric id works too: /sandbox/login?as=123456. Add &amp;start=&lt;sngId&gt; to open a game link.</small></p>
 </body></html>`
 }
 
-const server = http.createServer((req, res) => {
+/** The API, called directly (no /poker prefix). */
+async function apiCall(method: string, apiPath: string, body?: unknown) {
+  const res = await fetch(`http://127.0.0.1:${API_PORT}${apiPath}`, {
+    method, headers: body === undefined ? {} : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const text = await res.text()
+  let data: unknown = text
+  try { data = JSON.parse(text) } catch { /* not json */ }
+  return { ok: res.ok, status: res.status, data }
+}
+
+/** Store the session where the web app keeps it, then open the app. */
+function signedInPage(token: string, startParam: string | undefined): string {
+  const target = `${BASE}/${startParam ? `?game=${encodeURIComponent(startParam)}` : ''}`
+  return `<!doctype html><script>localStorage.setItem('atom-poker:session', ${JSON.stringify(token)});location.replace(${JSON.stringify(target)})</script>`
+}
+
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
   const p = url.pathname
   try {
     if (p === '/' || p === '/sandbox' || p === '/sandbox/') return send(res, 200, launcherPage(), 'text/html; charset=utf-8')
 
-    if (p === '/sandbox/login' || p === '/sandbox/initdata') {
+    if (p === '/sandbox/login' || p === '/sandbox/token') {
       const user = resolveUser(url.searchParams.get('as') ?? 'alice')
       const startParam = url.searchParams.get('start') ?? undefined
-      const initData = signInitData(user, BOT_TOKEN, { startParam })
-      if (p === '/sandbox/initdata') return send(res, 200, JSON.stringify({ user, initData }), 'application/json')
-      res.writeHead(302, { location: `${BASE}/${launchHash(initData, startParam)}`, 'cache-control': 'no-store' })
-      return res.end()
+      const { token, address } = await walletLogin(apiCall, user)
+      if (p === '/sandbox/token') return send(res, 200, JSON.stringify({ user, address, token }), 'application/json')
+      return send(res, 200, signedInPage(token, startParam), 'text/html; charset=utf-8')
     }
 
     if (p.startsWith(`${BASE}/api/`) || p.startsWith(`${BASE}/health`)) {
@@ -125,6 +141,10 @@ server.on('upgrade', (req, socket, head) => {
   upstream.on('close', close)
   socket.on('close', close)
 })
+
+// Longer than clients keep idle connections, so the server never closes one
+// just as a client sends on it.
+server.keepAliveTimeout = 65_000
 
 server.listen(WEB_PORT, '0.0.0.0', () => {
   console.log(`[sandbox-web] http://localhost:${WEB_PORT}  (API :${API_PORT}, gateway :${GW_PORT}, ui ${DIST})`)

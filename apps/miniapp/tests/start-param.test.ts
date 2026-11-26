@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { resolveStartParam } from '../src/lib/startParam.js'
+import { resolveStartParam, takeLinkedGame } from '../src/lib/startParam.js'
 import type { SngInfo } from '../src/types.js'
 
 function sng(overrides: Partial<SngInfo>): SngInfo {
@@ -70,5 +70,18 @@ describe('resolveStartParam', () => {
   it('tournament table -> its tournament', () => {
     const d = resolveStartParam(sng({ status: 'running', parentId: 'tour_1' }))
     expect(d).toEqual({ screen: 'waiting', opts: { sngId: 'tour_1' } })
+  })
+})
+
+describe('takeLinkedGame', () => {
+  const id = '15f2533b-36f9-422c-98b8-adab2056768d'
+  const at = (search: string) => ({ search, pathname: '/poker/', hash: '' })
+
+  it('reads ?game=<id>', () => {
+    expect(takeLinkedGame(at(`?game=${id}`))).toBe(id)
+  })
+  it('ignores a page without a link, or a link that is not a game id', () => {
+    expect(takeLinkedGame(at(''))).toBeNull()
+    expect(takeLinkedGame(at('?game=../../api/admin'))).toBeNull()
   })
 })

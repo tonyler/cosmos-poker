@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { inject } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import * as ledger from '@poker/ledger'
-import { buildTestApp, login, TEST_DEPOSIT_ADDRESS } from './helpers.js'
+import { buildTestApp, login, TEST_DEPOSIT_ADDRESS, userOf, testWallet } from './helpers.js'
 
 let app: FastifyInstance
 let tid = 300_000
@@ -41,7 +41,7 @@ describe('GET /api/me', () => {
     expect(res.statusCode).toBe(200)
     const body = JSON.parse(res.payload)
 
-    expect(body.telegramId).toBe(id)
+    expect(body.walletAddress).toBe((await testWallet(id)).address)
     expect(body.memoCode).toHaveLength(6)
     expect(body.depositAddress).toBe(TEST_DEPOSIT_ADDRESS)
 
@@ -55,7 +55,7 @@ describe('GET /api/me', () => {
     const token = await login(app, id)
 
     // Get the UUID for this user (buildApp already called ledger.init)
-    const user = await ledger.getUserByTelegramId(BigInt(id))
+    const user = await userOf(id)
     const houseId = await ledger.getHouseUserId()
 
     await ledger.post([

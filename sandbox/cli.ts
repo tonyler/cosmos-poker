@@ -1,11 +1,11 @@
 /**
- * Small commands behind sandbox/sb: login-url, initdata, token, api, credit.
+ * Small commands behind sandbox/sb: login-url, address, token, api, credit.
  * Run via `sandbox/sb <cmd> …` so the sandbox env is loaded.
  */
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { resolveUser } from './lib/users.js'
-import { signInitData } from './lib/initdata.js'
+import { addressOf } from './lib/wallet.js'
 import { api, token, WEB } from './lib/api.js'
 
 const [cmd, ...args] = process.argv.slice(2)
@@ -23,9 +23,8 @@ switch (cmd) {
     console.log(`${WEB.replace('127.0.0.1', 'localhost')}/sandbox/login?as=${encodeURIComponent(who)}${start}`)
     break
   }
-  case 'initdata': {
-    const user = resolveUser(need(args[0], 'initdata <user>'))
-    console.log(signInitData(user, process.env.TELEGRAM_BOT_TOKEN!, { startParam: args[1] }))
+  case 'address': {
+    console.log(await addressOf(resolveUser(need(args[0], 'address <user>'))))
     break
   }
   case 'token': {

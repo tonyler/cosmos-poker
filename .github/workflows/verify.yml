@@ -56,6 +56,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r build
-      - run: pnpm --filter "./packages/*" --filter @poker/bot --workspace-concurrency=1 test
+      - run: pnpm --filter "./packages/*" --workspace-concurrency=1 test
       - run: pnpm test:admin
       - run: pnpm e2e

@@ -1,12 +1,11 @@
 /**
- * Scenario: the web app with Keplr, outside Telegram, next to a Telegram
- * player at the same table.
+ * Scenario: the web app with Keplr, at a table with other players.
  *
  *   sandbox/sb run sandbox/scenarios/keplr.ts
  *
  * The browser gets a stand-in for Keplr (window.keplr) that signs with a real
  * key held by this script, exactly as Keplr's signArbitrary does. The web
- * player connects, gets a deposit, creates a 1 ATOM table that Telegram
+ * player connects, gets a deposit, creates a 1 ATOM table that other
  * players join, sees the table, finds withdrawals locked to their wallet,
  * stays signed in across a reload, and is signed out on switching Keplr
  * account. Screenshots land in sandbox/.data/shots/.
@@ -33,7 +32,7 @@ const wallet = await Secp256k1HdWallet.generate(12, { prefix: 'cosmos' })
 const [{ address }] = await wallet.getAccounts()
 console.log(`web player's wallet: ${address}`)
 
-/** The web app in a plain browser tab (no Telegram), with a stand-in Keplr. */
+/** The web app in a plain browser tab, with a stand-in Keplr. */
 async function openWeb(browser: Browser): Promise<{ page: Page; errors: string[]; close: () => Promise<void> }> {
   const context = await browser.newContext({ viewport: PHONE, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
   const page = await context.newPage()
@@ -66,7 +65,7 @@ const browser = await launch()
 // ── Connect ───────────────────────────────────────────────────────────────────
 console.log('Connect')
 let web = await openWeb(browser)
-check((await screenText(web.page)).includes('Connect Keplr'), 'outside Telegram, the app asks to connect Keplr')
+check((await screenText(web.page)).includes('Connect Keplr'), 'a new visitor is asked to connect Keplr')
 console.log(`  ${await shot(web.page, 'keplr-connect')}`)
 await web.page.getByText('Connect Keplr', { exact: true }).click()
 await web.page.getByText('ATOM POKER').first().waitFor()
@@ -74,10 +73,10 @@ await web.page.waitForTimeout(800)
 const lobby = await screenText(web.page)
 check(lobby.includes('Games') && lobby.includes('Deposit'), 'after signing, the lobby; a new wallet starts at 0 (Deposit)')
 const [user] = (await db.query(`SELECT id, telegram_id, wallet_address FROM users WHERE wallet_address = $1`, [address])).rows
-check(user && user.telegram_id === null, 'the account is the wallet (no Telegram id)')
+check(user && user.telegram_id === null, 'the account is the wallet')
 
 // ── Deposit lands (as the chain watcher would credit it), then play ─────────
-console.log('Same table as Telegram players')
+console.log('Same table as other players')
 await db.query(
   `INSERT INTO ledger_entries (user_id, amount_uatom, reason, idempotency_key)
    SELECT $1::uuid, 5000000, 'deposit', 'keplr-scenario:' || $1::text UNION ALL
@@ -115,18 +114,17 @@ const table = games.find(g => g.myRegistered && !g.startsAt)
 check(Boolean(table), 'the web player created a 1 ATOM table')
 
 const base = 960000 + Math.floor(Math.random() * 30000)
-const telegramPlayers = [String(base), String(base + 1), String(base + 2)]
-const telegramPlayer = telegramPlayers[0]!
-for (const p of telegramPlayers) {
+const others = [String(base), String(base + 1), String(base + 2)]
+for (const p of others) {
   await fund(p, 1)
   const joined = await api(p, 'POST', `/api/sngs/${table!.id}/register`)
-  if (!joined.ok) check(false, 'Telegram players join it', joined.data)
+  if (!joined.ok) check(false, 'the other players join it', joined.data)
 }
 await web.page.locator('[data-testid="action-bar"], [data-testid="action-check"], [data-testid="action-call"]').first().waitFor({ timeout: 20_000 }).catch(() => {})
 await web.page.waitForTimeout(1500)
 console.log(`  ${await shot(web.page, 'keplr-table')}`)
 const me = await fetch(`${WEB}/poker/api/me`, { headers: { authorization: `Bearer ${token}` } }).then(r => r.json()) as { activeGameId: string | null; balanceUatom: string }
-check(me.activeGameId === table!.id, 'the web player is seated at the table with three Telegram players')
+check(me.activeGameId === table!.id, 'the web player is seated at the table with three other players')
 check(me.balanceUatom === '4000000', 'the 1 ATOM buy-in came from the deposited balance', me.balanceUatom)
 
 // ── Coming back later: the saved session skips Connect ──────────────────────
@@ -151,10 +149,6 @@ const loaded = await web.page.evaluate(async (file) => {
 }, lazy)
 check(loaded === 'ok', 'the Keplr deposit code loads in the browser', loaded)
 await web.close()
-
-// The Telegram player's side is unchanged: no wallet, a stored balance.
-const tg = (await api(telegramPlayer, 'GET', '/api/me')).data as { walletAddress: string | null; telegramId: number | null }
-check(tg.walletAddress === null && tg.telegramId !== null, 'the Telegram player has no wallet: Telegram account, stored balance')
 
 await sleep(0)
 await browser.close()

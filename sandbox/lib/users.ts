@@ -1,7 +1,6 @@
 /**
- * Fake Telegram users for the sandbox. IDs live in the 910000 range so they
- * never collide with real Telegram users, the house account (0) or the free
- * table bots (negative ids).
+ * Fake users for the sandbox. Each id seeds a fixed wallet key (wallet.ts), so
+ * a name is the same cosmos1… account every run.
  */
 export interface FakeUser {
   id: number
@@ -23,7 +22,7 @@ export const USERS: Record<string, FakeUser> = {
   ivy:   { id: 910009, first_name: 'Ivy',   username: 'ivy_sb',   language_code: 'en' },
 }
 
-/** Resolve a name ("alice") or a numeric Telegram id ("910123") to a fake user. */
+/** Resolve a name ("alice") or a numeric id ("910123") to a fake user. */
 export function resolveUser(nameOrId: string): FakeUser {
   const key = nameOrId.toLowerCase()
   if (USERS[key]) return USERS[key]

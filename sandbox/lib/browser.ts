@@ -1,5 +1,5 @@
 /**
- * Playwright helpers: open the real miniapp as a fake Telegram user in a
+ * Playwright helpers: open the real web app as a fake wallet user in a
  * phone-sized viewport, collect console errors, take screenshots.
  *
  *   const browser = await launch()
@@ -40,7 +40,7 @@ export interface Session {
 
 export const PHONE = { width: 390, height: 844 }
 
-/** Open the miniapp logged in as a fake user (real initData → /api/session flow). */
+/** Open the app signed in as a fake user (real wallet sign-in, session saved like Keplr's). */
 export async function openAs(
   browser: Browser,
   who: string,
@@ -62,7 +62,10 @@ export async function openAs(
   })
   const start = opts.start ? `&start=${encodeURIComponent(opts.start)}` : ''
   await page.goto(`${WEB}/sandbox/login?as=${encodeURIComponent(who)}${start}`)
-  if (opts.waitReady !== false) await waitReady(page)
+  if (opts.waitReady !== false) {
+    await waitReady(page)
+    if ((await page.locator('body').innerText()).includes('Connect Keplr')) throw new Error(`signing in as ${who} did not stick: the app asks to connect Keplr`)
+  }
   return { user, context, page, errors }
 }
 
@@ -73,7 +76,7 @@ export async function waitReady(page: Page, timeoutMs = 20_000): Promise<void> {
     return t.length > 0 && !/^Loading\.*$/.test(t)
   }, undefined, { timeout: timeoutMs })
   const text = (await page.locator('body').innerText()).trim()
-  if (/initData|Authentication failed|Failed to initialize|HTTP \d{3}/.test(text) && text.length < 300) {
+  if (/Authentication failed|Failed to initialize|HTTP \d{3}/.test(text) && text.length < 300) {
     throw new Error(`miniapp init failed: ${text}`)
   }
 }

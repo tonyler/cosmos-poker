@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useStore } from './store/index.js'
 import { api } from './lib/api.js'
-import { resolveStartParam } from './lib/startParam.js'
+import { resolveStartParam, takeLinkedGame } from './lib/startParam.js'
 import { Lobby } from './screens/Lobby.js'
 import { WaitingRoom } from './screens/WaitingRoom.js'
 import { Wallet } from './screens/Wallet.js'
@@ -28,6 +28,8 @@ export function App() {
   const [initError, setInitError] = useState<string | null>(null)
 
   const [needsWallet, setNeedsWallet] = useState(false)
+  // A shared game link opens that game once the player is signed in.
+  const linkedGame = useRef<string | null>(IS_DEV ? null : takeLinkedGame())
 
   /** Signed in: load the player and open where they belong. */
   const enter = useCallback(async (token: string, startParam: string | null) => {
@@ -78,7 +80,7 @@ export function App() {
     ;(async () => {
       try {
         const saved = savedSession.get()
-        if (saved && (await api.me(saved).then(() => true, () => false))) return await enter(saved, null)
+        if (saved && (await api.me(saved).then(() => true, () => false))) return await enter(saved, linkedGame.current)
         savedSession.clear()
         setNeedsWallet(true)
       } catch (err) {
@@ -118,7 +120,7 @@ export function App() {
   if (needsWallet && !ready) {
     return (
       <>
-        <Connect onSignedIn={(token) => { void enter(token, null).then(() => setNeedsWallet(false), (err) => setInitError(err instanceof Error ? err.message : 'Failed to sign in')) }} />
+        <Connect onSignedIn={(token) => { void enter(token, linkedGame.current).then(() => setNeedsWallet(false), (err) => setInitError(err instanceof Error ? err.message : 'Failed to sign in')) }} />
         <Toast />
       </>
     )

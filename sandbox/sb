@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sb: run and poke the whole poker stack locally, with no Docker and no Telegram.
+# sb: run and poke the whole poker stack locally, with no Docker and no real wallet.
 #
 #   sandbox/sb up [--build]      start postgres, redis, migrations, gateway, api, bots, web
 #   sandbox/sb down              stop everything (data is kept)
@@ -152,7 +152,7 @@ migrate() {
 build_ui() {
   say "building miniapp → $SANDBOX_UI_DIST"
   # Non-"production" mode: vite.config.ts only hardcodes prod URLs in production mode.
-  # vite build still sets DEV=false, so the app takes the real Telegram + API path.
+  # vite build still sets DEV=false, so the app takes the real wallet + API path.
   (cd "$ROOT/apps/miniapp" && NODE_ENV=production \
     VITE_API_BASE=/poker VITE_WS_URL="ws://localhost:$SANDBOX_WEB_PORT/poker/ws" \
     "$(ui_vite)" build --mode sandbox --outDir "$SANDBOX_UI_DIST" --emptyOutDir \
@@ -189,7 +189,7 @@ up() {
   echo
   status
   echo
-  say "launcher: http://localhost:$SANDBOX_WEB_PORT/   (fake Telegram login)"
+  say "launcher: http://localhost:$SANDBOX_WEB_PORT/   (fake wallet login)"
   say "miniapp:  http://localhost:$SANDBOX_WEB_PORT/sandbox/login?as=alice"
 }
 
@@ -227,7 +227,7 @@ case $cmd in
     up --build ;;
   smoke)     ensure_deps; exec "$TSX" "$SB_DIR/smoke.ts" "$@" ;;
   shot)      ensure_deps; exec "$TSX" "$SB_DIR/shot.ts" "$@" ;;
-  login-url|token|api|credit|initdata) ensure_deps; exec "$TSX" "$SB_DIR/cli.ts" "$cmd" "$@" ;;
+  login-url|address|token|api|credit) ensure_deps; exec "$TSX" "$SB_DIR/cli.ts" "$cmd" "$@" ;;
   run)       ensure_deps; f=$1; shift; exec "$TSX" "$f" "$@" ;;
   psql)      exec psql "$DATABASE_URL" "$@" ;;
   redis)     exec redis-cli -p "$SANDBOX_REDIS_PORT" "$@" ;;
@@ -245,7 +245,7 @@ case $cmd in
       pg_up; redis_up
       export TEST_PG_URL="postgres://postgres@127.0.0.1:$SANDBOX_PG_PORT/postgres"
       export TEST_REDIS_URL="redis://127.0.0.1:$SANDBOX_REDIS_PORT/15"
-      env -u NODE_ENV pnpm --filter "./packages/*" --filter @poker/bot --workspace-concurrency=1 test
+      env -u NODE_ENV pnpm --filter "./packages/*" --workspace-concurrency=1 test
       env -u NODE_ENV pnpm test:admin
       env -u NODE_ENV pnpm e2e
       say "all suites passed"

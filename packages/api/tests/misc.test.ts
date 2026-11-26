@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { inject } from 'vitest'
 import pg from 'pg'
 import type { FastifyInstance } from 'fastify'
-import { buildTestApp, makeInitData, login } from './helpers.js'
+import { buildTestApp, testWallet, login } from './helpers.js'
 
 // ─── Health routes ────────────────────────────────────────────────────────────
 
@@ -105,27 +105,28 @@ describe('BigInt serialization — SNG routes', () => {
 // ─── Rate limiting ────────────────────────────────────────────────────────────
 
 describe('Rate limiting', () => {
-  const loginCodes = async (telegramIds: number[]) => {
-    // A fresh app so its in-memory rate-limit bucket starts empty. Every
-    // request arrives from one address, as it does behind nginx.
+  /** Ask for sign-in challenges in a fresh app (its in-memory rate-limit bucket
+   * starts empty). Every request arrives from one address, as behind nginx. */
+  const challengeCodes = async (wallets: number[]) => {
     const freshApp = await buildTestApp(inject('databaseUrl'), inject('redisUrl'))
     const codes: number[] = []
-    for (const id of telegramIds) {
-      const res = await freshApp.inject({ method: 'POST', url: '/api/session', payload: { initData: makeInitData(id) } })
+    for (const n of wallets) {
+      const { address } = await testWallet(n)
+      const res = await freshApp.inject({ method: 'POST', url: '/api/session/wallet/challenge', payload: { address } })
       codes.push(res.statusCode)
     }
     await freshApp.close()
     return codes
   }
 
-  it('POST /api/session returns 429 after 10 logins for the same account', async () => {
-    const codes = await loginCodes(Array.from({ length: 11 }, () => 998_001))
+  it('wallet sign-in returns 429 after 10 attempts for the same wallet', async () => {
+    const codes = await challengeCodes(Array.from({ length: 11 }, () => 998_001))
     expect(codes.slice(0, 10).every((c) => c !== 429)).toBe(true)
     expect(codes[10]).toBe(429)
   })
 
-  it('many players logging in from one address at once are not limited', async () => {
-    const codes = await loginCodes(Array.from({ length: 40 }, (_, i) => 997_000 + i))
+  it('many players signing in from one address at once are not limited', async () => {
+    const codes = await challengeCodes(Array.from({ length: 40 }, (_, i) => 997_000 + i))
     expect(codes.filter((c) => c === 429)).toHaveLength(0)
   })
 })
