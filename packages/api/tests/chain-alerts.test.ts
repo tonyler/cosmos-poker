@@ -8,6 +8,7 @@ pg.types.setTypeParser(20, BigInt)
 
 let pool: pg.Pool
 let userId: string
+let polledBefore: Date | null
 const limits = defaultChainAlertLimits(60_000)
 const silent = { info: () => {}, warn: () => {}, error: () => {} }
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000)
@@ -24,6 +25,8 @@ async function freshSolvency() {
 
 beforeAll(async () => {
   pool = new pg.Pool({ connectionString: inject('databaseUrl') })
+  // Other suites share this database: put the watcher heartbeat back afterwards.
+  polledBefore = (await pool.query(`SELECT polled_at FROM chain_cursor WHERE id = 1`)).rows[0].polled_at
   const { rows: [u] } = await pool.query(
     `INSERT INTO users (telegram_id, memo_code) VALUES (777000111, 'ALERTS') RETURNING id`,
   )
@@ -33,6 +36,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await pool.query(`DELETE FROM withdrawals WHERE user_id = $1`, [userId])
   await pool.query(`DELETE FROM users WHERE id = $1`, [userId])
+  await pool.query(`UPDATE chain_cursor SET polled_at = $1`, [polledBefore])
   await pool.end()
 })
 
