@@ -52,6 +52,9 @@ main() {
     return
   fi
 
+  if [ "$previous" = "$target" ]; then
+    die "the update failed. Nothing was put live before, so there is nothing to go back to: the processes that were running keep running. See the error above."
+  fi
   say "the update failed; putting $(git log -1 --format='%h' "$previous") back"
   if bash scripts/deploy.sh "$previous" </dev/null; then
     die "rolled back: the site runs the previous version. See the error above."
