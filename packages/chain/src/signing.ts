@@ -8,6 +8,8 @@ export interface SignerData {
   accountNumber: number
   sequence: number
   chainId: string
+  /** The chain height when this was read. */
+  height: number
 }
 
 /**
@@ -17,14 +19,18 @@ export interface SignerData {
 export interface SigningAdapter {
   /** The hot-wallet address funds are sent FROM. */
   readonly fromAddress: string
-  /** Fetch current account info from chain. Call fresh for every withdrawal. */
+  /** Fetch current account info and chain height. Call fresh for every withdrawal. */
   getAccountInfo(): Promise<SignerData>
-  /** Sign the withdrawal tx and return raw bytes (does NOT broadcast). */
+  /**
+   * Sign the withdrawal tx and return raw bytes (does NOT broadcast). The tx
+   * is invalid in any block after `timeoutHeight`.
+   */
   buildTxBytes(
     to: string,
     amountUatom: bigint,
     feeUatom: bigint,
     signerData: SignerData,
+    timeoutHeight: bigint,
   ): Promise<Uint8Array>
   /**
    * Broadcast to mempool only (broadcast_tx_sync).
@@ -63,11 +69,11 @@ export async function createCosmosSigningAdapter(
     async getAccountInfo() {
       const acc = await queryClient.getAccount(fromAddress)
       if (!acc) throw new Error(`Account ${fromAddress} not found on chain`)
-      const chainId = await queryClient.getChainId()
-      return { accountNumber: acc.accountNumber, sequence: acc.sequence, chainId }
+      const [chainId, height] = await Promise.all([queryClient.getChainId(), queryClient.getHeight()])
+      return { accountNumber: acc.accountNumber, sequence: acc.sequence, chainId, height }
     },
 
-    async buildTxBytes(to, amountUatom, feeUatom, signerData) {
+    async buildTxBytes(to, amountUatom, feeUatom, signerData, timeoutHeight) {
       const msg = {
         typeUrl: '/cosmos.bank.v1beta1.MsgSend',
         value: {
@@ -80,7 +86,8 @@ export async function createCosmosSigningAdapter(
         amount: [{ denom, amount: String(feeUatom) }],
         gas: gasLimit,
       }
-      const txRaw = await signingClient.sign(fromAddress, [msg], fee, '', signerData)
+      const { accountNumber, sequence, chainId } = signerData
+      const txRaw = await signingClient.sign(fromAddress, [msg], fee, '', { accountNumber, sequence, chainId }, timeoutHeight)
       return TxRaw.encode(txRaw).finish()
     },
 

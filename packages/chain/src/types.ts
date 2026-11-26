@@ -89,6 +89,8 @@ export interface WithdrawalRow {
   status: WithdrawalStatus
   txhash: string | null
   sequence: bigint | null
+  /** The last block its tx can be included in (null for rows signed before expiry existed). */
+  timeout_height: bigint | null
   failure_reason: string | null
   idempotency_key: string
   created_at: Date

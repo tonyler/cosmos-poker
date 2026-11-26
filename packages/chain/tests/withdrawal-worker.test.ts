@@ -61,9 +61,9 @@ function makeSigning(overrides: Partial<SigningAdapter> = {}): { adapter: Signin
   const adapter: SigningAdapter = {
     fromAddress: 'cosmos1worker000000000000000000000000000000',
     async getAccountInfo(): Promise<SignerData> {
-      return { accountNumber: 1, sequence: 42, chainId: 'cosmoshub-4' }
+      return { accountNumber: 1, sequence: 42, chainId: 'cosmoshub-4', height: 1000 }
     },
-    async buildTxBytes(_to, _amount, _fee, _signer): Promise<Uint8Array> {
+    async buildTxBytes(_to, _amount, _fee, _signer, _timeoutHeight): Promise<Uint8Array> {
       return FAKE_TX
     },
     async broadcastSync(_txBytes): Promise<void> {
@@ -110,11 +110,48 @@ describe('worker: happy path', () => {
   })
 })
 
-describe('worker: broadcast throws → needs_review, stops', () => {
-  it('moves row to needs_review and stops after one broadcast attempt', async () => {
+/** Run the worker until `done` holds (or 2 s pass), then stop it. */
+async function runUntil(adapter: SigningAdapter, done: () => Promise<boolean>) {
+  const ctrl = new AbortController()
+  const worker = runWithdrawalWorker(makeDeps(adapter), ctrl.signal)
+  for (let i = 0; i < 200 && !(await done()); i++) await new Promise((r) => setTimeout(r, 10))
+  ctrl.abort()
+  await worker
+}
+
+/** A chain whose height moves on by `step` blocks every time it is read. */
+function movingChain(step = 20, sequence = () => 42) {
+  let height = 1000
+  return async (): Promise<SignerData> => {
+    const h = height
+    height += step
+    return { accountNumber: 1, sequence: sequence(), chainId: 'cosmoshub-4', height: h }
+  }
+}
+
+const statusIs = (id: string, status: string) => async () => (await getWithdrawal(id)).status === status
+
+describe('worker: every signed tx expires', () => {
+  it('signs with an expiry 100 blocks ahead and stores it before broadcast', async () => {
     const user = await createFundedUser(5_000_000n)
     const w = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_W_CONFIG)
+    const seen: bigint[] = []
+    let storedAtBroadcast: unknown
+    const { adapter } = makeSigning({
+      async buildTxBytes(_to, _amount, _fee, _signer, timeoutHeight) {
+        seen.push(timeoutHeight)
+        return new Uint8Array([9, 9])
+      },
+      async broadcastSync() { storedAtBroadcast = (await getWithdrawal(w.id)).timeout_height },
+    })
+    await runUntil(adapter, statusIs(w.id, 'confirmed'))
+    expect(seen).toEqual([1100n])
+    expect(storedAtBroadcast).toBe(1100n)
+  })
 
+  it('an unclear broadcast does not stop the worker: the chain settles it', async () => {
+    const user = await createFundedUser(5_000_000n)
+    const w = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_W_CONFIG)
     let broadcastCalls = 0
     const { adapter } = makeSigning({
       async broadcastSync() {
@@ -122,14 +159,90 @@ describe('worker: broadcast throws → needs_review, stops', () => {
         throw new Error('network timeout after send')
       },
     })
+    await runUntil(adapter, statusIs(w.id, 'confirmed'))
+    expect((await getWithdrawal(w.id)).status).toBe('confirmed') // it had landed
+    expect(broadcastCalls).toBe(1) // never re-sent
+  })
 
-    // Worker should return (stop) because of needs_review
-    await runWithdrawalWorker(makeDeps(adapter))
+  it('a dropped tx is refunded once the chain is past its expiry, and the queue moves on', async () => {
+    const user = await createFundedUser(5_000_000n)
+    const dropped = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_W_CONFIG)
+    const next = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_W_CONFIG, crypto.randomUUID())
+    const hashes: string[] = []
+    let n = 0
+    const { adapter } = makeSigning({
+      getAccountInfo: movingChain(),
+      async buildTxBytes() { return new Uint8Array([++n]) },
+      async broadcastSync(bytes) { hashes.push(String(bytes[0])) },
+      // The first tx never makes it into a block; the second does.
+      async getTx() { return hashes.length >= 2 ? { code: 0 } : null },
+    })
+    await runUntil(adapter, statusIs(next.id, 'confirmed'))
 
-    const updated = await getWithdrawal(w.id)
-    expect(updated.status).toBe('needs_review')
-    expect(updated.failure_reason).toContain('network timeout after send')
-    expect(broadcastCalls).toBe(1) // called exactly once, never retried
+    const first = await getWithdrawal(dropped.id)
+    expect(first.status).toBe('failed')
+    expect(first.failure_reason).toContain('expired')
+    expect((await getWithdrawal(next.id)).status).toBe('confirmed')
+    // Only the confirmed withdrawal left the balance.
+    expect(await ledger.getBalance(user.id)).toBe(4_000_000n)
+  })
+
+  it('never refunds while the chain is still before the expiry', async () => {
+    const user = await createFundedUser(5_000_000n)
+    const w = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_W_CONFIG)
+    const { adapter } = makeSigning({ getAccountInfo: movingChain(0), async getTx() { return null } })
+    await runUntil(adapter, async () => false)
+    expect((await getWithdrawal(w.id)).status).toBe('broadcast')
+    expect(await ledger.getBalance(user.id)).toBe(4_000_000n)
+  })
+
+  it('never refunds when the node cannot answer', async () => {
+    const user = await createFundedUser(5_000_000n)
+    const w = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_W_CONFIG)
+    const { adapter } = makeSigning({
+      getAccountInfo: movingChain(),
+      async getTx() { throw new Error('RPC down') },
+    })
+    await runUntil(adapter, async () => false)
+    expect((await getWithdrawal(w.id)).status).toBe('broadcast')
+    expect(await ledger.getBalance(user.id)).toBe(4_000_000n)
+  })
+
+  it('a used sequence with no tx found goes to a person, not a refund', async () => {
+    await pool.query(`DELETE FROM alerts`)
+    const user = await createFundedUser(5_000_000n)
+    const w = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_W_CONFIG)
+    let signed = false
+    const { adapter } = makeSigning({
+      // The sequence moves on once signed: some tx with it was included.
+      getAccountInfo: movingChain(20, () => (signed ? 43 : 42)),
+      async broadcastSync() { signed = true },
+      async getTx() { return null }, // e.g. a node without a tx index
+    })
+    await runUntil(adapter, statusIs(w.id, 'needs_review'))
+    expect((await getWithdrawal(w.id)).failure_reason).toContain('sequence used')
+    expect(await ledger.getBalance(user.id)).toBe(4_000_000n)
+    const { rows } = await pool.query(`SELECT detail FROM alerts`)
+    expect(rows).toHaveLength(1)
+  })
+
+  it('after a crash mid-send, a signed row with an expiry is settled by the chain', async () => {
+    const user = await createFundedUser(5_000_000n)
+    const w = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_W_CONFIG)
+    await pool.query(
+      `UPDATE withdrawals SET status = 'signing', txhash = 'CRASHED01', sequence = 42, timeout_height = 1100 WHERE id = $1`,
+      [w.id],
+    )
+    let broadcastCalls = 0
+    const { adapter } = makeSigning({
+      getAccountInfo: movingChain(),
+      async broadcastSync() { broadcastCalls++ },
+      async getTx() { return null }, // it never went out
+    })
+    await runUntil(adapter, statusIs(w.id, 'failed'))
+    expect((await getWithdrawal(w.id)).status).toBe('failed')
+    expect(broadcastCalls).toBe(0) // never re-signed
+    expect(await ledger.getBalance(user.id)).toBe(5_000_000n)
   })
 })
 
