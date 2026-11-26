@@ -27,7 +27,7 @@ Open `http://localhost:8088/` for the fake-Telegram launcher (pick a user).
 | front door (`server.ts`) | 8088 | serves built miniapp at `/poker/`, proxies `/poker/api` + `/poker/health` → API, `/poker/ws` → gateway. Same layout as prod nginx |
 | API (`packages/api`) | 3100 | real code via tsx |
 | gateway (`packages/gateway`) | 4100 ws, 4101 mgmt | real code via tsx |
-| free bots (`scripts/free-bots.ts`) | – | fill free tables created with "add bots" |
+| free bots (`scripts/free-bots.ts`) | – | join free tables created with "Add bots" once a player waits, and play real poker (`packages/table/src/bot.ts`); `sb run sandbox/scenarios/free-bots.ts` checks it |
 | Postgres 16 (native) | 5544 | data in `sandbox/.data/pg`, trust auth |
 | Redis (native) | 6390 | data in `sandbox/.data/redis` |
 

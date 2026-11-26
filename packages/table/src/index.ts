@@ -8,3 +8,5 @@ export type {
   ClientView, ClientPlayerView, LegalAction, GameEvent, BlindLevel,
   Card, Street, ActionType, PlayerStatus, Pot,
 } from './types.js'
+export { chooseBotAction, estimateEquity, BOT_STYLES } from './bot.js'
+export type { BotStyle, BotDecision } from './bot.js'

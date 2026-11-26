@@ -257,7 +257,7 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
 
 function CreateTable({ loading, onCreate }: { loading: boolean; onCreate: (buyInAtom: string, addBots: boolean, maxPlayers: number) => void }) {
   const [buyIn, setBuyIn] = useState('0')
-  const [bots, setBots] = useState(false)
+  const [bots, setBots] = useState(true)
   const [players, setPlayers] = useState(6)
   const free = isZero(buyIn)
   return (
