@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ATOM_DENOM, COSMOS_ADDRESS_PREFIX, COSMOS_HUB_CHAIN_ID } from '@poker/chain'
 
 const schema = z.object({
   DATABASE_URL: z.string().min(1),
@@ -31,10 +32,9 @@ const schema = z.object({
   SOLVENCY_INTERVAL_MS: z.coerce.number().int().positive().default(300_000),
   /** Alert threshold: drift (uatom) must exceed this before notifier fires. Default: 0 (any drift). */
   SOLVENCY_DRIFT_THRESHOLD: z.coerce.number().int().nonnegative().default(0),
-  /** Chain Keplr signs in to and deposits on (e.g. cosmoshub-4, or a testnet's id). */
-  CHAIN_ID: z.string().default('cosmoshub-4'),
-  /** Bech32 prefix for withdrawal destination address validation. Default: cosmos. */
-  BECH32_PREFIX: z.string().default('cosmos'),
+  CHAIN_ID: z.literal(COSMOS_HUB_CHAIN_ID).default(COSMOS_HUB_CHAIN_ID),
+  BECH32_PREFIX: z.literal(COSMOS_ADDRESS_PREFIX).default(COSMOS_ADDRESS_PREFIX),
+  DENOM: z.literal(ATOM_DENOM).default(ATOM_DENOM),
   MIN_WITHDRAWAL_UATOM: z.coerce.number().int().positive().default(20_000),
   WITHDRAWAL_FEE_UATOM: z.coerce.number().int().nonnegative().default(2_500),
   MAX_PENDING_PER_USER: z.coerce.number().int().positive().default(3),

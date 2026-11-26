@@ -17,7 +17,7 @@ export const sessionRoutes: FastifyPluginAsync<{ appConfig: Config }> = async (
     chainId: appConfig.CHAIN_ID,
     rpcUrl: appConfig.RPC_URL ?? null,
     bech32Prefix: appConfig.BECH32_PREFIX,
-    denom: 'uatom',
+    denom: appConfig.DENOM,
     depositAddress: appConfig.DEPOSIT_ADDRESS,
   }))
 

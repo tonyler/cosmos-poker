@@ -4,9 +4,9 @@
 #
 #   bash scripts/deploy-setup.sh [public host name] [ssh port]
 #
-# 1. Checks node 22, pnpm, pm2, git, curl, flock, openssl, ssh-keygen.
-# 2. Writes .env from env.testnet.example if there is none, and fills in any
-#    empty wallet (new, funded from the faucet), admin token or database password.
+# 1. Checks node 22, pnpm, pm2, git, flock, openssl, ssh-keygen.
+# 2. Writes a mainnet .env if there is none and fills in any empty wallet,
+#    admin token or database password.
 # 3. Starts Postgres and Redis with docker compose, if docker is here.
 # 4. Makes a deploy key that can only run scripts/deploy.sh.
 # 5. Prints the three GitHub secrets to add.
@@ -36,7 +36,7 @@ env_set() {
 
 # ── 1. Tools ──────────────────────────────────────────────────────────────────
 missing=()
-for t in node pnpm pm2 git curl flock openssl ssh-keygen; do command -v "$t" >/dev/null || missing+=("$t"); done
+for t in node pnpm pm2 git flock openssl ssh-keygen; do command -v "$t" >/dev/null || missing+=("$t"); done
 [ ${#missing[@]} -eq 0 ] || die "missing: ${missing[*]} (pnpm and pm2: npm install -g pnpm@9 pm2)"
 [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 ] || die "node 22 or newer is needed (found $(node -v))"
 mkdir -p .deploy
@@ -46,8 +46,8 @@ pnpm install --frozen-lockfile --reporter=silent
 
 # ── 2. .env ───────────────────────────────────────────────────────────────────
 if [ ! -f .env ]; then
-  cp env.testnet.example .env
-  say "wrote .env from env.testnet.example"
+  cp env.production.example .env
+  say "wrote .env from env.production.example"
 fi
 chmod 600 .env
 
@@ -62,16 +62,14 @@ if [ -z "$(env_get DEPOSIT_ADDRESS)" ] && [ -z "$(env_get WITHDRAWAL_MNEMONIC)" 
   say "making a new hot wallet"
   wallet="$(node --input-type=module -e '
     import { DirectSecp256k1HdWallet } from "@cosmjs/proto-signing"
-    const w = await DirectSecp256k1HdWallet.generate(24, { prefix: process.argv[1] })
+    const w = await DirectSecp256k1HdWallet.generate(24, { prefix: "cosmos" })
     const [a] = await w.getAccounts()
-    console.log(a.address); console.log(w.mnemonic)' "$(prefix="$(env_get BECH32_PREFIX)"; echo "${prefix:-cosmos}")")"
+    console.log(a.address); console.log(w.mnemonic)')"
   address="$(sed -n 1p <<<"$wallet")"
   env_set DEPOSIT_ADDRESS "$address"
   env_set WITHDRAWAL_MNEMONIC "$(sed -n 2p <<<"$wallet")"
   say "wallet $address (its 24 words are in .env: keep a copy somewhere safe)"
-  if [ "$(env_get CHAIN_ID)" = provider ]; then
-    say "asking the testnet faucet for ATOM: $(curl -sS -m 30 "https://faucet.polypore.xyz/request?address=$address&chain=provider" || echo 'no answer; try again later')"
-  fi
+  say "fund this wallet on Cosmos Hub mainnet before starting the withdrawal worker"
 fi
 
 # ── 3. Postgres and Redis ─────────────────────────────────────────────────────

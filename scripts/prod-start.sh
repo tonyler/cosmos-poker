@@ -12,7 +12,7 @@ cd "$ROOT"
 ENV_FILE="${ENV_FILE:-.env}"
 
 if [ ! -f "$ENV_FILE" ]; then
-  echo "[prod-start] $ENV_FILE not found. Run scripts/deploy-setup.sh, or copy env.testnet.example and fill it in." >&2
+  echo "[prod-start] $ENV_FILE not found. Run scripts/deploy-setup.sh, or copy env.production.example and fill it in." >&2
   exit 1
 fi
 

@@ -1,16 +1,16 @@
 /**
- * Testnet preflight checker.
+ * Cosmos Hub mainnet preflight.
  *
- * Verifies every external dependency before starting the platform against a
- * live chain.  Run this after sourcing .env.testnet and before pnpm start.
+ * Verifies external dependencies before starting the platform. Load the
+ * production environment before running it.
  *
  * Usage: pnpm preflight
  * (or)   tsx scripts/preflight.ts
  */
 
-import { StargateClient } from '@cosmjs/stargate'
 import { DirectSecp256k1HdWallet } from '@cosmjs/proto-signing'
 import { loadConfig } from '../packages/chain/src/config.js'
+import { COSMOS_HUB_CHAIN_ID, connectCosmosHub } from '../packages/chain/src/network.js'
 import { Redis } from 'ioredis'
 import pg from 'pg'
 
@@ -32,13 +32,13 @@ async function check(name: string, fn: () => Promise<string>): Promise<CheckResu
 
 // ─── checks ──────────────────────────────────────────────────────────────────
 
-async function checkRpc(rpcUrl: string, expectedChainId?: string): Promise<string> {
-  const client = await StargateClient.connect(rpcUrl)
-  const [height, chainId] = await Promise.all([client.getHeight(), client.getChainId()])
-  if (expectedChainId && chainId !== expectedChainId) {
-    throw new Error(`chain-id mismatch: got ${chainId}, expected ${expectedChainId}`)
+async function checkRpc(rpcUrl: string): Promise<string> {
+  const client = await connectCosmosHub(rpcUrl)
+  try {
+    return `height=${await client.getHeight()} chain-id=${COSMOS_HUB_CHAIN_ID}`
+  } finally {
+    client.disconnect()
   }
-  return `height=${height} chain-id=${chainId}`
 }
 
 async function checkDepositAddress(depositAddress: string, prefix: string): Promise<string> {
@@ -49,7 +49,6 @@ async function checkDepositAddress(depositAddress: string, prefix: string): Prom
 }
 
 async function checkSigningKey(
-  rpcUrl: string,
   mnemonic: string,
   prefix: string,
   depositAddress: string,
@@ -69,28 +68,19 @@ async function checkAccountBalance(
   address: string,
   denom: string,
 ): Promise<string> {
-  const client = await StargateClient.connect(rpcUrl)
-  const acc = await client.getAccount(address)
-  if (!acc) throw new Error(`Account ${address} not found on chain — fund it first`)
-  const coin = await client.getBalance(address, denom)
-  const uatom = BigInt(coin?.amount ?? '0')
-  if (uatom === 0n) {
-    throw new Error(`Balance is 0 ${denom} — fund the hot wallet before running`)
+  const client = await connectCosmosHub(rpcUrl)
+  try {
+    const acc = await client.getAccount(address)
+    if (!acc) throw new Error(`Account ${address} not found on chain — fund it first`)
+    const coin = await client.getBalance(address, denom)
+    const uatom = BigInt(coin.amount)
+    if (uatom === 0n) {
+      throw new Error(`Balance is 0 ${denom} — fund the hot wallet before running`)
+    }
+    return `${uatom} ${denom} (sequence=${acc.sequence})`
+  } finally {
+    client.disconnect()
   }
-  return `${uatom} ${denom} (sequence=${acc.sequence})`
-}
-
-async function checkFeeEstimate(
-  rpcUrl: string,
-  mnemonic: string,
-  prefix: string,
-  denom: string,
-  gasLimit: number,
-): Promise<string> {
-  // We just verify the gas price is non-zero for a simple MsgSend.
-  // The actual fee = gasLimit * gasPrice.  Cosmos Hub testnet uses ~0.025uatom/gas.
-  const estimatedFee = Math.ceil(gasLimit * 0.025)
-  return `~${estimatedFee} ${denom} at 0.025/gas × ${gasLimit} gas (not simulated — check explorer if rejections occur)`
 }
 
 async function checkMigrations(databaseUrl: string): Promise<string> {
@@ -128,7 +118,7 @@ async function main() {
   console.log('\nPreflight checks\n')
 
   const results = await Promise.all([
-    check('RPC reachable', () => checkRpc(config.RPC_URL)),
+    check('Cosmos Hub mainnet RPC', () => checkRpc(config.RPC_URL)),
     check('DEPOSIT_ADDRESS valid', () => checkDepositAddress(config.DEPOSIT_ADDRESS, prefix)),
     check('Postgres reachable', () => checkMigrations(config.DATABASE_URL)),
     check('Redis reachable', () => checkRedis(config.REDIS_URL)),
@@ -138,15 +128,13 @@ async function main() {
   if (config.WITHDRAWAL_MNEMONIC) {
     results.push(
       await check('Signing key matches DEPOSIT_ADDRESS', () =>
-        checkSigningKey(config.RPC_URL, config.WITHDRAWAL_MNEMONIC!, prefix, config.DEPOSIT_ADDRESS),
+        checkSigningKey(config.WITHDRAWAL_MNEMONIC!, prefix, config.DEPOSIT_ADDRESS),
       ),
       await check('Hot wallet balance', () =>
         checkAccountBalance(config.RPC_URL, config.DEPOSIT_ADDRESS, denom),
       ),
-      await check('Fee estimate', () =>
-        checkFeeEstimate(config.RPC_URL, config.WITHDRAWAL_MNEMONIC!, prefix, denom, config.GAS_LIMIT),
-      ),
     )
+    console.log(`  - Configured withdrawal fee: ${config.WITHDRAWAL_FEE_UATOM} ${denom} per transaction (gas limit ${config.GAS_LIMIT})`)
   } else {
     console.log('  -  Signing key / balance checks skipped (WITHDRAWAL_MNEMONIC not set)')
   }

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ATOM_DENOM, COSMOS_ADDRESS_PREFIX, COSMOS_HUB_CHAIN_ID } from './network.js'
 
 const schema = z.object({
   RPC_URL: z.string().url(),
@@ -15,10 +16,9 @@ const schema = z.object({
   WITHDRAWAL_POLL_MS: z.coerce.number().int().positive().default(3_000),
   WITHDRAWAL_POLL_TRIES: z.coerce.number().int().positive().default(20),
   WITHDRAWAL_MNEMONIC: z.string().optional(),
-  /** Bech32 human-readable part for the target chain. Default: cosmos. */
-  BECH32_PREFIX: z.string().default('cosmos'),
-  /** On-chain denom for deposits and withdrawals. Default: uatom. */
-  DENOM: z.string().default('uatom'),
+  CHAIN_ID: z.literal(COSMOS_HUB_CHAIN_ID).default(COSMOS_HUB_CHAIN_ID),
+  BECH32_PREFIX: z.literal(COSMOS_ADDRESS_PREFIX).default(COSMOS_ADDRESS_PREFIX),
+  DENOM: z.literal(ATOM_DENOM).default(ATOM_DENOM),
   /** Fixed gas limit for a MsgSend withdrawal. Default: 100 000. */
   GAS_LIMIT: z.coerce.number().int().positive().default(100_000),
 })

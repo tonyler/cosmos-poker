@@ -120,7 +120,7 @@ If the new version does not come up healthy, it puts the previous commit back.
 It stops without changing anything if files in the folder were edited on the
 server.
 
-## Deploy (testnet)
+## Deploy on Cosmos Hub mainnet
 
 Every commit on `main` that passes Verify is deployed to the server by
 `.github/workflows/deploy.yml`. The Action sends the commit over SSH as a git
@@ -134,18 +134,15 @@ Once, on the server, in a clone of this repo:
 bash scripts/deploy-setup.sh
 ```
 
-It writes `.env` from `env.testnet.example` with a new hot wallet (funded from
-the testnet faucet), an admin token and a database password, starts Postgres
-and Redis with docker compose, makes the deploy key, and prints the three
-GitHub secrets (`DEPLOY_TARGET`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_SSH_KEY`) and
-the nginx locations. To deploy without a push, run the Deploy workflow from
-the Actions tab.
+It writes `.env` from `env.production.example` with a new hot wallet, an admin
+token and a database password. It starts Postgres and Redis with Docker Compose,
+creates a deploy key and prints the nginx locations and GitHub secrets
+(`DEPLOY_TARGET`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_SSH_KEY`). To deploy without
+a push, run the Deploy workflow from the Actions tab.
 
-On testnet players open `https://tonyler.is-not-a.dev/poker/` in a browser
-and connect Keplr.
-
-The testnet is the Cosmos Hub public testnet (chain id `provider`).
-Faucet: `https://faucet.polypore.xyz/request?address=<ADDRESS>&chain=provider`.
+Set `RPC_URL` to a Cosmos Hub mainnet endpoint reachable from both the server
+and players' browsers. Fund the hot wallet on mainnet before enabling
+withdrawals. Players open `https://tonyler.is-not-a.dev/poker/` and connect Keplr.
 
 ---
 
@@ -155,7 +152,7 @@ Players open the app in a browser, tap **Connect Keplr**, and sign a one-time
 message (no transaction, no fee); the wallet is the account. They deposit from
 Keplr in the app, play from that balance, and withdrawals only go back to that
 wallet. A deposit from a player's own wallet is theirs even without the memo.
-`CHAIN_ID` and `RPC_URL` tell the web app which chain to use.
+Keplr and the chain services use Cosmos Hub mainnet (`cosmoshub-4`).
 
 ### Alerts and the admin page
 

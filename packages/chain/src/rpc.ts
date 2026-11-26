@@ -1,15 +1,14 @@
-import { StargateClient, type Event } from '@cosmjs/stargate'
+import type { Event } from '@cosmjs/stargate'
 import { decodeTxRaw } from '@cosmjs/proto-signing'
 import { MsgSend, MsgMultiSend } from 'cosmjs-types/cosmos/bank/v1beta1/tx.js'
+import { ATOM_DENOM, connectCosmosHub } from './network.js'
 import type { RpcAdapter, BalanceAdapter, Transfer, TxData, TxMessage } from './types.js'
 
 /** Connect to the Cosmos RPC and return a testable adapter. */
 export async function createRpcAdapter(
   rpcUrl: string,
-  opts: { denom?: string } = {},
 ): Promise<RpcAdapter & BalanceAdapter> {
-  const denom = opts.denom ?? 'uatom'
-  const client = await StargateClient.connect(rpcUrl)
+  const client = await connectCosmosHub(rpcUrl)
   return {
     getHeight: () => client.getHeight(),
     getIncomingTxs: async (afterHeight, throughHeight, recipient) => {
@@ -22,7 +21,7 @@ export async function createRpcAdapter(
       return txs.map(indexedTxToTxData)
     },
     getBalance: async (address: string) => {
-      const coin = await client.getBalance(address, denom)
+      const coin = await client.getBalance(address, ATOM_DENOM)
       return BigInt(coin?.amount ?? '0')
     },
   }
@@ -33,10 +32,14 @@ export async function checkTxByHash(
   rpcUrl: string,
   hash: string,
 ): Promise<{ found: boolean; code: number | undefined }> {
-  const client = await StargateClient.connect(rpcUrl)
-  const tx = await client.getTx(hash)
-  if (!tx) return { found: false, code: undefined }
-  return { found: true, code: tx.code }
+  const client = await connectCosmosHub(rpcUrl)
+  try {
+    const tx = await client.getTx(hash)
+    if (!tx) return { found: false, code: undefined }
+    return { found: true, code: tx.code }
+  } finally {
+    client.disconnect()
+  }
 }
 
 /** Every `transfer` event, pairing the i-th recipient with the i-th sender and amount. */

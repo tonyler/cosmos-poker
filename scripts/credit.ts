@@ -1,5 +1,5 @@
 /**
- * Credit a user's balance for local / testnet testing.
+ * Credit a user's balance for local development.
  *
  * Usage:
  *   set -a; source .env; set +a

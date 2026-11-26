@@ -46,6 +46,7 @@ export interface AppExtras {
 }
 
 export async function buildApp(config: Config, extras?: AppExtras): Promise<FastifyInstance> {
+  const rpc = config.RPC_URL ? await createRpcAdapter(config.RPC_URL) : undefined
   const fastify = Fastify({
     // Production sits behind nginx on the same machine: take the client's
     // address from X-Forwarded-For, but only when the proxy is local.
@@ -141,8 +142,7 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
   // ── Solvency cron (only when RPC_URL is configured) ──────────────────────
   let solvencyTimer: NodeJS.Timeout | undefined
   let chainAlertTimer: NodeJS.Timeout | undefined
-  if (config.RPC_URL) {
-    const rpc = await createRpcAdapter(config.RPC_URL)
+  if (rpc) {
     // Do not start accepting custody withdrawals until the first independent
     // reconciliation succeeds. The route remains fail-closed if it does not.
     await runSolvencyCheck(

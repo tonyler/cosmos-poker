@@ -1,10 +1,11 @@
 import { sha256 } from '@cosmjs/crypto'
 import { toHex } from '@cosmjs/encoding'
 import { DirectSecp256k1HdWallet } from '@cosmjs/proto-signing'
-import { QueryClient, SigningStargateClient, StargateClient, accountFromAny } from '@cosmjs/stargate'
+import { QueryClient, SigningStargateClient, accountFromAny } from '@cosmjs/stargate'
 import { connectComet } from '@cosmjs/tendermint-rpc'
 import { QueryAccountRequest, QueryAccountResponse } from 'cosmjs-types/cosmos/auth/v1beta1/query.js'
 import { TxRaw } from 'cosmjs-types/cosmos/tx/v1beta1/tx.js'
+import { ATOM_DENOM, COSMOS_ADDRESS_PREFIX, COSMOS_HUB_CHAIN_ID, connectCosmosHub } from './network.js'
 
 export interface SignerData {
   accountNumber: number
@@ -58,17 +59,15 @@ export function txHashFromBytes(txBytes: Uint8Array): string {
 export async function createCosmosSigningAdapter(
   rpcUrl: string,
   mnemonic: string,
-  opts: { prefix?: string; denom?: string; gasLimit?: number } = {},
+  opts: { gasLimit?: number } = {},
 ): Promise<SigningAdapter> {
-  const prefix = opts.prefix ?? 'cosmos'
-  const denom = opts.denom ?? 'uatom'
   const gasLimit = String(opts.gasLimit ?? 100_000)
-  const wallet = await DirectSecp256k1HdWallet.fromMnemonic(mnemonic, { prefix })
+  const wallet = await DirectSecp256k1HdWallet.fromMnemonic(mnemonic, { prefix: COSMOS_ADDRESS_PREFIX })
   const [account] = await wallet.getAccounts()
   const fromAddress = account.address
 
+  const queryClient = await connectCosmosHub(rpcUrl)
   const signingClient = await SigningStargateClient.connectWithSigner(rpcUrl, wallet)
-  const queryClient = await StargateClient.connect(rpcUrl)
   const abci = new QueryClient(await connectComet(rpcUrl))
 
   return {
@@ -77,8 +76,8 @@ export async function createCosmosSigningAdapter(
     async getAccountInfo() {
       const acc = await queryClient.getAccount(fromAddress)
       if (!acc) throw new Error(`Account ${fromAddress} not found on chain`)
-      const [chainId, height] = await Promise.all([queryClient.getChainId(), queryClient.getHeight()])
-      return { accountNumber: acc.accountNumber, sequence: acc.sequence, chainId, height }
+      const height = await queryClient.getHeight()
+      return { accountNumber: acc.accountNumber, sequence: acc.sequence, chainId: COSMOS_HUB_CHAIN_ID, height }
     },
 
     async buildTxBytes(to, amountUatom, feeUatom, signerData, timeoutHeight) {
@@ -87,15 +86,15 @@ export async function createCosmosSigningAdapter(
         value: {
           fromAddress,
           toAddress: to,
-          amount: [{ denom, amount: String(amountUatom) }],
+          amount: [{ denom: ATOM_DENOM, amount: String(amountUatom) }],
         },
       }
       const fee = {
-        amount: [{ denom, amount: String(feeUatom) }],
+        amount: [{ denom: ATOM_DENOM, amount: String(feeUatom) }],
         gas: gasLimit,
       }
-      const { accountNumber, sequence, chainId } = signerData
-      const txRaw = await signingClient.sign(fromAddress, [msg], fee, '', { accountNumber, sequence, chainId }, timeoutHeight)
+      const { accountNumber, sequence } = signerData
+      const txRaw = await signingClient.sign(fromAddress, [msg], fee, '', { accountNumber, sequence, chainId: COSMOS_HUB_CHAIN_ID }, timeoutHeight)
       return TxRaw.encode(txRaw).finish()
     },
 
