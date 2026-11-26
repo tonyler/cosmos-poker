@@ -34,24 +34,26 @@ export function Connect({ onSignedIn }: { onSignedIn: (token: string) => void })
       padding: 24,
       background: `radial-gradient(ellipse 85% 50% at 50% 34%, rgba(22, 97, 77, 0.42) 0%, ${T.base} 66%)`,
     }}>
-      {/* Fanned Ace-King emblem */}
-      <div aria-hidden style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 4 }}>
-        <div style={{ transform: 'rotate(-9deg) translateX(8px)' }}>
-          <CardFace card="As" size="md" />
+      <div className="connect-panel">
+        {/* Fanned Ace-King emblem */}
+        <div aria-hidden style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 4 }}>
+          <div style={{ transform: 'rotate(-9deg) translateX(8px)' }}>
+            <CardFace card="As" size="md" />
+          </div>
+          <div style={{ transform: 'rotate(8deg) translateX(-8px) translateY(3px)' }}>
+            <CardFace card="Kh" size="md" />
+          </div>
         </div>
-        <div style={{ transform: 'rotate(8deg) translateX(-8px) translateY(3px)' }}>
-          <CardFace card="Kh" size="md" />
+
+        <div style={{ fontFamily: T.syne, fontSize: 28, fontWeight: 800, color: T.textPrimary, letterSpacing: '-0.02em', textAlign: 'center' }}>
+          ATOM POKER
         </div>
-      </div>
 
-      <div style={{ fontFamily: T.syne, fontSize: 28, fontWeight: 800, color: T.textPrimary, letterSpacing: '-0.02em' }}>
-        ATOM POKER
-      </div>
-
-      <div style={{ width: '100%', maxWidth: 300, display: 'flex' }}>
-        {installed
-          ? <Button disabled={busy} onClick={connect}>{busy ? 'Connecting…' : 'Connect Keplr'}</Button>
-          : <Button onClick={() => window.open('https://www.keplr.app/get', '_blank', 'noopener')}>Get Keplr</Button>}
+        <div style={{ width: '100%', maxWidth: 300, display: 'flex' }}>
+          {installed
+            ? <Button disabled={busy} onClick={connect}>{busy ? 'Connecting…' : 'Connect Keplr'}</Button>
+            : <Button onClick={() => window.open('https://www.keplr.app/get', '_blank', 'noopener')}>Get Keplr</Button>}
+        </div>
       </div>
     </div>
   )

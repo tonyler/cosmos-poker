@@ -109,11 +109,12 @@ export function Segmented<V extends string | number>({ options, value, onChange,
           <button
             key={String(o.value)}
             type="button"
+            className="menu-tab"
             aria-pressed={on}
             onClick={() => onChange(o.value)}
             style={{
               flex: 1,
-              minHeight: 38,
+              minHeight: 44,
               borderRadius: 10,
               cursor: 'pointer',
               border: on ? `1px solid ${T.borderStrong}` : '1px solid transparent',
@@ -188,69 +189,73 @@ export function Screen({ title, onBack, right, children }: {
     }}>
       {(title || onBack || right) && (
         <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 8,
-          paddingTop: 'max(14px, env(safe-area-inset-top))',
-          paddingLeft: 12,
-          paddingRight: 16,
-          paddingBottom: 8,
+          borderBottom: `1px solid ${T.borderRow}`,
           flexShrink: 0,
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-            {onBack && (
-              <button
-                aria-label="Back"
-                onClick={onBack}
-                className="tactile-btn"
-                style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: 12,
-                  border: `1px solid ${T.border}`,
-                  background: T.rowBg,
-                  color: T.textPrimary,
-                  fontSize: 24,
-                  lineHeight: 1,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  flexShrink: 0,
-                  WebkitTapHighlightColor: 'transparent',
-                }}
-              >
-                ‹
-              </button>
-            )}
-            <div style={{
-              fontFamily: T.syne,
-              fontSize: 20,
-              fontWeight: 800,
-              color: T.textPrimary,
-              paddingLeft: onBack ? 4 : 4,
-              letterSpacing: '-0.02em',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}>
-              {title}
+          <div
+            className="screen-shell"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              paddingTop: 'max(14px, env(safe-area-inset-top))',
+              paddingBottom: 12,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              {onBack && (
+                <button
+                  aria-label="Back"
+                  onClick={onBack}
+                  className="tactile-btn"
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 12,
+                    border: `1px solid ${T.border}`,
+                    background: T.rowBg,
+                    color: T.textPrimary,
+                    fontSize: 24,
+                    lineHeight: 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                    WebkitTapHighlightColor: 'transparent',
+                  }}
+                >
+                  ‹
+                </button>
+              )}
+              <div style={{
+                fontFamily: T.syne,
+                fontSize: 20,
+                fontWeight: 800,
+                color: T.textPrimary,
+                letterSpacing: '-0.02em',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}>
+                {title}
+              </div>
             </div>
+            {right}
           </div>
-          {right}
         </div>
       )}
-      <div style={{
-        flex: 1,
-        overflowY: 'auto',
-        padding: '10px 16px',
-        paddingBottom: 'max(24px, calc(env(safe-area-inset-bottom) + 16px))',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 14,
-      }}>
-        {children}
+      <div
+        className="menu-scroll"
+        style={{
+          flex: 1,
+          overflowY: 'auto',
+        }}
+      >
+        <div className="screen-shell screen-body-inner">
+          {children}
+        </div>
       </div>
     </div>
   )
