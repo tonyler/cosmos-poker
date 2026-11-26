@@ -1,7 +1,9 @@
 import { sha256 } from '@cosmjs/crypto'
 import { toHex } from '@cosmjs/encoding'
 import { DirectSecp256k1HdWallet } from '@cosmjs/proto-signing'
-import { SigningStargateClient, StargateClient } from '@cosmjs/stargate'
+import { QueryClient, SigningStargateClient, StargateClient, accountFromAny } from '@cosmjs/stargate'
+import { connectComet } from '@cosmjs/tendermint-rpc'
+import { QueryAccountRequest, QueryAccountResponse } from 'cosmjs-types/cosmos/auth/v1beta1/query.js'
 import { TxRaw } from 'cosmjs-types/cosmos/tx/v1beta1/tx.js'
 
 export interface SignerData {
@@ -40,6 +42,11 @@ export interface SigningAdapter {
   broadcastSync(txBytes: Uint8Array): Promise<void>
   /** Look up a confirmed tx by hash. Returns null if not yet included. */
   getTx(hash: string): Promise<{ code: number } | null>
+  /**
+   * The hot wallet's account sequence in the state committed at exactly this
+   * height. Throws if the node can't answer for that height.
+   */
+  getSequenceAt(height: number): Promise<number>
 }
 
 /** Compute the Tendermint tx hash from signed tx bytes (deterministic). */
@@ -62,6 +69,7 @@ export async function createCosmosSigningAdapter(
 
   const signingClient = await SigningStargateClient.connectWithSigner(rpcUrl, wallet)
   const queryClient = await StargateClient.connect(rpcUrl)
+  const abci = new QueryClient(await connectComet(rpcUrl))
 
   return {
     fromAddress,
@@ -120,6 +128,16 @@ export async function createCosmosSigningAdapter(
       const tx = await queryClient.getTx(hash)
       if (!tx) return null
       return { code: tx.code }
+    },
+
+    async getSequenceAt(height) {
+      const request = QueryAccountRequest.encode({ address: fromAddress }).finish()
+      const res = await abci.queryAbci('/cosmos.auth.v1beta1.Query/Account', request, height)
+      // A load-balanced RPC may answer from another height: never trust that.
+      if (res.height !== height) throw new Error(`Asked for height ${height}, got ${res.height}`)
+      const { account } = QueryAccountResponse.decode(res.value)
+      if (!account) throw new Error(`Account ${fromAddress} not found at height ${height}`)
+      return accountFromAny(account).sequence
     },
   }
 }
