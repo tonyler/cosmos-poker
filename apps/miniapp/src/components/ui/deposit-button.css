@@ -1,0 +1,64 @@
+.atom-deposit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--menu-button-width, 100%);
+  min-height: 44px;
+  gap: 9px;
+  padding: 0 13px 0 8px;
+  border: 1px solid #716b99;
+  border-radius: 12px;
+  background:
+    radial-gradient(ellipse at 15% 0%, #62568f 0%, transparent 66%),
+    linear-gradient(115deg, #353151, #24243e 74%);
+  box-shadow:
+    inset 0 1px 0 #e4dcff38,
+    inset 0 -2px 0 #1614259c,
+    0 3px 10px #15112e80;
+  color: #faf8ff;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.atom-deposit--compact {
+  width: auto;
+  gap: 7px;
+  padding: 0 9px 0 6px;
+  border-radius: 999px;
+}
+
+.atom-deposit__mark {
+  display: block;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #aaa2cf9c;
+  border-radius: 50%;
+  box-shadow: 0 1px 5px #161425a8;
+}
+
+.atom-deposit__arrow {
+  flex: none;
+  color: #cfc6f5;
+  font-size: 16px;
+  line-height: 1;
+}
+
+@media (hover: hover) {
+  .atom-deposit:hover:not(:disabled) {
+    border-color: #b0a6dc;
+    box-shadow: inset 0 1px 0 #fff4, 0 3px 14px #7362b34d;
+  }
+}
+
+.atom-deposit:focus-visible {
+  outline: 2px solid #d6cdff;
+  outline-offset: 3px;
+}
+
+.atom-deposit:disabled {
+  opacity: 0.64;
+  cursor: default;
+}

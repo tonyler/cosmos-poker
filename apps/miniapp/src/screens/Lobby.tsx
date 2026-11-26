@@ -3,6 +3,7 @@ import { useStore } from '../store/index.js'
 import { api } from '../lib/api.js'
 import { formatAtom } from '../lib/atoms.js'
 import { AtomLogo } from '../components/ui/AtomLogo.js'
+import { DepositButton } from '../components/ui/DepositButton.js'
 import { Atom, Button, Field, Segmented, card, inputStyle } from '../components/ui/kit.js'
 import type { SngInfo } from '../types.js'
 import { T } from '../lib/tokens.js'
@@ -363,6 +364,7 @@ export function Lobby() {
     run(async () => { open((await api.createTournament(token, buyInAtom, startsAt)).id) }, 'Couldn’t create tournament')
 
   const balance = me?.availableBalanceUatom ?? me?.balanceUatom ?? '0'
+  const needsDeposit = BigInt(balance) === 0n
   const entry = { balance, loading, onRegister: register, onOpen: open }
   const tables = sngs.filter((s) => !s.startsAt)
   const tournaments = sngs.filter((s) => s.startsAt)
@@ -397,35 +399,39 @@ export function Lobby() {
         </div>
         {me && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <button
-              className="tactile-btn"
-              aria-label="Wallet"
-              onClick={() => setScreen('wallet')}
-              style={{
-                minHeight: 44,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 7,
-                background: T.bgAmber,
-                border: `1px solid ${T.borderBrass}`,
-                boxShadow: `inset 0 1px 0 ${T.highlightEdge}`,
-                borderRadius: 999,
-                padding: '0 14px',
-                cursor: 'pointer',
-                WebkitTapHighlightColor: 'transparent',
-              }}
-            >
-              <AtomLogo size={15} style={{ color: T.textAmber }} />
-              <span style={{
-                fontFamily: BigInt(balance) === 0n ? T.sans : T.mono,
-                fontVariantNumeric: 'tabular-nums',
-                fontSize: 14,
-                fontWeight: 700,
-                color: T.textAmberBright,
-              }}>
-                {BigInt(balance) === 0n ? 'Deposit' : formatAtom(balance)}
-              </span>
-            </button>
+            {needsDeposit ? (
+              <DepositButton compact onClick={() => setScreen('wallet')}>Deposit</DepositButton>
+            ) : (
+              <button
+                className="tactile-btn"
+                aria-label="Wallet"
+                onClick={() => setScreen('wallet')}
+                style={{
+                  minHeight: 44,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 7,
+                  background: T.bgAmber,
+                  border: `1px solid ${T.borderBrass}`,
+                  boxShadow: `inset 0 1px 0 ${T.highlightEdge}`,
+                  borderRadius: 999,
+                  padding: '0 14px',
+                  cursor: 'pointer',
+                  WebkitTapHighlightColor: 'transparent',
+                }}
+              >
+                <AtomLogo size={15} style={{ color: T.textAmber }} />
+                <span style={{
+                  fontFamily: T.mono,
+                  fontVariantNumeric: 'tabular-nums',
+                  fontSize: 14,
+                  fontWeight: 700,
+                  color: T.textAmberBright,
+                }}>
+                  {formatAtom(balance)}
+                </span>
+              </button>
+            )}
             <button
               className="tactile-btn"
               aria-label="Settings"

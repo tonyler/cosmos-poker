@@ -5,6 +5,7 @@ import { api } from '../lib/api.js'
 import { depositWithKeplr, savedSession } from '../lib/keplr.js'
 import { formatAtom, ordinal } from '../lib/atoms.js'
 import { Atom, Button, Field, Screen, Segmented, card, inputStyle } from '../components/ui/kit.js'
+import { DepositButton } from '../components/ui/DepositButton.js'
 import type { WithdrawalRow, GameHistoryItem } from '../types.js'
 import { T } from '../lib/tokens.js'
 
@@ -139,7 +140,7 @@ function KeplrDeposit({ from, memo }: { from: string; memo: string }) {
   return (
     <div className="keplr-deposit" style={{ ...card, display: 'var(--keplr-deposit-display, flex)' }}>
       <Field label="Amount"><AmountInput value={amount} onChange={setAmount} /></Field>
-      <Button disabled={loading} onClick={submit}>{loading ? 'Confirm in Keplr…' : 'Deposit with Keplr'}</Button>
+      <DepositButton disabled={loading} onClick={submit}>{loading ? 'Confirm in Keplr…' : 'Deposit with Keplr'}</DepositButton>
     </div>
   )
 }
