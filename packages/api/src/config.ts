@@ -3,8 +3,6 @@ import { z } from 'zod'
 const schema = z.object({
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().min(1),
-  /** From @BotFather. Unset: no Telegram sign-in, only Keplr in the browser. */
-  TELEGRAM_BOT_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
   DEPOSIT_ADDRESS: z.string().min(1),
   PORT: z.coerce.number().int().default(3000),
   HOST: z.string().default('0.0.0.0'),
@@ -27,8 +25,6 @@ const schema = z.object({
   /** Opens the admin page (/api/admin) and its API. Unset: there is no admin page.
    *  Make it long and random, e.g. `openssl rand -hex 32`. */
   ADMIN_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
-  /** Operator's numeric Telegram user id — reserved for future direct-message alerts. */
-  ADMIN_TELEGRAM_ID: z.string().optional(),
   /** Cosmos RPC URL. When set, the solvency cron starts in-process. */
   RPC_URL: z.string().url().optional(),
   /** How often to run the solvency check (ms). Default: 5 min. */

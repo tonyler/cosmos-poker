@@ -29,8 +29,6 @@ export interface SngRouteOpts {
   showdownTransitionMs?: number
   /** Optional pub/sub event publisher. Called on seat fills and game start. */
   publishEvent?: (channel: string, data: object) => void
-  /** Telegram user id of the operator; if set, POST /api/sngs is admin-only. */
-  adminTelegramId?: string
   /** Skip balance checks — lets anyone register without a deposit. For testing only. */
   freePlay?: boolean
 }
@@ -73,10 +71,7 @@ function toSngInfo(detail: Awaited<ReturnType<typeof sng.getSng>>, userId: strin
   }
 }
 
-export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { pool, onSngStarted, turnTimeoutMs = 30_000, streetTransitionMs = 1_000, showdownTransitionMs = 2_500, publishEvent, adminTelegramId, freePlay = false }) => {
-  const isAdmin = (telegramId: number | null): boolean =>
-    telegramId !== null && adminTelegramId !== undefined && String(telegramId) === adminTelegramId
-
+export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { pool, onSngStarted, turnTimeoutMs = 30_000, streetTransitionMs = 1_000, showdownTransitionMs = 2_500, publishEvent, freePlay = false }) => {
   // Tournaments move on their own: start on time, seat each round, pay out.
   let ticking = false
   const tick = async () => {
@@ -304,21 +299,7 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { poo
         rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: authedRateLimitKey },
       },
     },
-    async (request, reply) => {
-      if (!isAdmin(request.user!.telegramId)) {
-        return reply.status(403).send({ error: 'Admin only' })
-      }
-      const { id } = request.params as { id: string }
-      try {
-        await sng.cancelSng(pool, id)
-        return { ok: true }
-      } catch (e) {
-        if (e instanceof SngError) {
-          return reply.status(409).send({ error: e.message, code: e.code })
-        }
-        throw e
-      }
-    },
+    async (_request, reply) => reply.status(403).send({ error: 'Admin only' }),
   )
 }
 

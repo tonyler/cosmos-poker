@@ -46,7 +46,7 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
         availableBalanceUatom: String(available),
         withdrawalsEnabled: appConfig.WITHDRAWALS_ENABLED,
         depositAddress: appConfig.DEPOSIT_ADDRESS,
-        isAdmin: appConfig.ADMIN_TELEGRAM_ID !== undefined && telegramId !== null && String(telegramId) === appConfig.ADMIN_TELEGRAM_ID,
+        isAdmin: false,
         activeGameId: activeGame,  // tableId/sngId if user is in a running game, else null
       }
     },

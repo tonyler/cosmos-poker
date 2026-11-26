@@ -29,7 +29,7 @@ export function App() {
 
   const [needsWallet, setNeedsWallet] = useState(false)
 
-  /** Signed in (Telegram or Keplr): load the player and open where they belong. */
+  /** Signed in: load the player and open where they belong. */
   const enter = useCallback(async (token: string, startParam: string | null) => {
     setToken(token)
     const me = await api.me(token)
@@ -74,29 +74,13 @@ export function App() {
       return
     }
 
-    // Production: in Telegram, sign in with Telegram; on the web, with Keplr.
+    // A session saved by an earlier visit skips Connect.
     ;(async () => {
       try {
-        const { retrieveLaunchParams, retrieveRawInitData } = await import('@telegram-apps/sdk-react')
-        let initDataRaw: string | undefined
-        try {
-          initDataRaw = retrieveRawInitData()
-        } catch {
-          initDataRaw = undefined
-        }
-        if (!initDataRaw) {
-          // The web app. A session saved by an earlier visit skips Connect.
-          const saved = savedSession.get()
-          if (saved && (await api.me(saved).then(() => true, () => false))) return await enter(saved, null)
-          savedSession.clear()
-          setNeedsWallet(true)
-          return
-        }
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const lp = retrieveLaunchParams() as any
-        const startParam: string | null = lp.tgWebAppStartParam ?? lp.startParam ?? null
-        const { token } = await api.session(initDataRaw)
-        await enter(token, startParam)
+        const saved = savedSession.get()
+        if (saved && (await api.me(saved).then(() => true, () => false))) return await enter(saved, null)
+        savedSession.clear()
+        setNeedsWallet(true)
       } catch (err) {
         setInitError(err instanceof Error ? err.message : 'Failed to initialize')
       }

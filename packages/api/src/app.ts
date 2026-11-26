@@ -56,7 +56,6 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
         // Never log these — they are credentials
         paths: [
           'req.headers.authorization',
-          'body.initData',
           'body.token',
           '*.botToken',
         ],
@@ -115,7 +114,6 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
     streetTransitionMs: extras?.streetTransitionMs ?? config.STREET_TRANSITION_MS,
     showdownTransitionMs: extras?.showdownTransitionMs ?? config.SHOWDOWN_TRANSITION_MS,
     publishEvent: config.NODE_ENV !== 'test' ? publishEvent : undefined,
-    adminTelegramId: config.ADMIN_TELEGRAM_ID,
     freePlay: config.FREE_PLAY,
   })
   await fastify.register(withdrawalRoutes, {
