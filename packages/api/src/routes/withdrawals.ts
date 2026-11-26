@@ -5,7 +5,6 @@ import { authenticate, authedRateLimitKey } from '../plugins/auth.js'
 import { requestWithdrawal, WithdrawalError } from '@poker/chain'
 import type { WithdrawalRow } from '@poker/chain'
 import { hasFreshSolvency } from '../solvency-cron.js'
-import { hasWithdrawnToday, recordWithdrawal } from '../daily-withdrawal-limit.js'
 
 const createSchema = z.object({
   amountUatom: z.string().regex(/^\d+$/, 'must be a decimal integer string'),
@@ -38,7 +37,7 @@ export const withdrawalRoutes: FastifyPluginAsync<{
   maxSolvencyAgeMs: number
 }> = async (fastify, opts) => {
   const { pool, bech32Prefix, minWithdrawalUatom, withdrawalFeeUatom, maxPendingPerUser, enabled, maxSolvencyAgeMs } = opts
-  const withdrawalConfig = { minWithdrawalUatom, withdrawalFeeUatom, maxPendingPerUser, bech32Prefix }
+  const withdrawalConfig = { minWithdrawalUatom, withdrawalFeeUatom, maxPendingPerUser, bech32Prefix, maxPerDay: 1 }
   const rateLimit = { max: 5, timeWindow: '1 minute', keyGenerator: authedRateLimitKey }
 
   fastify.post(
@@ -54,17 +53,14 @@ export const withdrawalRoutes: FastifyPluginAsync<{
       }
       const { amountUatom, toAddress, idempotencyKey } = createSchema.parse(request.body)
       const userId = request.user!.id
-      if (hasWithdrawnToday(userId)) {
-        return reply.status(429).send({ error: 'You can only withdraw once per day', code: 'DAILY_LIMIT_REACHED' })
-      }
       try {
         const w = await requestWithdrawal(pool, userId, BigInt(amountUatom), toAddress, withdrawalConfig, idempotencyKey)
-        recordWithdrawal(userId)
         return reply.status(201).send(serializeWithdrawal(w))
       } catch (e) {
         if (e instanceof WithdrawalError) {
           const status =
-            e.code === 'INSUFFICIENT_BALANCE' ? 402
+            e.code === 'DAILY_LIMIT_REACHED' ? 429
+            : e.code === 'INSUFFICIENT_BALANCE' ? 402
             : e.code === 'INVALID_ADDRESS' || e.code === 'WRONG_PREFIX' || e.code === 'NOT_OWN_WALLET' ? 400
             : 409
           return reply.status(status).send({ error: e.message, code: e.code })

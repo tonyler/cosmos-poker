@@ -12,6 +12,8 @@ export interface RequestWithdrawalConfig {
   maxPendingPerUser: number
   /** Bech32 prefix the destination address must use. Default: 'cosmos'. */
   bech32Prefix?: string
+  /** Withdrawals a user may request per UTC day. Unset: no limit (internal tooling). */
+  maxPerDay?: number
 }
 
 export class WithdrawalError extends Error {
@@ -23,7 +25,8 @@ export class WithdrawalError extends Error {
       | 'WRONG_PREFIX'
       | 'INSUFFICIENT_BALANCE'
       | 'TOO_MANY_PENDING'
-      | 'NOT_OWN_WALLET',
+      | 'NOT_OWN_WALLET'
+      | 'DAILY_LIMIT_REACHED',
   ) {
     super(message)
     this.name = 'WithdrawalError'
@@ -97,6 +100,19 @@ export async function requestWithdrawal(
         )
         if (owner?.wallet_address && owner.wallet_address !== toAddress) {
           throw new WithdrawalError('Withdrawals go back to your connected wallet', 'NOT_OWN_WALLET')
+        }
+
+        // One per UTC day. Inside this SERIALIZABLE transaction, two requests
+        // at the same moment can't both pass: one is retried and sees the other.
+        if (config.maxPerDay !== undefined) {
+          const { rows: [today] } = await client.query<{ cnt: string }>(
+            `SELECT COUNT(*) AS cnt FROM withdrawals
+             WHERE user_id = $1 AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`,
+            [userId],
+          )
+          if (Number(today.cnt) >= config.maxPerDay) {
+            throw new WithdrawalError('You can only withdraw once per day', 'DAILY_LIMIT_REACHED')
+          }
         }
 
         // 1. Count in-flight withdrawals for this user
