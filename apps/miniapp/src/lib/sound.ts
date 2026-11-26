@@ -63,13 +63,22 @@ class PokerSound {
   unlock = async () => {
     try {
       if (!this.context) {
-        this.context = new AudioContext()
-        const alerts = this.context.createGain()
-        const table = this.context.createGain()
+        const AudioContextClass = window.AudioContext ??
+          (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+        if (!AudioContextClass) return
+        const context = new AudioContextClass()
+        const alerts = context.createGain()
+        const table = context.createGain()
+        this.context = context
         this.buses = { alerts, table }
         for (const group of ['alerts', 'table'] as const) {
           this.buses[group].gain.value = this.preferences[group] ? 1 : 0
-          this.buses[group].connect(this.context.destination)
+          this.buses[group].connect(context.destination)
+        }
+        if (context.state === 'running') {
+          this.preload()
+          window.dispatchEvent(new Event('poker-audio-ready'))
+          return
         }
       }
       const context = this.context

@@ -23,7 +23,7 @@ export interface SngRouteOpts {
   pool: Pool
   /** If present, called after assignSeats when an SNG transitions to 'running'. */
   onSngStarted?: OnSngStarted
-  /** Turn timeout forwarded to the table engine (ms). Default: 30 000. */
+  /** Turn timeout forwarded to the table engine (ms). */
   turnTimeoutMs?: number
   streetTransitionMs?: number
   showdownTransitionMs?: number
@@ -71,7 +71,7 @@ function toSngInfo(detail: Awaited<ReturnType<typeof sng.getSng>>, userId: strin
   }
 }
 
-export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { pool, onSngStarted, turnTimeoutMs = 30_000, streetTransitionMs = 1_000, showdownTransitionMs = 2_500, publishEvent, freePlay = false }) => {
+export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { pool, onSngStarted, turnTimeoutMs = 45_000, streetTransitionMs = 1_000, showdownTransitionMs = 2_500, publishEvent, freePlay = false }) => {
   // Tournaments move on their own: start on time, seat each round, pay out.
   let ticking = false
   const tick = async () => {

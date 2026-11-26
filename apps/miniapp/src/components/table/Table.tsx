@@ -1,6 +1,6 @@
 import { useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { MotionConfig, useReducedMotion } from 'framer-motion'
-import type { ActionType, ClientView, WsStatus } from '../../types.js'
+import type { ActionType, ClientPlayerView, ClientView, WsStatus } from '../../types.js'
 import { Seat, type SeatCue } from './Seat.js'
 import { CommunityCards } from './CommunityCards.js'
 import { ActionBar } from './ActionBar.js'
@@ -8,7 +8,7 @@ import { BlindIndicator } from './BlindIndicator.js'
 import { SoundSettings } from './SoundSettings.js'
 import { GameLog } from './GameLog.js'
 import { BetSpots, Flights, Pot } from './MotionLayer.js'
-import { buildCue, emptyCue, type Cue } from './director.js'
+import { buildCue, emptyCue } from './director.js'
 import { boardYPercent, makeGeometry, seatPercents } from './geometry.js'
 import { useStore } from '../../store/index.js'
 import { T } from '../../lib/tokens.js'
@@ -43,13 +43,24 @@ function useSize<E extends HTMLElement>() {
   return [ref, size] as const
 }
 
-/** The director's cue for each new frame, computed once per frame. */
-function useCue(view: ClientView): Cue {
+function isBusted(player: ClientPlayerView): boolean {
+  return player.status === 'eliminated' && player.finishPlace !== 1
+}
+
+/** The director's cue and any seats to keep until its pot award lands. */
+function useFrame(view: ClientView) {
   const prev = useRef<ClientView | null>(null)
   const id = useRef(0)
-  const cue = useMemo(() => (prev.current === view ? emptyCue(id.current) : buildCue(prev.current, view, ++id.current)), [view])
+  const frame = useMemo(() => {
+    const previous = prev.current
+    const cue = previous === view ? emptyCue(id.current) : buildCue(previous, view, ++id.current)
+    const busted = cue.potLeave === null ? [] : view.players.filter((player) =>
+      isBusted(player) && previous?.players.some((before) => before.userId === player.userId && !isBusted(before)),
+    ).map((player) => player.userId)
+    return { cue, busted }
+  }, [view])
   useEffect(() => { prev.current = view }, [view])
-  return cue
+  return frame
 }
 
 export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfterBust, onBack, onSoundPreferenceChange }: TableProps) {
@@ -64,7 +75,19 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
   const [feltRef, size] = useSize<HTMLDivElement>()
   const seats = useMemo(() => seatPercents(view.players, view.myUserId), [view.players, view.myUserId])
   const geo = useMemo(() => makeGeometry(size.width, size.height, seats, view.players.length, view.myUserId), [size, seats, view.players.length, view.myUserId])
-  const cue = useCue(view)
+  const { cue, busted } = useFrame(view)
+  const reduceMotion = useReducedMotion()
+  const handKey = `${view.sngId}:${view.handNumber}`
+  const [bustHold, setBustHold] = useState<{ handKey: string; userIds: string[]; delay: number } | null>(null)
+  useLayoutEffect(() => {
+    if (!reduceMotion && busted.length) setBustHold({ handKey, userIds: busted, delay: cue.end })
+  }, [busted, reduceMotion, handKey, cue.end])
+  useEffect(() => {
+    if (!bustHold) return
+    const id = setTimeout(() => setBustHold(null), bustHold.delay)
+    return () => clearTimeout(id)
+  }, [bustHold])
+  const heldBusts = !reduceMotion && bustHold?.handKey === handKey ? bustHold.userIds : []
 
   const awards = view.roundAwards ?? []
   const winnerIds = useMemo(() => new Set(awards.map((a) => a.userId)), [awards])
@@ -81,7 +104,6 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
   }, [showdownActive, handAwardsHandNumber, view.transitionEndsAt, settleAt, clearHandAwardsForHand])
 
   // Don't offer actions on cards I haven't seen yet: hold the bar while mine are dealt.
-  const reduceMotion = useReducedMotion()
   const [dealing, setDealing] = useState(false)
   useEffect(() => {
     if (reduceMotion || !cue.newHand || !cue.myCardsFlip) {
@@ -225,6 +247,7 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
           <BetSpots view={view} cue={cue} geo={geo} />
 
           {view.players.map((player) => {
+            if (isBusted(player) && !heldBusts.includes(player.userId)) return null
             const pos = seats.get(player.userId)
             if (!pos) return null
             const isMe = player.userId === view.myUserId

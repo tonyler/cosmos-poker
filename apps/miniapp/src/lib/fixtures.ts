@@ -103,11 +103,11 @@ export const MOCK_VIEW: ClientView = {
     smallBlind: 50,
     bigBlind: 100,
     ante: 0,
-    durationMs: 300000,
+    durationMs: 600000,
   },
   buttonSeat: 1,
   levelEndsAt: NOW + 240000,
-  turnTimeoutMs: 30000,
+  turnTimeoutMs: 45000,
   status: 'running',
   finishPlacements: [
     { userId: 'usr_006', place: 6 },

@@ -67,7 +67,7 @@ echo "[start] Starting API…"
   NODE_ENV="${NODE_ENV:-development}" \
   LOG_LEVEL="${LOG_LEVEL:-info}" \
   GATEWAY_MGMT_URL="${GATEWAY_MGMT_URL:-http://127.0.0.1:4001}" \
-  TURN_TIMEOUT_MS="${TURN_TIMEOUT_MS:-30000}" \
+  TURN_TIMEOUT_MS="${TURN_TIMEOUT_MS:-45000}" \
   WITHDRAWALS_ENABLED="$WITHDRAWALS_ENABLED" \
   "../../node_modules/.bin/tsx" src/server.ts) &
 API_PID=$!

@@ -61,8 +61,6 @@ export const T = {
   greenEdge:    '#047857',
   red:          '#dc2626',
   redEdge:      '#991b1b',
-  redPrimed:    '#7f1d1d',
-  redPrimedTxt: '#fca5a5',
   amber:        '#f59e0b',
   amberEdge:    '#b45309',
   amberText:    '#1c1202',

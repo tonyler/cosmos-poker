@@ -53,7 +53,6 @@ try {
         const b = s.page.getByTestId(id)
         if (await b.count()) {
           await b.click()
-          if (id === 'action-fold') await b.click() // fold needs a confirm tap
           console.log(`  ${s.user.first_name}: ${id.slice(7)}`)
           acted = true
           actions++

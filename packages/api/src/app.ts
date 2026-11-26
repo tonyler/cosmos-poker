@@ -39,7 +39,7 @@ import type { Config } from './config.js'
 export interface AppExtras {
   /** Called by the gateway integration when an SNG fills and needs a live room. */
   onSngStarted?: OnSngStarted
-  /** Turn timeout (ms) forwarded to the table engine. Default: 30 000. */
+  /** Turn timeout (ms) forwarded to the table engine. */
   turnTimeoutMs?: number
   streetTransitionMs?: number
   showdownTransitionMs?: number

@@ -44,7 +44,7 @@ fake users. See `sandbox/README.md`.
 | `NODE_ENV` | API | no | development / test / production |
 | `LOG_LEVEL` | API, Gateway | no | trace / debug / info / warn / error / silent. Default info |
 | `GATEWAY_MGMT_URL` | API | no | Default `http://127.0.0.1:4001` |
-| `TURN_TIMEOUT_MS` | API | no | Player action timeout in ms. Default 30 000 |
+| `TURN_TIMEOUT_MS` | API | no | Player action timeout in ms. Default 45 000 |
 | `GATEWAY_WS_PORT` | Gateway | no | Default 4000 |
 | `GATEWAY_MGMT_PORT` | Gateway | no | Default 4001 |
 

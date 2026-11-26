@@ -137,7 +137,7 @@ sandbox/sb run sandbox/scenarios/keplr.ts
 ```
 
 Action buttons have `data-testid="action-<fold|check|call|bet|raise>"`. Fold
-needs two taps (the second one confirms).
+sends the action with one tap.
 
 ## Known limits
 
@@ -148,5 +148,5 @@ needs two taps (the second one confirms).
 - Wallet sign-in is rate-limited to 10 a minute per address.
 - Database suites use Docker by default; `sb test --all` (or `TEST_PG_URL` /
   `TEST_REDIS_URL`, see `scripts/test-stack.ts`) runs them without it.
-- Chips and blinds come from the default template in `migrations/001_schema.sql`
-  (the same as production): 1500 chips, 10/20 blinds, 3-minute levels.
+- The sandbox uses the production blind schedule: 1500 starting chips, 10/20
+  opening blinds, and 10-minute levels.

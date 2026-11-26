@@ -82,3 +82,28 @@ describe('live table audio', () => {
     expect(play.mock.calls).toEqual([['turn', 'alerts'], ['turn', 'alerts']])
   })
 })
+
+it('announces audio readiness when a prefixed browser context starts out running', async () => {
+  const ready = vi.fn()
+  window.addEventListener('poker-audio-ready', ready)
+  vi.stubGlobal('AudioContext', undefined)
+  vi.stubGlobal('webkitAudioContext', class {
+    state = 'running'
+    destination = {}
+    createGain() {
+      return { gain: { value: 0 }, connect: vi.fn() }
+    }
+  })
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('No audio files in jsdom')))
+  vi.resetModules()
+
+  try {
+    const { pokerSound: freshSound } = await import('../src/lib/sound.js')
+    await freshSound.unlock()
+    await freshSound.unlock()
+    expect(ready).toHaveBeenCalledTimes(1)
+  } finally {
+    window.removeEventListener('poker-audio-ready', ready)
+    vi.unstubAllGlobals()
+  }
+})

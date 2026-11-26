@@ -118,7 +118,7 @@ describe('ActionBar', () => {
     expect(screen.getByRole('button', { name: /^Raise by 700/ })).toBeInTheDocument()
   })
 
-  it('shows pending state immediately after action and re-enables on new seq', () => {
+  it('sends fold on the first click and re-enables actions on new seq', () => {
     const view = makeView([{ action: 'fold' }, { action: 'check' }])
     const onAction = vi.fn(() => true)
     const { rerender } = render(
@@ -126,7 +126,7 @@ describe('ActionBar', () => {
     )
 
     fireEvent.click(screen.getByTestId('action-fold'))
-    fireEvent.click(screen.getByTestId('action-fold'))
+    expect(onAction.mock.calls).toEqual([['fold', undefined]])
     expect(screen.queryByTestId('action-fold')).not.toBeInTheDocument()
     expect(screen.getByText('Action sent…')).toBeInTheDocument()
 

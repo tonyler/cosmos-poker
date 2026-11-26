@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from 'vitest'
-import { render } from '@testing-library/react'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import { act, fireEvent, render } from '@testing-library/react'
 import { Seat } from '../src/components/table/Seat.js'
+import { Table } from '../src/components/table/Table.js'
 import { ActionBar } from '../src/components/table/ActionBar.js'
 import { CommunityCards } from '../src/components/table/CommunityCards.js'
 import { Pot } from '../src/components/table/MotionLayer.js'
@@ -56,6 +57,127 @@ function makePlayer(overrides: Partial<ClientPlayerView> = {}): ClientPlayerView
     ...overrides,
   }
 }
+
+describe('Table seating', () => {
+  it.each([2, 3, 4, 5, 6, 7])('lays out %i seats clockwise in game order from my seat', (count) => {
+    const players = Array.from({ length: count }, (_, i) =>
+      makePlayer({ userId: `player-${i}`, seatIndex: i * 2 }),
+    )
+    const myIndex = 1
+    const seats = seatPercents([...players].reverse(), players[myIndex]!.userId)
+    const gameOrder = [...players.slice(myIndex), ...players.slice(0, myIndex)]
+    const hero = seats.get(gameOrder[0]!.userId)!
+    expect(hero.x).toBe(50)
+    expect(hero.y).toBeGreaterThan(70)
+
+    const angles = gameOrder.map(({ userId }) => {
+      const { x, y } = seats.get(userId)!
+      // Zero is straight down. Screen coordinates increase down and right.
+      return (Math.atan2(50 - x, y - 46) + 2 * Math.PI) % (2 * Math.PI)
+    })
+    expect(angles).toEqual([...angles].sort((a, b) => a - b))
+    expect(new Set(angles).size).toBe(count)
+  })
+})
+
+describe('Folded cards', () => {
+  const folded = makePlayer({ status: 'folded' })
+  const view = makeView({ myHoleCards: ['Ah', 'Td'], actingUserId: 'opponent' })
+  const heroSeat = (snapshot: ClientView) => <Seat player={folded} isMe view={snapshot} nameMap={{}} />
+
+  it('shows my folded cards while I hover over my avatar', () => {
+    const { getByRole, queryByRole } = render(heroSeat(view))
+    const avatar = getByRole('button', { name: 'View folded cards' })
+    expect(queryByRole('img', { name: 'Ah' })).not.toBeInTheDocument()
+    const mouseOver = Object.assign(new MouseEvent('pointerover', { bubbles: true }), { pointerType: 'mouse' })
+    fireEvent(avatar, mouseOver)
+    expect(getByRole('img', { name: 'Ah' })).toBeVisible()
+    expect(getByRole('img', { name: 'Td' })).toBeVisible()
+    fireEvent.pointerOut(avatar)
+    expect(queryByRole('img', { name: 'Ah' })).not.toBeInTheDocument()
+  })
+
+  it('toggles the preview by tapping and clears it between hands', () => {
+    const { getByRole, queryByRole, rerender } = render(heroSeat(view))
+    const avatar = getByRole('button', { name: 'View folded cards' })
+    fireEvent.click(avatar)
+    expect(avatar).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(avatar)
+    expect(queryByRole('img', { name: 'Ah' })).not.toBeInTheDocument()
+    fireEvent.click(avatar)
+    rerender(heroSeat({ ...view, handNumber: view.handNumber + 1, myHoleCards: ['Qs', '3c'] }))
+    expect(avatar).toHaveAttribute('aria-expanded', 'false')
+    expect(queryByRole('img', { name: 'Qs' })).not.toBeInTheDocument()
+  })
+
+  it('does not offer a preview on an opponent’s folded seat', () => {
+    const { queryByRole } = render(
+      <Seat player={{ ...folded, userId: 'opponent' }} isMe={false} view={view} nameMap={{}} />,
+    )
+    expect(queryByRole('button', { name: 'View folded cards' })).not.toBeInTheDocument()
+    expect(queryByRole('img', { name: 'Ah' })).not.toBeInTheDocument()
+  })
+})
+
+describe('Eliminated seats', () => {
+  const hero = makePlayer()
+  const opponent = makePlayer({ userId: 'opponent', seatIndex: 1 })
+  const alreadyOut = makePlayer({ userId: 'already-out', seatIndex: 2, status: 'eliminated', finishPlace: 3 })
+  const table = (view: ClientView) => (
+    <Table
+      view={view}
+      wsStatus="connected"
+      nameMap={{ [hero.userId]: 'Hero', opponent: 'Opponent', 'already-out': 'Earlier bust' }}
+      photoMap={{}}
+      onAction={() => true}
+      onExitAfterBust={() => {}}
+      onSoundPreferenceChange={() => {}}
+    />
+  )
+
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it('removes a newly eliminated seat after the pot award, even when the snapshot repeats', () => {
+    vi.useFakeTimers()
+    const initial = makeView({ players: [hero, opponent, alreadyOut], actingUserId: null })
+    const { queryByText, getByText, rerender } = render(table(initial))
+    expect(queryByText('Earlier bust')).not.toBeInTheDocument()
+
+    const result = makeView({
+      ...initial,
+      players: [hero, { ...opponent, status: 'eliminated', finishPlace: 2 }, alreadyOut],
+      roundAwards: [{ userId: hero.userId, amount: 500 }],
+    })
+    rerender(table(result))
+    expect(getByText('Opponent')).toBeInTheDocument()
+    rerender(table({ ...result }))
+    act(() => vi.advanceTimersByTime(2_000))
+    expect(queryByText('Opponent')).not.toBeInTheDocument()
+    expect(getByText('Hero')).toBeInTheDocument()
+  })
+
+  it('keeps the winner and the eliminated viewer’s lobby button on a finished snapshot', () => {
+    const view = makeView({
+      players: [
+        { ...hero, status: 'eliminated', finishPlace: 2 },
+        { ...opponent, status: 'eliminated', finishPlace: 1 },
+      ],
+      actingUserId: null,
+      status: 'finished',
+    })
+    const { getByText, getByRole, queryByText } = render(table(view))
+    expect(queryByText('Hero')).not.toBeInTheDocument()
+    expect(getByText('Opponent')).toBeInTheDocument()
+    expect(getByRole('button', { name: 'Back to lobby' })).toBeInTheDocument()
+  })
+})
 
 describe('Table components - no ATOM branding', () => {
   it('includes current-street bets in the displayed pot', () => {

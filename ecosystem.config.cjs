@@ -70,7 +70,7 @@ const apps = [
         PORT: '3006',
         HOST: '0.0.0.0',
         GATEWAY_MGMT_URL: 'http://127.0.0.1:4007',
-        TURN_TIMEOUT_MS: '10000',
+        TURN_TIMEOUT_MS: '45000',
         SHOWDOWN_TRANSITION_MS: '2500',
       },
     },

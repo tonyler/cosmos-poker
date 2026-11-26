@@ -17,7 +17,7 @@ const schema = z.object({
    */
   GATEWAY_MGMT_URL: z.string().default('http://127.0.0.1:4001'),
   /** Turn timeout forwarded to the table engine (ms). */
-  TURN_TIMEOUT_MS: z.coerce.number().int().default(30_000),
+  TURN_TIMEOUT_MS: z.coerce.number().int().default(45_000),
   /** Brief server-owned pause after each street is dealt. */
   STREET_TRANSITION_MS: z.coerce.number().int().nonnegative().default(1_000),
   /** Server-owned result display time before the next hand begins. */

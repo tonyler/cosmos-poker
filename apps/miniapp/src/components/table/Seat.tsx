@@ -1,5 +1,7 @@
+import { useId, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import type { ClientPlayerView, ClientView, RevealedHand } from '../../types.js'
+import { CardFace } from '../ui/Card.js'
 import { FlippingCard } from '../ui/FlippingCard.js'
 import { AnimatedNumber } from '../ui/AnimatedNumber.js'
 import { TimerRing } from './TimerRing.js'
@@ -83,6 +85,11 @@ export function Seat({ player, isMe, view, nameMap, photoUrl = null, revealedHan
   const isActing = view.actingUserId === player.userId
   const out = player.status === 'eliminated' && player.finishPlace !== 1
   const folded = player.status === 'folded'
+  const hand = `${view.sngId}:${view.handNumber}`
+  const cardsId = useId()
+  const [peek, setPeek] = useState<{ hand: string; mode: 'hover' | 'pinned' } | null>(null)
+  const canPeek = isMe && folded && view.myHoleCards.length > 0
+  const peekMode = canPeek && peek?.hand === hand ? peek.mode : null
   const showdown = Boolean(view.revealedHands?.length)
   const emphasisMs = cue.emphasis ?? 0
   const box = isMe ? MY_SEAT_BOX : SEAT_BOX
@@ -101,6 +108,29 @@ export function Seat({ player, isMe, view, nameMap, photoUrl = null, revealedHan
     dim: settled && Boolean(revealedHand) && (!isWinner || !best.has(card)),
     emphasisMs,
   })
+  const avatar = (
+    <span style={{
+      width: AVATAR,
+      height: AVATAR,
+      borderRadius: '50%',
+      background: isMe ? 'linear-gradient(135deg, #7c3aed 0%, #4338ca 100%)' : medallionGradient(player.userId),
+      boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.3), 0 2px 6px rgba(0,0,0,0.45)',
+      border: `1px solid ${T.highlightEdge}`,
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      fontSize: 12,
+      fontWeight: 700,
+      letterSpacing: '0.02em',
+      color: T.textPrimary,
+      fontFamily: T.sans,
+      overflow: 'hidden',
+    }}>
+      {photoUrl ? (
+        <img src={photoUrl} alt={name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={e => { (e.target as HTMLImageElement).style.display = 'none' }} />
+      ) : initials(name)}
+    </span>
+  )
 
   return (
     <div
@@ -115,7 +145,7 @@ export function Seat({ player, isMe, view, nameMap, photoUrl = null, revealedHan
         alignItems: 'center',
         gap: 2,
         padding: '6px 6px 0',
-        opacity: out ? 0.4 : folded ? 0.55 : 1,
+        opacity: out ? 0.4 : folded && !peekMode ? 0.55 : 1,
         transition: `opacity 0.25s ease ${emphasisMs}ms`,
         background: isWinner ? T.seatWinnerBg : isActing ? T.seatActingBg : isMe ? T.seatMeBg : T.seatBg,
         border: isWinner
@@ -139,27 +169,30 @@ export function Seat({ player, isMe, view, nameMap, photoUrl = null, revealedHan
             <TimerRing deadline={view.actingDeadline} timeoutMs={view.turnTimeoutMs} size={RING} showSeconds={false} />
           </div>
         )}
-        <div style={{
-          width: AVATAR,
-          height: AVATAR,
-          borderRadius: '50%',
-          background: isMe ? 'linear-gradient(135deg, #7c3aed 0%, #4338ca 100%)' : medallionGradient(player.userId),
-          boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.3), 0 2px 6px rgba(0,0,0,0.45)',
-          border: `1px solid ${T.highlightEdge}`,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          fontSize: 12,
-          fontWeight: 700,
-          letterSpacing: '0.02em',
-          color: T.textPrimary,
-          fontFamily: T.sans,
-          overflow: 'hidden',
-        }}>
-          {photoUrl ? (
-            <img src={photoUrl} alt={name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={e => { (e.target as HTMLImageElement).style.display = 'none' }} />
-          ) : initials(name)}
-        </div>
+        {canPeek ? (
+          <button
+            type="button"
+            aria-label="View folded cards"
+            title="View folded cards"
+            aria-controls={cardsId}
+            aria-expanded={Boolean(peekMode)}
+            onPointerEnter={(event) => {
+              if (event.pointerType === 'mouse' && peekMode !== 'pinned') setPeek({ hand, mode: 'hover' })
+            }}
+            onPointerLeave={() => { if (peekMode === 'hover') setPeek(null) }}
+            onClick={() => setPeek(peekMode === 'pinned' ? null : { hand, mode: 'pinned' })}
+            onBlur={() => setPeek(null)}
+            onKeyDown={(event) => { if (event.key === 'Escape') setPeek(null) }}
+            style={{
+              width: RING, height: RING, padding: 0, flexShrink: 0,
+              borderRadius: '50%', border: `1px solid ${T.borderStrong}`,
+              background: peekMode ? T.bgPurple : 'transparent',
+              display: 'grid', placeItems: 'center', cursor: 'pointer',
+            }}
+          >
+            {avatar}
+          </button>
+        ) : avatar}
 
         {/* Opponent's two hole cards fanned beside the medallion */}
         <AnimatePresence>
@@ -258,23 +291,25 @@ export function Seat({ player, isMe, view, nameMap, photoUrl = null, revealedHan
 
       {/* Hero's fanned hole cards */}
       {isMe && (
-        <div style={{ marginTop: 6, display: 'flex', gap: 4, height: 74, alignItems: 'center', justifyContent: 'center' }}>
-          <AnimatePresence>
-            {myCards.map((card, i) => (
-              <motion.div
-                key={`${view.handNumber}-${i}`}
-                exit={mucked}
-                style={{ transform: `rotate(${i === 0 ? -3.5 : 3.5}deg)` }}
-              >
-                <FlippingCard
-                  card={card}
-                  size="md"
-                  {...(cue.dealt ? { appearMs: cue.dealt[i], flipMs: cue.flip ?? cue.dealt[1], from: { x: 0, y: -12 } } : {})}
-                  {...emphasis(card)}
-                />
-              </motion.div>
-            ))}
-          </AnimatePresence>
+        <div id={cardsId} style={{ marginTop: 6, display: 'flex', gap: 4, height: 74, alignItems: 'center', justifyContent: 'center' }}>
+          {peekMode ? view.myHoleCards.map((card) => <CardFace key={card} card={card} size="md" />) : (
+            <AnimatePresence>
+              {myCards.map((card, i) => (
+                <motion.div
+                  key={`${view.handNumber}-${i}`}
+                  exit={mucked}
+                  style={{ transform: `rotate(${i === 0 ? -3.5 : 3.5}deg)` }}
+                >
+                  <FlippingCard
+                    card={card}
+                    size="md"
+                    {...(cue.dealt ? { appearMs: cue.dealt[i], flipMs: cue.flip ?? cue.dealt[1], from: { x: 0, y: -12 } } : {})}
+                    {...emphasis(card)}
+                  />
+                </motion.div>
+              ))}
+            </AnimatePresence>
+          )}
         </div>
       )}
 
