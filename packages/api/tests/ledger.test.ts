@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { inject } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import * as ledger from '@poker/ledger'
-import { buildTestApp, login } from './helpers.js'
+import { buildTestApp, login, userOf } from './helpers.js'
 
 let app: FastifyInstance
 let tid = 400_000
@@ -49,8 +49,8 @@ describe('GET /api/ledger', () => {
     const tokenA = await login(app, idA)
     await login(app, idB) // register user B
 
-    const userA = await ledger.getUserByTelegramId(BigInt(idA))
-    const userB = await ledger.getUserByTelegramId(BigInt(idB))
+    const userA = await userOf(idA)
+    const userB = await userOf(idB)
 
     // Seed 3 entries for A and 2 for B
     await seedEntries(userA!.id, 3, `iso-a-${idA}`)
@@ -76,7 +76,7 @@ describe('GET /api/ledger', () => {
   it('id and amountUatom are strings (never JSON numbers)', async () => {
     const id = nextTid()
     const token = await login(app, id)
-    const user = await ledger.getUserByTelegramId(BigInt(id))
+    const user = await userOf(id)
     await seedEntries(user!.id, 1, `str-${id}`)
 
     const res = await app.inject({
@@ -99,7 +99,7 @@ describe('GET /api/ledger', () => {
   it('keyset pagination returns every entry exactly once', async () => {
     const id = nextTid()
     const token = await login(app, id)
-    const user = await ledger.getUserByTelegramId(BigInt(id))
+    const user = await userOf(id)
 
     // Seed 12 entries; pagination limit = 5 → pages of 5, 5, 2
     await seedEntries(user!.id, 12, `page-${id}`)
@@ -134,7 +134,7 @@ describe('GET /api/ledger', () => {
   it('respects the limit query param', async () => {
     const id = nextTid()
     const token = await login(app, id)
-    const user = await ledger.getUserByTelegramId(BigInt(id))
+    const user = await userOf(id)
     await seedEntries(user!.id, 5, `lim-${id}`)
 
     const res = await app.inject({

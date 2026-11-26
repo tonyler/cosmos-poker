@@ -1,9 +1,9 @@
-# sandbox/: run and test the whole app without Docker or Telegram
+# sandbox/: run and test the whole app without Docker or a real wallet
 
 A self-contained harness that boots the real stack (Postgres, Redis, migrations,
-gateway, API, free-table bots, and the built miniapp) on one machine. It also
-fakes the Telegram client so you can open the app as any test user in a
-browser or a headless Playwright script.
+gateway, API, free-table bots, and the built web app) on one machine. It also
+gives every test user a fake wallet, so you can open the app as any of them in
+a browser or a headless Playwright script.
 
 It exists so an agent (Claude, working from a chat UI) can change the code, then
 run the app and check the result itself: screenshots, API calls, logs, and
@@ -18,7 +18,7 @@ sandbox/sb shot alice --text          # screenshot the app as Alice, print scree
 sandbox/sb down
 ```
 
-Open `http://localhost:8088/` for the fake-Telegram launcher (pick a user).
+Open `http://localhost:8088/` for the launcher (pick a user).
 
 ## What runs where
 
@@ -36,15 +36,16 @@ All ports and settings are in `env.sandbox`. Put overrides (for example
 gitignored. Runtime state (DB, logs, UI build, screenshots, cached tokens) is
 in `sandbox/.data/`, also gitignored.
 
-## How the fake Telegram login works
+## How the fake wallet login works
 
 - Each fake user (`alice`, `bob`, `carol`, … in `lib/users.ts`, or any numeric
-  id) gets initData signed with the sandbox's fake bot token, exactly like
-  Telegram signs it (`lib/initdata.ts`).
-- `/sandbox/login?as=alice[&start=<sngId>]` redirects to
-  `/poker/#tgWebAppData=…`. The `@telegram-apps` SDK reads that, and the app
-  runs its normal production login (`POST /api/session`). No app code is
-  bypassed or patched.
+  id) has a fixed wallet key (`lib/wallet.ts`), so a name is the same cosmos1…
+  address every run (`sb address alice`).
+- Sign-in is the real flow: the API hands out a challenge, the fake wallet
+  signs it the way Keplr's `signArbitrary` does, and `/api/session/wallet`
+  checks the signature. No app code is bypassed or patched.
+- `/sandbox/login?as=alice[&start=<sngId>]` signs in, saves the session where
+  the web app keeps it, and opens `/poker/` (with `?game=<sngId>`).
 - The miniapp is built with `vite build --mode sandbox`. That makes it a
   production build (no DEV mocks) whose API and WS URLs point at the front door.
   **After UI edits, run `sb build-ui`.**
@@ -125,9 +126,9 @@ http://localhost:8088/poker/api/admin with the `ADMIN_TOKEN` in `env.sandbox`.
 sandbox/sb run sandbox/scenarios/admin.ts
 ```
 
-`scenarios/keplr.ts` is the web app outside Telegram, with a stand-in for
+`scenarios/keplr.ts` is the web app with a stand-in for
 Keplr that signs with a real key: connect, deposit, a table shared with
-Telegram players, withdrawals locked to the wallet, a reload keeping the
+other players, withdrawals locked to the wallet, a reload keeping the
 session, and a Keplr account switch signing out. Open the web app yourself at
 http://localhost:8088/poker/ (with Keplr installed in that browser).
 
@@ -144,7 +145,7 @@ needs two taps (the second one confirms).
   avatars don't load, so screenshots use fallback fonts. Those failures are
   filtered out of the reported browser errors.
 - Chain services (deposit watcher, withdrawals) are off. Use `sb credit` to fund users.
-- `/api/session` is rate-limited to 10 logins per minute per Telegram account.
+- Wallet sign-in is rate-limited to 10 a minute per address.
 - Database suites use Docker by default; `sb test --all` (or `TEST_PG_URL` /
   `TEST_REDIS_URL`, see `scripts/test-stack.ts`) runs them without it.
 - Chips and blinds come from the default template in `migrations/001_schema.sql`

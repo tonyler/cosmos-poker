@@ -1,37 +1,11 @@
 import crypto from 'node:crypto'
+import { Secp256k1Wallet } from '@cosmjs/amino'
+import { toBase64 } from '@cosmjs/encoding'
 import type { FastifyInstance } from 'fastify'
 import { buildApp } from '../src/app.js'
 import { loadConfig, type Config } from '../src/config.js'
 
-// ─── initData signing ────────────────────────────────────────────────────────
-
-export const TEST_BOT_TOKEN = 'test:9999999999:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 export const TEST_DEPOSIT_ADDRESS = 'cosmos1testdeposit000000000000000000000'
-
-/** Build a properly HMAC-signed initData string. Never use a real bot token in tests. */
-export function signInitData(
-  fields: Record<string, string>,
-  token = TEST_BOT_TOKEN,
-): string {
-  const pairs = Object.entries(fields)
-    .filter(([k]) => k !== 'hash')
-    .sort(([a], [b]) => a.localeCompare(b))
-  const dataCheckString = pairs.map(([k, v]) => `${k}=${v}`).join('\n')
-  const secretKey = crypto.createHmac('sha256', 'WebAppData').update(token).digest()
-  const hash = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex')
-  const params = new URLSearchParams(fields)
-  params.set('hash', hash)
-  return params.toString()
-}
-
-/** Make fresh (non-expired) initData for a given Telegram user id. */
-export function makeInitData(telegramId: number, extra: Record<string, string> = {}): string {
-  return signInitData({
-    auth_date: String(Math.floor(Date.now() / 1000)),
-    user: JSON.stringify({ id: telegramId, first_name: 'Test' }),
-    ...extra,
-  })
-}
 
 // ─── App factory ─────────────────────────────────────────────────────────────
 
@@ -40,7 +14,6 @@ export function makeConfig(databaseUrl: string, redisUrl: string): Config {
   return loadConfig({
     DATABASE_URL: databaseUrl,
     REDIS_URL: redisUrl,
-    TELEGRAM_BOT_TOKEN: TEST_BOT_TOKEN,
     DEPOSIT_ADDRESS: TEST_DEPOSIT_ADDRESS,
     HOST: '127.0.0.1',
     NODE_ENV: 'test',
@@ -60,13 +33,35 @@ export async function buildTestApp(databaseUrl: string, redisUrl: string): Promi
 
 // ─── Session helper ───────────────────────────────────────────────────────────
 
-/** POST /api/session and return the token; throws if response is not 2xx. */
-export async function login(app: FastifyInstance, telegramId: number): Promise<string> {
-  const res = await app.inject({
-    method: 'POST',
-    url: '/api/session',
-    payload: { initData: makeInitData(telegramId) },
-  })
+/** A test player's wallet: a fixed key per number, so the same number is the
+ * same account. Signs like Keplr's signArbitrary (ADR-36). */
+export async function testWallet(n: number) {
+  const key = crypto.createHash('sha256').update(`poker-test-wallet:${n}`).digest()
+  const wallet = await Secp256k1Wallet.fromKey(new Uint8Array(key), 'cosmos')
+  const { address } = (await wallet.getAccounts())[0]!
+  const signArbitrary = async (message: string) => {
+    const { signature } = await wallet.signAmino(address, {
+      chain_id: '', account_number: '0', sequence: '0', fee: { gas: '0', amount: [] }, memo: '',
+      msgs: [{ type: 'sign/MsgSignData', value: { signer: address, data: toBase64(new TextEncoder().encode(message)) } }],
+    })
+    return { pubKey: signature.pub_key.value as string, signature: signature.signature }
+  }
+  return { address, signArbitrary }
+}
+
+/** Sign in with test wallet `n` and return the session token; throws if refused. */
+export async function login(app: FastifyInstance, n: number): Promise<string> {
+  const { address, signArbitrary } = await testWallet(n)
+  const challenge = await app.inject({ method: 'POST', url: '/api/session/wallet/challenge', payload: { address } })
+  if (challenge.statusCode !== 200) throw new Error(`login failed: ${challenge.statusCode} ${challenge.payload}`)
+  const { message } = JSON.parse(challenge.payload) as { message: string }
+  const res = await app.inject({ method: 'POST', url: '/api/session/wallet', payload: { address, ...(await signArbitrary(message)) } })
   if (res.statusCode !== 200) throw new Error(`login failed: ${res.statusCode} ${res.payload}`)
   return (JSON.parse(res.payload) as { token: string }).token
+}
+
+/** The account test wallet `n` signed in as. */
+export async function userOf(n: number) {
+  const ledger = await import('@poker/ledger')
+  return ledger.getUserByWalletAddress((await testWallet(n)).address)
 }

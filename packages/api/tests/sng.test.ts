@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { inject } from 'vitest'
 import pg from 'pg'
 import { buildApp } from '../src/app.js'
-import { makeConfig, login } from './helpers.js'
+import { makeConfig, login, testWallet, userOf } from './helpers.js'
 
 pg.types.setTypeParser(20, BigInt)
 
@@ -42,8 +42,9 @@ describe('POST /api/sngs/:id/register — gateway unreachable', () => {
     await pool.query(`DELETE FROM room_registry WHERE table_id = $1`, [SNG_ID])
     await pool.query(`DELETE FROM sngs WHERE id = $1`, [SNG_ID])
     await pool.query(`INSERT INTO sngs (id, template_id, status) VALUES ($1, $2, 'registering')`, [SNG_ID, TEMPLATE_ID])
-    await pool.query(`DELETE FROM ledger_entries WHERE user_id IN (SELECT id FROM users WHERE telegram_id IN ($1, $2))`, [TG_A, TG_B])
-    await pool.query(`DELETE FROM users WHERE telegram_id IN ($1, $2)`, [TG_A, TG_B])
+    const wallets = [(await testWallet(TG_A)).address, (await testWallet(TG_B)).address]
+    await pool.query(`DELETE FROM ledger_entries WHERE user_id IN (SELECT id FROM users WHERE wallet_address = ANY($1))`, [wallets])
+    await pool.query(`DELETE FROM users WHERE wallet_address = ANY($1)`, [wallets])
 
     // App with a gateway that always fails (down for a restart, say)
     const app = await buildApp(makeConfig(databaseUrl, redisUrl), {
@@ -56,8 +57,8 @@ describe('POST /api/sngs/:id/register — gateway unreachable', () => {
 
     // Fund both users directly (bypasses API since there is no funding endpoint in tests)
     const { rows: [{ id: houseId }] } = await pool.query(`SELECT id FROM users WHERE telegram_id = 0`)
-    const { rows: [{ id: userAId }] } = await pool.query(`SELECT id FROM users WHERE telegram_id = $1`, [TG_A])
-    const { rows: [{ id: userBId }] } = await pool.query(`SELECT id FROM users WHERE telegram_id = $1`, [TG_B])
+    const userAId = (await userOf(TG_A))!.id
+    const userBId = (await userOf(TG_B))!.id
     const fund = BUYIN + FEE + 1_000_000n  // buffer above buyin+fee
 
     for (const [uid, key] of [[userAId, 'lf:a'], [userBId, 'lf:b']] as const) {

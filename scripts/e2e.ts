@@ -23,7 +23,7 @@ import WebSocket from 'ws'
 import type { FastifyInstance } from 'fastify'
 
 import { buildApp } from '../packages/api/src/app.js'
-import { login, makeConfig } from '../packages/api/tests/helpers.js'
+import { login, makeConfig, testWallet } from '../packages/api/tests/helpers.js'
 import { Gateway, recoverRooms, silentLogger } from '@poker/gateway'
 import type { SngService } from '@poker/gateway'
 import { createSngService } from '@poker/sng'
@@ -37,11 +37,11 @@ const CREDIT_UATOM = 10_000_000n // 10 ATOM credit per user
 
 // ─── Low-level helpers ────────────────────────────────────────────────────────
 
-async function getUserId(pool: pg.Pool, telegramId: number): Promise<string> {
-  const { rows } = await pool.query<{ id: string }>(
-    'SELECT id FROM users WHERE telegram_id = $1', [String(telegramId)],
-  )
-  if (!rows[0]) throw new Error(`no user for telegram_id ${telegramId}`)
+/** The account test wallet `n` signed in as. */
+async function getUserId(pool: pg.Pool, n: number): Promise<string> {
+  const { address } = await testWallet(n)
+  const { rows } = await pool.query<{ id: string }>('SELECT id FROM users WHERE wallet_address = $1', [address])
+  if (!rows[0]) throw new Error(`no user for test wallet ${n}`)
   return rows[0].id
 }
 

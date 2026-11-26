@@ -1,7 +1,7 @@
 /**
  * Sandbox smoke test: proves the stack works end to end.
  *   1. API health (postgres + redis) through the front door
- *   2. real Telegram-style login for a dedicated smoke user + /api/me
+ *   2. real wallet sign-in for a dedicated smoke user + /api/me
  *   3. gateway WebSocket auth through the /poker/ws proxy
  *   4. headless browser opens the built miniapp as that user and renders the lobby
  *

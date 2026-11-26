@@ -62,7 +62,6 @@ echo "[start] Starting API…"
 (cd "$ROOT/packages/api" && \
   DATABASE_URL="$DATABASE_URL" \
   REDIS_URL="$REDIS_URL" \
-  TELEGRAM_BOT_TOKEN="$TELEGRAM_BOT_TOKEN" \
   DEPOSIT_ADDRESS="$DEPOSIT_ADDRESS" \
   PORT="${PORT:-3000}" \
   HOST="${HOST:-0.0.0.0}" \

@@ -1,13 +1,13 @@
 /**
- * Scripted API client for fake users. Logs in through the real
- * POST /api/session (signed initData) via the sandbox front door, and caches
- * session tokens in $SANDBOX_STATE/tokens.json because /api/session is
- * rate-limited to 10 logins/minute per IP.
+ * Scripted API client for fake users. Signs in through the real wallet flow
+ * (each fake user has a fixed key, see wallet.ts) via the sandbox front door,
+ * and caches session tokens in $SANDBOX_STATE/tokens.json because sign-in is
+ * rate-limited to 10 a minute per wallet.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { resolveUser, type FakeUser } from './users.js'
-import { signInitData } from './initdata.js'
+import { walletLogin } from './wallet.js'
 
 export const WEB = `http://127.0.0.1:${process.env.SANDBOX_WEB_PORT ?? 8088}`
 const STATE = process.env.SANDBOX_STATE ?? path.resolve(import.meta.dirname, '../.data')
@@ -29,11 +29,7 @@ async function http(method: string, p: string, body?: unknown, token?: string) {
 }
 
 export async function login(user: FakeUser): Promise<string> {
-  const botToken = process.env.TELEGRAM_BOT_TOKEN
-  if (!botToken) throw new Error('TELEGRAM_BOT_TOKEN missing; run through sandbox/sb')
-  const r = await http('POST', '/api/session', { initData: signInitData(user, botToken) })
-  if (!r.ok) throw new Error(`login ${user.first_name} failed: ${r.status} ${JSON.stringify(r.data)}`)
-  const { token, expiresAt } = r.data as { token: string; expiresAt?: string }
+  const { token, expiresAt } = await walletLogin((method, p, body) => http(method, p, body), user)
   const c = readCache(); c[String(user.id)] = { token, expiresAt }; writeCache(c)
   return token
 }
