@@ -72,6 +72,9 @@ function makeSigning(overrides: Partial<SigningAdapter> = {}): { adapter: Signin
     async getTx(_hash): Promise<{ code: number } | null> {
       return { code: 0 }
     },
+    async getSequenceAt(_height): Promise<number> {
+      return 42
+    },
     ...overrides,
   }
 
@@ -216,6 +219,7 @@ describe('worker: every signed tx expires', () => {
     const { adapter } = makeSigning({
       // The sequence moves on once signed: some tx with it was included.
       getAccountInfo: movingChain(20, () => (signed ? 43 : 42)),
+      getSequenceAt: async () => (signed ? 43 : 42),
       async broadcastSync() { signed = true },
       async getTx() { return null }, // e.g. a node without a tx index
     })
@@ -425,5 +429,23 @@ describe('worker: double-processing idempotency', () => {
     await run()
     const balanceAfterSecond = await ledger.getBalance(user.id)
     expect(balanceAfterSecond).toBe(balanceAfterFirst) // no additional debit
+  })
+})
+
+describe('worker: refund decisions read one committed height', () => {
+  it('a sequence read that the node cannot pin to the asked height never refunds', async () => {
+    const user = await createFundedUser(5_000_000n)
+    const w = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_W_CONFIG)
+    const asked: number[] = []
+    const { adapter } = makeSigning({
+      getAccountInfo: movingChain(),
+      async getTx() { return null },
+      async getSequenceAt(height) { asked.push(height); throw new Error(`Asked for height ${height}, got ${height - 3}`) },
+    })
+    await runUntil(adapter, async () => asked.length >= 2)
+    expect((await getWithdrawal(w.id)).status).toBe('broadcast')
+    expect(await ledger.getBalance(user.id)).toBe(4_000_000n)
+    // Every height asked is past the expiry (1100) plus the margin.
+    expect(asked.every((h) => h > 1105)).toBe(true)
   })
 })

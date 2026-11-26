@@ -5,7 +5,7 @@ import { txHashFromBytes } from './signing.js'
 import { transition } from './withdrawals.js'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Lock, Logger, WithdrawalRow } from './types.js'
-import type { SignerData, SigningAdapter } from './signing.js'
+import type { SigningAdapter } from './signing.js'
 
 export interface WithdrawalWorkerConfig {
   pollIntervalMs: number
@@ -42,17 +42,7 @@ export interface WithdrawalWorkerDeps {
  * SINGLE INSTANCE ONLY — enforced by the Redis lock.
  */
 export async function runWithdrawalWorker(deps: WithdrawalWorkerDeps, signal?: AbortSignal): Promise<void> {
-  // Handle rows left in unstable states by a previous run.
-  const hadUncertainty = await recoverStuckRows(deps)
-  if (hadUncertainty) {
-    deps.log.error(
-      {},
-      'Withdrawal worker stopping — signing rows found on startup require manual review before restarting.',
-    )
-    process.exitCode = 1
-    return
-  }
-
+  let recovered = false
   while (!signal?.aborted) {
     const acquired = await deps.lock.acquire()
     if (!acquired) {
@@ -63,6 +53,19 @@ export async function runWithdrawalWorker(deps: WithdrawalWorkerDeps, signal?: A
 
     let ok = true
     try {
+      // Recover rows left by a previous run only while holding the lock, so a
+      // standby worker starting up can never touch the active worker's row.
+      if (!recovered) {
+        recovered = true
+        if (await recoverStuckRows(deps)) {
+          deps.log.error(
+            {},
+            'Withdrawal worker stopping — signing rows found on startup require manual review before restarting.',
+          )
+          process.exitCode = 1
+          return
+        }
+      }
       ok = await processOne(deps)
     } finally {
       await deps.lock.release()
@@ -164,6 +167,16 @@ async function processOne(deps: WithdrawalWorkerDeps): Promise<boolean> {
     return true
   }
 
+  // While a withdrawal awaits a person, sign nothing new: whatever made it
+  // uncertain may affect the next one too.
+  const { rows: review } = await deps.pool.query(
+    `SELECT id FROM withdrawals WHERE status = 'needs_review' LIMIT 1`,
+  )
+  if (review[0]) {
+    deps.log.warn({ withdrawalId: review[0].id }, 'Withdrawals paused: a withdrawal needs review')
+    return true
+  }
+
   const row = await claimOne(deps.pool)
   if (!row) return true // nothing to do
 
@@ -242,12 +255,20 @@ async function processWithdrawal(row: WithdrawalRow, deps: WithdrawalWorkerDeps)
 
   // Step 3: persist the hash, sequence and expiry BEFORE broadcast. From here
   // on the chain alone decides what happened to this withdrawal.
+  // Hash, sequence, expiry and the move to 'broadcast' commit together, and
+  // only from 'signing': if anything else touched this row meanwhile, it is
+  // not ours to send.
   const hash = txHashFromBytes(txBytes)
-  await pool.query(
-    `UPDATE withdrawals SET txhash = $2, sequence = $3, timeout_height = $4, updated_at = now()
+  const { rowCount } = await pool.query(
+    `UPDATE withdrawals
+     SET txhash = $2, sequence = $3, timeout_height = $4, status = 'broadcast', updated_at = now()
      WHERE id = $1 AND status = 'signing'`,
     [row.id, hash, String(signerData.sequence), String(timeoutHeight)],
   )
+  if (rowCount !== 1) {
+    log.warn({ withdrawalId: row.id }, 'Withdrawal changed while signing; not broadcasting it')
+    return true
+  }
 
   // Step 4: broadcast. An error here is ambiguous (the tx may still land), but
   // the expiry settles it: polling confirms it, or refunds it once it can no
@@ -258,7 +279,6 @@ async function processWithdrawal(row: WithdrawalRow, deps: WithdrawalWorkerDeps)
   } catch (e: any) {
     log.warn({ withdrawalId: row.id, txhash: hash, err: e }, 'Broadcast outcome unclear; the chain will settle it')
   }
-  await transition(pool, row.id, 'signing', 'broadcast')
 
   // Step 5: poll for on-chain confirmation
   const updatedRow = {
@@ -313,19 +333,31 @@ async function pollForConfirmation(row: WithdrawalRow, deps: WithdrawalWorkerDep
  */
 async function settleUnseen(row: WithdrawalRow, deps: WithdrawalWorkerDeps): Promise<boolean> {
   if (row.timeout_height == null || row.sequence == null) return false
-  let chain: SignerData
+  let latest: number
   try {
-    chain = await deps.signing.getAccountInfo()
+    latest = (await deps.signing.getAccountInfo()).height
   } catch {
     return false
   }
-  if (BigInt(chain.height) <= BigInt(row.timeout_height) + BigInt(EXPIRY_MARGIN_BLOCKS)) return false
+  // The latest committed block, well past the expiry: the tx can't be in it
+  // or any later one.
+  const checkHeight = latest
+  if (BigInt(checkHeight) <= BigInt(row.timeout_height) + BigInt(EXPIRY_MARGIN_BLOCKS)) return false
 
   // Look once more now that the chain is well past the expiry.
   const tx = await deps.signing.getTx(row.txhash!).catch(() => undefined)
   if (tx !== null) return false // found after all (next poll settles it) or RPC error
 
-  if (BigInt(chain.sequence) <= BigInt(row.sequence)) {
+  // The sequence in the state of that one block decides; read with its height
+  // pinned, so a lagging or load-balanced node can't mix two moments. If the
+  // node can't answer for that height, wait.
+  let sequenceThen: number
+  try {
+    sequenceThen = await deps.signing.getSequenceAt(checkHeight)
+  } catch {
+    return false
+  }
+  if (BigInt(sequenceThen) <= BigInt(row.sequence)) {
     await refundAndFail(row, 'broadcast', `expired: not included by height ${row.timeout_height}`, deps)
     deps.log.warn({ withdrawalId: row.id, txhash: row.txhash }, 'Withdrawal expired unconfirmed — refunded')
     return true
