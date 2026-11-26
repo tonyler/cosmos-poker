@@ -386,8 +386,7 @@ export function Lobby() {
       {/* Top bar with safe-area padding & 44px brushed-gold wallet pill */}
       <div className="lobby-measure" style={{
         paddingTop: 'max(16px, env(safe-area-inset-top))',
-        paddingLeft: 16,
-        paddingRight: 16,
+        paddingInline: 'clamp(8px, calc(20vw - 56px), 16px)',
         paddingBottom: 12,
         display: 'flex',
         justifyContent: 'space-between',
@@ -400,7 +399,7 @@ export function Lobby() {
         {me && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {needsDeposit ? (
-              <DepositButton compact onClick={() => setScreen('wallet')}>Deposit</DepositButton>
+              <DepositButton compact onClick={() => setScreen('wallet')}>Balance</DepositButton>
             ) : (
               <button
                 className="tactile-btn"

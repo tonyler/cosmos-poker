@@ -14,7 +14,6 @@ export function DepositButton({ children, onClick, disabled, compact = false }: 
       className={compact ? 'tactile-btn atom-deposit atom-deposit--compact' : 'tactile-btn atom-deposit'}
       onClick={onClick}
       disabled={disabled}
-      aria-label={compact ? 'Deposit ATOM' : undefined}
     >
       {/* Token icon from cosmos/chain-registry, cosmoshub/images/atom.png. */}
       <img className="atom-deposit__mark" src={atomIcon} alt="" />

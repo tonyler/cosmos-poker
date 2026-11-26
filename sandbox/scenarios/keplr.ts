@@ -71,7 +71,7 @@ await web.page.getByText('Connect Keplr', { exact: true }).click()
 await web.page.getByText('ATOM POKER').first().waitFor()
 await web.page.waitForTimeout(800)
 const lobby = await screenText(web.page)
-check(lobby.includes('Games') && lobby.includes('Deposit'), 'after signing, the lobby; a new wallet starts at 0 (Deposit)')
+check(lobby.includes('Games') && lobby.includes('Balance'), 'after signing, the lobby offers the Balance button for a new wallet')
 const [user] = (await db.query(`SELECT id, telegram_id, wallet_address FROM users WHERE wallet_address = $1`, [address])).rows
 check(user && user.telegram_id === null, 'the account is the wallet')
 
