@@ -18,13 +18,16 @@ export interface UnmatchedRow {
   resolved_at: Date | null
 }
 
-/** Insert an unmatched deposit. ON CONFLICT DO NOTHING makes this idempotent on replay. */
+/**
+ * Insert an unmatched deposit. ON CONFLICT DO NOTHING makes this idempotent on
+ * replay. Returns true only the first time, so its caller alerts once.
+ */
 export async function insertUnmatched(
   pool: Pool,
   deposit: Deposit,
   height: number,
-): Promise<void> {
-  await pool.query(
+): Promise<boolean> {
+  const { rowCount } = await pool.query(
     `INSERT INTO unmatched_deposits
        (txhash, msg_index, sub_index, from_address, amount_uatom, memo, height)
      VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -39,6 +42,7 @@ export async function insertUnmatched(
       height,
     ],
   )
+  return rowCount === 1
 }
 
 /**

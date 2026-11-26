@@ -13,6 +13,9 @@ export interface NotifyContext {
   sngId?: string
   withdrawalId?: string
   tableId?: string
+  /** A deposit that could not be credited. */
+  txhash?: string
+  amountUatom?: string
   /** Solvency drift alert fields (all stringified bigints). */
   driftUatom?: string
   ledgerTotalUatom?: string

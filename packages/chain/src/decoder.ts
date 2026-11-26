@@ -73,6 +73,37 @@ export function extractDeposits(
   return deposits
 }
 
+/**
+ * What the chain's transfer events say reached `depositAddress` in `denom`,
+ * minus what the decoded messages already account for. Above zero means money
+ * arrived in a way the decoder can't read (IBC, authz, a module), so the
+ * watcher keeps it as unmatched instead of losing it. Zero when the tx failed
+ * or carries no events.
+ */
+export function unreadAmount(
+  tx: TxData,
+  depositAddress: string,
+  decoded: Deposit[],
+  denom = UATOM,
+): bigint {
+  if (tx.code !== 0 || !tx.transfers) return 0n
+  let received = 0n
+  for (const t of tx.transfers) {
+    if (t.recipient !== depositAddress) continue
+    for (const part of t.amount.split(',')) {
+      const m = /^(\d+)(.+)$/.exec(part.trim())
+      if (m && m[2] === denom) received += BigInt(m[1])
+    }
+  }
+  const credited = decoded.reduce((sum, d) => sum + d.amount, 0n)
+  return received > credited ? received - credited : 0n
+}
+
+/** Who sent the first transfer to `depositAddress` in this tx, if the events say. */
+export function firstSender(tx: TxData, depositAddress: string): string {
+  return tx.transfers?.find((t) => t.recipient === depositAddress)?.sender ?? ''
+}
+
 /** Build the idempotency key for a deposit — shared by watcher and resolveUnmatched. */
 export function depositIdempotencyKey(
   txhash: string,

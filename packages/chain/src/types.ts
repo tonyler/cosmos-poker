@@ -23,6 +23,15 @@ export interface TxData {
   height: number
   memo: string
   messages: TxMessage[]
+  /** The tx's `transfer` events: what the chain says actually moved, whatever the message type. */
+  transfers?: Transfer[]
+}
+
+export interface Transfer {
+  sender: string
+  recipient: string
+  /** Coins as the chain writes them, e.g. "1000uatom,5ibc/27…". */
+  amount: string
 }
 
 /** A single uatom credit destined for our deposit address. */
