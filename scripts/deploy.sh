@@ -62,10 +62,9 @@ main() {
 
   ENV_FILE="$env_file" bash scripts/prod-start.sh
 
-  set -a
-  # shellcheck source=/dev/null
-  . "$env_file"
-  set +a
+  # shellcheck source=scripts/env.sh
+  . "$root/scripts/env.sh"
+  load_env "$env_file"
   local web="${WEB_DIR:-$root/www}"
   step "publishing the miniapp to $web"
   rm -rf "$web.new" "$web.old"

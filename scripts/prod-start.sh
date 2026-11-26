@@ -16,11 +16,10 @@ if [ ! -f "$ENV_FILE" ]; then
   exit 1
 fi
 
-# Load env for migrations and preflight
-set -o allexport
-# shellcheck source=/dev/null
-source "$ENV_FILE"
-set +o allexport
+# Load env for migrations and preflight, read the way the app reads it.
+# shellcheck source=scripts/env.sh
+. "$ROOT/scripts/env.sh"
+load_env "$ENV_FILE"
 
 echo "[prod-start] Running migrations…"
 node --import tsx/esm "$ROOT/scripts/migrate.ts"

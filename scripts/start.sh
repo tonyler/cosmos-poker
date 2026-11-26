@@ -7,10 +7,9 @@ cd "$ROOT"
 
 # ── Load .env ────────────────────────────────────────────────────────────────
 if [ -f .env ]; then
-  set -o allexport
-  # shellcheck source=/dev/null
-  source .env
-  set +o allexport
+  # shellcheck source=scripts/env.sh
+  . "$ROOT/scripts/env.sh"
+  load_env .env
 else
   echo "[start] No .env found — copy .env.example to .env and fill in the values." >&2
   exit 1
