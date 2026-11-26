@@ -76,6 +76,8 @@ export interface SngInfo {
   myRegistered?: boolean
   myFinishPlace?: number | null
   myPayoutUatom?: string
+  /** Each player's recorded payout (uatom), once the game is finished. */
+  payoutsUatom?: Record<string, string> | null
   /** Set for a tournament. */
   startsAt?: string | null
   /** Set for a tournament table: its tournament. */

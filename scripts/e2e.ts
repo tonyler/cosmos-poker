@@ -310,6 +310,18 @@ describe('Part 2: SNG lifecycle (9 steps)', () => {
     )
     expect(sumRow!.total).toBe(0n)
 
+    // Step 8b: the API shows each player exactly what settlement recorded
+    const detail = JSON.parse((await app.inject({
+      method: 'GET', url: `/api/sngs/${sngId}`, headers: { authorization: `Bearer ${token1}` },
+    })).payload) as { status: string; payoutsUatom: Record<string, string> | null; prize_pool_uatom: string }
+    expect(detail.status).toBe('finished')
+    const { rows: recorded } = await pool.query<{ user_id: string; payout_uatom: bigint }>(
+      `SELECT user_id, payout_uatom FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL`, [sngId],
+    )
+    expect(detail.payoutsUatom).toEqual(Object.fromEntries(recorded.map(r => [r.user_id, String(r.payout_uatom)])))
+    const shown = Object.values(detail.payoutsUatom!).reduce((sum, v) => sum + BigInt(v), 0n)
+    expect(shown).toBe(BigInt(detail.prize_pool_uatom))
+
     // Step 9: hand_histories row exists, verifyDeal passes
     const { rows: histRows } = await pool.query<{ event_log: GameEvent[] }>(
       `SELECT event_log FROM hand_histories WHERE table_id = $1`, [tableId],

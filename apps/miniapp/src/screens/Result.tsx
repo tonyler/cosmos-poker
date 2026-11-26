@@ -3,7 +3,6 @@ import { MotionConfig, motion, useReducedMotion } from 'framer-motion'
 import { useStore } from '../store/index.js'
 import { api } from '../lib/api.js'
 import { formatAtom, ordinal } from '../lib/atoms.js'
-import { computePayoutPreview } from '../lib/payouts.js'
 import { Atom, Button } from '../components/ui/kit.js'
 import { medallionGradient } from '../components/table/Seat.js'
 import type { SngInfo } from '../types.js'
@@ -108,17 +107,10 @@ export function Result() {
   const myPlace = myPlacement?.place ?? null
   const won = myPlace === 1
 
-  // Exact prize pool & per-place payout map (unanimated, exact ATOM in DM Mono)
-  const poolUatom = sng
-    ? (sng.prize_pool_uatom && BigInt(sng.prize_pool_uatom) > 0n
-        ? BigInt(sng.prize_pool_uatom)
-        : BigInt(sng.buyIn) * BigInt(Math.max(placements.length, sng.maxPlayers)))
-    : 0n
-  const payoutByPlace = new Map<number, string>()
-  if (poolUatom > 0n && placements.length > 0) {
-    for (const line of computePayoutPreview(poolUatom, placements.length)) {
-      if (BigInt(line.amountUatom) > 0n) payoutByPlace.set(line.place, line.amountUatom)
-    }
+  // Only what settlement recorded is shown as paid: never a figure worked out here.
+  const recordedPayout = (userId: string): string | null => {
+    const amount = sng?.status === 'finished' ? sng.payoutsUatom?.[userId] : undefined
+    return amount && BigInt(amount) > 0n ? amount : null
   }
   const myExactPayout = settlementComplete && sng?.myPayoutUatom && BigInt(sng.myPayoutUatom) > 0n
     ? sng.myPayoutUatom
@@ -207,7 +199,7 @@ export function Result() {
             const initials = playerName.split(/[\s_-]+/).filter(Boolean).map(part => part[0] ?? '').join('').slice(0, 2).toUpperCase()
             const placePayout = isMe && myExactPayout
               ? myExactPayout
-              : (sng?.status === 'finished' ? payoutByPlace.get(p.place) ?? null : null)
+              : recordedPayout(p.userId)
             return (
               <div
                 key={p.userId}
