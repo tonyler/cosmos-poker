@@ -13,6 +13,8 @@ export interface NotifyContext {
   sngId?: string
   withdrawalId?: string
   tableId?: string
+  /** A short human-readable detail. */
+  info?: string
   /** A deposit that could not be credited. */
   txhash?: string
   amountUatom?: string

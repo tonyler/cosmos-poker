@@ -8,6 +8,7 @@ import * as ledger from '@poker/ledger'
 import { initRedis, closeRedis } from '@poker/auth'
 import { createRpcAdapter } from '@poker/chain'
 import { runSolvencyCheck, startSolvencyCron } from './solvency-cron.js'
+import { defaultChainAlertLimits, startChainAlerts } from './chain-alerts.js'
 import { healthRoutes } from './routes/health.js'
 import { sessionRoutes } from './routes/session.js'
 import { meRoutes } from './routes/me.js'
@@ -141,6 +142,7 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
 
   // ── Solvency cron (only when RPC_URL is configured) ──────────────────────
   let solvencyTimer: NodeJS.Timeout | undefined
+  let chainAlertTimer: NodeJS.Timeout | undefined
   if (config.RPC_URL) {
     const rpc = await createRpcAdapter(config.RPC_URL)
     // Do not start accepting custody withdrawals until the first independent
@@ -157,12 +159,15 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
       BigInt(config.SOLVENCY_DRIFT_THRESHOLD),
       fastify.log, false,
     )
+    // Alert when the watcher, the withdrawal worker or the solvency check stops.
+    chainAlertTimer = startChainAlerts(sngPool, defaultChainAlertLimits(config.SOLVENCY_INTERVAL_MS), 60_000, fastify.log)
   }
 
   // ── Cleanup ───────────────────────────────────────────────────────────────
   fastify.addHook('onClose', async () => {
     clearInterval(emptyTableCleanupTimer)
     if (solvencyTimer) clearInterval(solvencyTimer)
+    if (chainAlertTimer) clearInterval(chainAlertTimer)
     await Promise.all([ledger.close(), closeRedis(), sngPool.end()])
     pubRedis.disconnect()
   })

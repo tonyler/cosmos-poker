@@ -149,7 +149,9 @@ without the memo. `CHAIN_ID` and `RPC_URL` tell the web app which chain to use.
 
 Anything a person has to look at (a game that couldn't settle, a withdrawal in
 an unknown state, a deposit no account can be credited for, the books drifting
-from the chain) raises an alert. A deposit arriving in a form the watcher can't
+from the chain) raises an alert, and so does a money service that stops: the deposit watcher
+not polling for 3 minutes, withdrawals not moving, or the solvency check not
+reporting. A deposit arriving in a form the watcher can't
 read (IBC, authz) is kept as unmatched: `pnpm admin unmatched`. Every
 alert is stored, logged as an error, and posted to `ALERT_WEBHOOK_URL` if set
 (any URL that takes JSON; Slack and Discord read its `text` / `content`).
