@@ -82,6 +82,8 @@ main() {
         const apps = JSON.parse(require("fs").readFileSync(0, "utf8"))
         console.log(apps.filter(a => a.name.startsWith("poker-") && a.pm2_env.status !== "online").map(a => a.name).join(" "))')"
       [ -z "$down" ] || die "not running: $down (pm2 logs <name>)"
+      # What runs now, for scripts/update.sh (the folder can be ahead of it).
+      echo "$sha" > .deploy/live
       step "live: $(git log -1 --format='%h %s')"
       return
     fi
