@@ -120,6 +120,14 @@ export interface WithdrawalRow {
   createdAt: string
 }
 
+export interface LedgerEntry {
+  id: string
+  type: string
+  label: string
+  amountUatom: string
+  createdAt: string
+}
+
 export interface GameHistoryItem {
   id: string
   registeredAt: string

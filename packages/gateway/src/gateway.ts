@@ -144,17 +144,24 @@ export class Gateway {
       }
       tokens -= 1
 
+      let rawObj: unknown
       let parsed: ReturnType<typeof ClientMessage.safeParse>
 
       try {
-        parsed = ClientMessage.safeParse(JSON.parse(raw.toString()))
+        rawObj = JSON.parse(raw.toString())
+        parsed = ClientMessage.safeParse(rawObj)
       } catch {
         ws.close(4002, 'invalid JSON')
         return
       }
 
       if (!parsed.success) {
-        ws.close(4003, 'unknown message type')
+        const knownTypes = new Set(['auth', 'action', 'resume', 'ping', 'back'])
+        const msgType = typeof rawObj === 'object' && rawObj !== null ? (rawObj as { type?: unknown }).type : undefined
+        const reason = typeof msgType === 'string' && knownTypes.has(msgType)
+          ? 'invalid message payload'
+          : 'unknown message type'
+        ws.close(4003, reason)
         return
       }
 

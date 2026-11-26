@@ -29,9 +29,10 @@
   #error { color: var(--red); margin: 8px 0; min-height: 1.5em; }
   /* Match history */
   .badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; text-transform: uppercase; letter-spacing: .04em; }
-  .badge-finished  { background: rgba(52,211,153,.15); color: var(--green); }
-  .badge-running   { background: rgba(96,165,250,.15); color: var(--blue); }
-  .badge-cancelled { background: rgba(167,139,250,.12); color: var(--muted); }
+  .badge-finished    { background: rgba(52,211,153,.15); color: var(--green); }
+  .badge-running     { background: rgba(96,165,250,.15); color: var(--blue); }
+  .badge-registering { background: rgba(251,191,36,.15); color: var(--amber); }
+  .badge-cancelled   { background: rgba(167,139,250,.12); color: var(--muted); }
   .badge-review    { background: rgba(248,113,113,.15); color: var(--red); }
   .badge-onchain   { background: rgba(251,191,36,.12); color: var(--amber); }
   .badge-confirmed { background: rgba(52,211,153,.15); color: var(--green); }
@@ -79,8 +80,9 @@
     <h2>Match history</h2>
     <div id="history-filter">
       <button class="active" data-filter="all">All</button>
-      <button data-filter="finished">Finished</button>
+      <button data-filter="registering">Registering</button>
       <button data-filter="running">Running</button>
+      <button data-filter="finished">Finished</button>
       <button data-filter="cancelled">Cancelled</button>
       <button data-filter="needs_review">Needs review</button>
     </div>
@@ -164,7 +166,7 @@ function renderHistory(data, filter) {
   $('history').innerHTML = '<div class="hgrid">' + filtered.map((g) => {
     const end = g.finished_at || g.cancelled_at
     const duration = dur(g.started_at, end)
-    const statusClass = g.status === 'finished' ? 'badge-finished' : g.status === 'running' ? 'badge-running' : g.status === 'needs_review' ? 'badge-review' : 'badge-cancelled'
+    const statusClass = g.status === 'finished' ? 'badge-finished' : g.status === 'running' ? 'badge-running' : g.status === 'registering' ? 'badge-registering' : g.status === 'needs_review' ? 'badge-review' : 'badge-cancelled'
     const statusLabel = g.status === 'needs_review' ? 'review' : g.status
 
     const players = (g.real_players || [])

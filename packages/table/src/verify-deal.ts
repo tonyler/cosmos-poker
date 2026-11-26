@@ -71,7 +71,14 @@ export function verifyDeal(events: GameEvent[]): VerifyResult {
   const replayedDeck = shuffleWithSeed(freshDeck(), seed)
   let cursor = 0
   for (const evt of dealtEvents) {
-    const cards = evt.payload.cards as string[]
+    const cards = evt.payload.cards as string[] | undefined
+    if (!Array.isArray(cards)) {
+      return {
+        ok: false,
+        reason: 'cards_dealt events are redacted — live streams hide opponent hole cards. Run verifyDeal against a full event log from hand_histories.',
+        handNumber,
+      }
+    }
     for (const card of cards) {
       if (replayedDeck[cursor] !== card) {
         return {

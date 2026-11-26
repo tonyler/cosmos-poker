@@ -7,7 +7,7 @@ import { depositWithKeplr, savedSession } from '../lib/keplr.js'
 import { formatAtom, ordinal } from '../lib/atoms.js'
 import { Atom, Button, Field, Screen, Segmented, card, inputStyle } from '../components/ui/kit.js'
 import { DepositButton } from '../components/ui/DepositButton.js'
-import type { WithdrawalRow, GameHistoryItem } from '../types.js'
+import type { WithdrawalRow, GameHistoryItem, LedgerEntry } from '../types.js'
 import { T } from '../lib/tokens.js'
 
 type Tab = 'deposit' | 'withdraw' | 'history'
@@ -296,18 +296,20 @@ const WITHDRAWAL_STATUS: Record<string, { label: string; color: string }> = {
 function History({ token }: { token: string }) {
   const [withdrawals, setWithdrawals] = useState<WithdrawalRow[]>([])
   const [games, setGames] = useState<GameHistoryItem[]>([])
+  const [deposits, setDeposits] = useState<LedgerEntry[]>([])
 
   useEffect(() => {
     const load = () => {
       api.withdrawals(token).then(setWithdrawals).catch(() => {})
       api.gameHistory(token).then(setGames).catch(() => {})
+      api.ledger(token).then(r => setDeposits(r.entries.filter(e => e.type === 'deposit'))).catch(() => {})
     }
     load()
     const id = setInterval(load, 5000)
     return () => clearInterval(id)
   }, [token])
 
-  if (withdrawals.length === 0 && games.length === 0) {
+  if (withdrawals.length === 0 && games.length === 0 && deposits.length === 0) {
     return <div style={{ color: T.textDim, fontFamily: T.sans, fontSize: 14, textAlign: 'center', paddingTop: 32 }}>No history</div>
   }
 
@@ -317,6 +319,10 @@ function History({ token }: { token: string }) {
       return { at: w.createdAt, key: w.id, left: 'Withdrawal', sub: `${day(w.createdAt)} · ${s.label}`, right: `−${formatAtom(w.netUatom)}`, color: s.color }
     }),
     ...games.map((g) => ({ at: g.finishedAt ?? g.registeredAt, key: g.id, ...gameLine(g) })),
+    ...deposits.map((d) => ({
+      at: d.createdAt, key: `dep-${d.id}`, left: 'Deposit', sub: day(d.createdAt),
+      right: `+${formatAtom(d.amountUatom)}`, color: T.textGreen,
+    })),
   ].sort((a, b) => b.at.localeCompare(a.at))
 
   return <div>{rows.map(({ key, at: _at, ...row }) => <Line key={key} {...row} />)}</div>

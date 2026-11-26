@@ -108,6 +108,7 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
   // gateway management HTTP API instead.
   const onSngStarted = extras?.onSngStarted ?? buildGatewayCallback(config.GATEWAY_MGMT_URL)
 
+  let triggerTournamentTick: (() => void) | undefined
   await fastify.register(sngRoutes, {
     pool: sngPool,
     onSngStarted,
@@ -115,8 +116,21 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
     streetTransitionMs: extras?.streetTransitionMs ?? config.STREET_TRANSITION_MS,
     showdownTransitionMs: extras?.showdownTransitionMs ?? config.SHOWDOWN_TRANSITION_MS,
     publishEvent: config.NODE_ENV !== 'test' ? publishEvent : undefined,
+    onRegisterTick: (trigger) => { triggerTournamentTick = trigger },
     freePlay: config.FREE_PLAY,
   })
+  // Advance/finalize parent tournaments immediately when a child table finishes
+  // instead of waiting up to 5 seconds for the periodic ticker.
+  let subRedis: Redis | undefined
+  if (config.NODE_ENV !== 'test') {
+    subRedis = new Redis(config.REDIS_URL)
+    subRedis.subscribe('poker:sng:finished').catch((err) => {
+      fastify.log.warn({ err }, 'Failed to subscribe to poker:sng:finished')
+    })
+    subRedis.on('message', (channel) => {
+      if (channel === 'poker:sng:finished') triggerTournamentTick?.()
+    })
+  }
   await fastify.register(withdrawalRoutes, {
     pool: sngPool,
     bech32Prefix: config.BECH32_PREFIX,
@@ -168,6 +182,7 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
     if (chainAlertTimer) clearInterval(chainAlertTimer)
     await Promise.all([ledger.close(), closeRedis(), sngPool.end()])
     pubRedis.disconnect()
+    subRedis?.disconnect()
   })
 
   return fastify

@@ -29,6 +29,8 @@ export interface SngRouteOpts {
   showdownTransitionMs?: number
   /** Optional pub/sub event publisher. Called on seat fills and game start. */
   publishEvent?: (channel: string, data: object) => void
+  /** Optional hook to receive a trigger that advances tournaments immediately (e.g. on table finish). */
+  onRegisterTick?: (trigger: () => void) => void
   /** Skip balance checks — lets anyone register without a deposit. For testing only. */
   freePlay?: boolean
 }
@@ -49,7 +51,9 @@ function toSngInfo(detail: Awaited<ReturnType<typeof sng.getSng>>, userId: strin
     fee: String(template.fee_uatom),
     prize_pool_uatom: String(detail.prize_pool_uatom),
     botsEnabled: detail.allow_bots,
-    maxPlayers: template.max_players,
+    // Tournament child tables reuse the tournament template (max_players=36),
+    // but each physical table seats at most TABLE_SIZE players.
+    maxPlayers: detail.parent_id ? Math.min(template.max_players, sng.TABLE_SIZE) : template.max_players,
     registeredCount: registrant_count,
     // DB uses 'registering'; client calls it 'open'
     status: detail.status === 'registering' ? 'open' : detail.status,
@@ -71,28 +75,52 @@ function toSngInfo(detail: Awaited<ReturnType<typeof sng.getSng>>, userId: strin
   }
 }
 
-export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { pool, onSngStarted, turnTimeoutMs = 45_000, streetTransitionMs = 1_000, showdownTransitionMs = 2_500, publishEvent, freePlay = false }) => {
+async function tournamentProgress(pool: Pool, tournamentId: string, userId: string): Promise<{ myTableId: string | null; tablesLeft: number }> {
+  const [{ rows: [table] }, { rows: [{ left }] }] = await Promise.all([
+    pool.query<{ id: string }>(
+      `SELECT s.id FROM sngs s JOIN sng_registrations r ON r.sng_id = s.id
+       WHERE s.parent_id = $1 AND s.status IN ('starting', 'running')
+         AND r.user_id = $2 AND r.finish_place IS NULL
+       LIMIT 1`,
+      [tournamentId, userId],
+    ),
+    pool.query<{ left: number }>(
+      `SELECT COUNT(*)::int AS left FROM sngs
+       WHERE parent_id = $1 AND status IN ('starting', 'running')
+         AND round = (SELECT max(round) FROM sngs WHERE parent_id = $1)`,
+      [tournamentId],
+    ),
+  ])
+  return { myTableId: table?.id ?? null, tablesLeft: left }
+}
+
+export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { pool, onSngStarted, turnTimeoutMs = 45_000, streetTransitionMs = 1_000, showdownTransitionMs = 2_500, publishEvent, onRegisterTick, freePlay = false }) => {
   // Tournaments move on their own: start on time, seat each round, pay out.
   let ticking = false
+  let pendingTick = false
   const tick = async () => {
-    if (ticking) return
+    if (ticking) { pendingTick = true; return }
     ticking = true
     try {
-      await sng.tickTournaments(pool, {
-        charge: !freePlay,
-        onError: (err, tournamentId) => fastify.log.error({ err, tournamentId }, 'Tournament step failed'),
-      })
-      // Every game that should be running but has no room yet: tournament
-      // tables just seated, and any launch cut short by a crash.
-      for (const tableId of await sng.tablesToLaunch(pool)) {
-        await launchRoom(pool, tableId, onSngStarted, turnTimeoutMs, streetTransitionMs, showdownTransitionMs, fastify.log, publishEvent)
-      }
+      do {
+        pendingTick = false
+        await sng.tickTournaments(pool, {
+          charge: !freePlay,
+          onError: (err, tournamentId) => fastify.log.error({ err, tournamentId }, 'Tournament step failed'),
+        })
+        // Every game that should be running but has no room yet: tournament
+        // tables just seated, and any launch cut short by a crash.
+        for (const tableId of await sng.tablesToLaunch(pool)) {
+          await launchRoom(pool, tableId, onSngStarted, turnTimeoutMs, streetTransitionMs, showdownTransitionMs, fastify.log, publishEvent)
+        }
+      } while (pendingTick)
     } catch (err) {
       fastify.log.error({ err }, 'Tournament tick failed')
     } finally {
       ticking = false
     }
   }
+  onRegisterTick?.(() => { void tick() })
   const ticker = setInterval(() => { void tick() }, 5_000)
   ticker.unref()
   fastify.addHook('onClose', async () => { clearInterval(ticker) })
@@ -190,9 +218,14 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { poo
          ORDER BY s.starts_at`,
         [userId],
       )
-      const live = await Promise.all(mine.map(m => sng.getSng(pool, m.id)))
+      const live = await Promise.all(mine.map(async (m) => {
+        const detail = await sng.getSng(pool, m.id)
+        const info = toSngInfo(detail, userId)
+        if (!info) return null
+        return { ...info, ...(await tournamentProgress(pool, m.id, userId)) }
+      }))
       const open = await sng.listOpenSngs(pool)
-      return [...live, ...open].map(s => toSngInfo(s, userId))
+      return [...live.filter((x): x is NonNullable<typeof x> => x !== null), ...open.map(s => toSngInfo(s, userId))]
     },
   )
 
@@ -208,22 +241,49 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { poo
       if (!detail) return reply.status(404).send({ error: 'Not found' })
       const info = toSngInfo(detail, request.user!.id)!
       if (!detail.starts_at) return info
-      // In a tournament, the table this player is at right now, if any.
-      const { rows: [table] } = await pool.query<{ id: string }>(
-        `SELECT s.id FROM sngs s JOIN sng_registrations r ON r.sng_id = s.id
-         WHERE s.parent_id = $1 AND s.status IN ('starting', 'running')
-           AND r.user_id = $2 AND r.finish_place IS NULL
+      return { ...info, ...(await tournamentProgress(pool, id, request.user!.id)) }
+    },
+  )
+
+  // GET /api/sngs/:id/hand-history — full unredacted event log for a finished
+  // table so participants can verify provably-fair deals with verifyDeal().
+  fastify.get(
+    '/api/sngs/:id/hand-history',
+    {
+      preHandler: [authenticate],
+      config: { rateLimit: { max: 30, timeWindow: '1 minute', keyGenerator: authedRateLimitKey } },
+    },
+    async (request, reply) => {
+      const { id } = request.params as { id: string }
+      const userId = request.user!.id
+      const detail = await sng.getSng(pool, id)
+      if (!detail) return reply.status(404).send({ error: 'Not found' })
+      if (detail.status !== 'finished') {
+        return reply.status(409).send({ error: 'Hand history is only available after the game finishes' })
+      }
+      const participated = detail.registrations.some(r => r.user_id === userId && !r.unregistered_at)
+      if (!participated) {
+        return reply.status(403).send({ error: 'Only participants may access hand history' })
+      }
+      const { rows: [row] } = await pool.query<{
+        table_id: string
+        sng_id: string
+        event_log: unknown
+        placements: unknown
+      }>(
+        `SELECT table_id, sng_id, event_log, placements
+         FROM hand_histories
+         WHERE table_id = $1 OR sng_id = $1
          LIMIT 1`,
-        [id, request.user!.id],
-      )
-      // Tables still playing in the current round.
-      const { rows: [{ left }] } = await pool.query<{ left: number }>(
-        `SELECT COUNT(*)::int AS left FROM sngs
-         WHERE parent_id = $1 AND status IN ('starting', 'running')
-           AND round = (SELECT max(round) FROM sngs WHERE parent_id = $1)`,
         [id],
       )
-      return { ...info, myTableId: table?.id ?? null, tablesLeft: left }
+      if (!row) return reply.status(404).send({ error: 'Hand history not found' })
+      return {
+        tableId: row.table_id,
+        sngId: row.sng_id,
+        placements: row.placements,
+        events: row.event_log,
+      }
     },
   )
 

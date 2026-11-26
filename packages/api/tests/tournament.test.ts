@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { inject } from 'vitest'
 import pg from 'pg'
 import type { FastifyInstance } from 'fastify'
-import { buildTestApp, login } from './helpers.js'
+import { buildTestApp, login, userOf } from './helpers.js'
 
 let pool: pg.Pool
 let app: FastifyInstance
@@ -71,9 +71,59 @@ describe('POST /api/sngs with startsAt', () => {
     expect(second.statusCode).toBe(409)
 
     await pool.query(`UPDATE sngs SET status = 'running' WHERE id = $1`, [created.id])
-    const list = (await app.inject({ method: 'GET', url: '/api/sngs', headers: auth })).json() as { id: string; status: string }[]
-    expect(list.find(x => x.id === created.id)?.status).toBe('running')
+    const list = (await app.inject({ method: 'GET', url: '/api/sngs', headers: auth })).json() as { id: string; status: string; myTableId?: string | null; tablesLeft?: number }[]
+    expect(list.find(x => x.id === created.id)).toMatchObject({ status: 'running', myTableId: null, tablesLeft: 0 })
     const detail = (await app.inject({ method: 'GET', url: `/api/sngs/${created.id}`, headers: auth })).json()
     expect(detail).toMatchObject({ myTableId: null, tablesLeft: 0 })
+  })
+
+  it('reports TABLE_SIZE for tournament child tables and exposes hand-history only after finish', async () => {
+    const tokenA = await login(app, 7_770_010)
+    const tokenB = await login(app, 7_770_011)
+    const authA = { authorization: `Bearer ${tokenA}` }
+    const authB = { authorization: `Bearer ${tokenB}` }
+
+    const created = (await app.inject({
+      method: 'POST', url: '/api/sngs', headers: authA,
+      payload: { buyInAtom: '0', startsAt: new Date(Date.now() + 3_600_000).toISOString() },
+    })).json()
+
+    // Create a child table linked to the parent tournament's 36-player template
+    const { rows: [tRow] } = await pool.query<{ template_id: string }>(`SELECT template_id FROM sngs WHERE id = $1`, [created.id])
+    const { rows: [child] } = await pool.query<{ id: string }>(
+      `INSERT INTO sngs (template_id, status, parent_id, round) VALUES ($1, 'running', $2, 1) RETURNING id`,
+      [tRow!.template_id, created.id],
+    )
+    const userA = await userOf(7_770_010)
+    await pool.query(`INSERT INTO sng_registrations (sng_id, user_id) VALUES ($1, $2)`, [child!.id, userA!.id])
+
+    const childDetail = await app.inject({ method: 'GET', url: `/api/sngs/${child!.id}`, headers: authA })
+    expect(childDetail.statusCode).toBe(200)
+    expect(childDetail.json()).toMatchObject({ id: child!.id, parentId: created.id, maxPlayers: 6 })
+
+    // Hand history is rejected while running
+    const whileRunning = await app.inject({ method: 'GET', url: `/api/sngs/${child!.id}/hand-history`, headers: authA })
+    expect(whileRunning.statusCode).toBe(409)
+
+    // Finish child table and insert hand history
+    await pool.query(`UPDATE sngs SET status = 'finished', finished_at = now() WHERE id = $1`, [child!.id])
+    await pool.query(
+      `INSERT INTO hand_histories (sng_id, table_id, event_log, final_state, placements) VALUES ($1, $1, $2, '{}', $3)`,
+      [child!.id, JSON.stringify([{ seq: 1, type: 'hand_start', payload: { handNumber: 1 } }]), JSON.stringify([{ userId: userA!.id, place: 1 }])],
+    )
+
+    // Non-participant cannot fetch hand history
+    const forbidden = await app.inject({ method: 'GET', url: `/api/sngs/${child!.id}/hand-history`, headers: authB })
+    expect(forbidden.statusCode).toBe(403)
+
+    // Participant receives full event log
+    const ok = await app.inject({ method: 'GET', url: `/api/sngs/${child!.id}/hand-history`, headers: authA })
+    expect(ok.statusCode).toBe(200)
+    expect(ok.json()).toMatchObject({
+      tableId: child!.id,
+      sngId: child!.id,
+      placements: [{ userId: userA!.id, place: 1 }],
+      events: [{ seq: 1, type: 'hand_start', payload: { handNumber: 1 } }],
+    })
   })
 })

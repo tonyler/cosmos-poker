@@ -393,7 +393,8 @@ export async function getGameHistory(userId: string, limit = 50): Promise<GameHi
        JOIN sngs s ON s.id = r.sng_id
        JOIN sng_templates t ON t.id = s.template_id
       -- A tournament is one game: its tables are rounds, not separate entries.
-      WHERE r.user_id = $1 AND s.parent_id IS NULL
+      -- Exclude tables the player voluntarily left before start.
+      WHERE r.user_id = $1 AND s.parent_id IS NULL AND r.unregistered_at IS NULL
       ORDER BY r.registered_at DESC
       LIMIT $2`,
     [userId, Math.min(limit, 100)],

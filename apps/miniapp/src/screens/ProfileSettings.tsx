@@ -152,17 +152,25 @@ export function ProfileSettings() {
         <button
           onClick={() => setScreen('lobby')}
           aria-label="Back"
+          className="tactile-btn"
           style={{
-            background: 'none',
-            border: 'none',
-            color: T.textAmber,
+            width: 44,
+            height: 44,
+            borderRadius: 12,
+            border: `1px solid ${T.border}`,
+            background: T.rowBg,
+            color: T.textPrimary,
             cursor: 'pointer',
-            padding: '4px 2px',
-            fontSize: 20,
+            fontSize: 24,
             lineHeight: 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
+            WebkitTapHighlightColor: 'transparent',
           }}
         >
-          ←
+          ‹
         </button>
         <span style={{ fontFamily: T.syne, fontSize: 18, fontWeight: 800 }}>Profile</span>
       </div>

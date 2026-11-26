@@ -511,8 +511,18 @@ describe('Gateway', () => {
     const ws = new WebSocket(gatewayUrl)
     await new Promise<void>(r => ws.once('open', r))
     ws.send(JSON.stringify({ type: 'hack', payload: 'evil' }))
-    const { code } = await waitForClose(ws, 3000)
+    const { code, reason } = await waitForClose(ws, 3000)
     expect(code).toBe(4003)
+    expect(reason).toBe('unknown message type')
+  })
+
+  it('malformed known message type closes socket with invalid message payload', async () => {
+    const ws = new WebSocket(gatewayUrl)
+    await new Promise<void>(r => ws.once('open', r))
+    ws.send(JSON.stringify({ type: 'action', tableId: 'missing-fields' }))
+    const { code, reason } = await waitForClose(ws, 3000)
+    expect(code).toBe(4003)
+    expect(reason).toBe('invalid message payload')
   })
 
   it('table finish calls recordResults exactly once', async () => {

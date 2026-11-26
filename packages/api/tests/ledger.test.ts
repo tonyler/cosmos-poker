@@ -147,3 +147,32 @@ describe('GET /api/ledger', () => {
     expect(nextCursor).not.toBeNull()
   })
 })
+
+describe('GET /api/game-history', () => {
+  it('excludes tables the player voluntarily unregistered from before start', async () => {
+    const id = nextTid()
+    const token = await login(app, id)
+    const auth = { Authorization: `Bearer ${token}` }
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/sngs',
+      headers: auth,
+      payload: { buyInAtom: '0', maxPlayers: 2 },
+    })
+    expect(created.statusCode).toBe(201)
+    const { id: sngId } = JSON.parse(created.payload)
+
+    const unreg = await app.inject({
+      method: 'DELETE',
+      url: `/api/sngs/${sngId}/register`,
+      headers: auth,
+    })
+    expect(unreg.statusCode).toBe(200)
+
+    const history = await app.inject({ method: 'GET', url: '/api/game-history', headers: auth })
+    expect(history.statusCode).toBe(200)
+    const rows = JSON.parse(history.payload) as { id: string }[]
+    expect(rows.some(r => r.id === sngId)).toBe(false)
+  })
+})

@@ -12,8 +12,10 @@
  *   pnpm agents --list           # print addresses and balances then exit
  */
 
-import { DirectSecp256k1HdWallet, makeCosmoshubPath } from '@cosmjs/proto-signing'
+import { Secp256k1HdWallet, makeCosmoshubPath } from '@cosmjs/amino'
+import { toBase64 } from '@cosmjs/encoding'
 import { StargateClient, SigningStargateClient } from '@cosmjs/stargate'
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 import WebSocket from 'ws'
@@ -66,40 +68,36 @@ async function api(path: string, token?: string, body?: unknown): Promise<unknow
 
 // ── Wallet auth (mirrors Keplr signArbitrary flow) ────────────────────────────
 
-async function getWallet(index: number): Promise<DirectSecp256k1HdWallet> {
-  return DirectSecp256k1HdWallet.fromMnemonic(MNEMONIC, {
+async function getWallet(index: number): Promise<Secp256k1HdWallet> {
+  return Secp256k1HdWallet.fromMnemonic(MNEMONIC, {
     prefix: 'cosmos',
     hdPaths: [makeCosmoshubPath(index)],
   })
 }
 
-async function signIn(name: string, wallet: DirectSecp256k1HdWallet): Promise<string> {
+async function signIn(name: string, wallet: Secp256k1HdWallet): Promise<string> {
   const [acct] = await wallet.getAccounts()
   const address = acct.address
 
-  // 1. get challenge
-  const { challenge } = await api('/api/session/challenge') as { challenge: string }
+  // 1. get one-time challenge message (POST with address, returns { message })
+  const { message } = await api('/api/session/wallet/challenge', undefined, { address }) as { message: string }
 
-  // 2. sign it (ADR-036 arbitrary message, same as Keplr signArbitrary)
-  const msgBytes = Buffer.from(
-    JSON.stringify({
-      account_number: '0',
-      chain_id: '',
-      fee: { amount: [], gas: '0' },
-      memo: challenge,
-      msgs: [{ type: 'sign/MsgSignData', value: { data: Buffer.from(challenge).toString('base64'), signer: address } }],
-      sequence: '0',
-    }),
-  )
-  const { signed, signature } = await (wallet as any).signAmino(address, JSON.parse(msgBytes.toString()))
-  const pubkey = (await wallet.getAccounts())[0].pubkey
+  // 2. sign it — ADR-036 arbitrary message, same as Keplr signArbitrary
+  const signDoc = {
+    chain_id: '',
+    account_number: '0',
+    sequence: '0',
+    fee: { gas: '0', amount: [] as never[] },
+    msgs: [{ type: 'sign/MsgSignData', value: { signer: address, data: toBase64(new TextEncoder().encode(message)) } }],
+    memo: '',
+  }
+  const { signature } = await wallet.signAmino(address, signDoc)
 
   // 3. exchange for session token
   const { token } = await api('/api/session/wallet', undefined, {
-    walletAddress: address,
-    pubkeyBase64: Buffer.from(pubkey).toString('base64'),
+    address,
+    pubKey: signature.pub_key.value,
     signature: signature.signature,
-    challenge,
   }) as { token: string }
 
   log(name, `signed in as ${address.slice(0, 14)}…`)
@@ -117,7 +115,7 @@ async function getChainBalance(address: string): Promise<bigint> {
 
 async function depositIfNeeded(
   name: string,
-  wallet: DirectSecp256k1HdWallet,
+  wallet: Secp256k1HdWallet,
   token: string,
   amountUatom: bigint,
 ): Promise<boolean> {
@@ -133,13 +131,13 @@ async function depositIfNeeded(
     return false
   }
 
-  const signingClient = await SigningStargateClient.connectWithSigner(RPC_URL, wallet)
+  const signingClient = await SigningStargateClient.connectWithSigner(RPC_URL, wallet as any)
   log(name, `depositing ${amountUatom} uatom → memo: ${me.memoCode}`)
   await signingClient.sendTokens(
     acct.address,
     DEPOSIT_ADDRESS,
     [{ denom: DENOM, amount: String(amountUatom) }],
-    { amount: [{ denom: DENOM, amount: '3000' }], gas: '200000' },
+    { amount: [{ denom: DENOM, amount: '5000' }], gas: '200000' },
     me.memoCode ?? '',
   )
   signingClient.disconnect()
@@ -152,19 +150,27 @@ async function depositIfNeeded(
 
 async function playTable(name: string, token: string, tableId: string): Promise<void> {
   return new Promise((resolve) => {
-    const ws = new WebSocket(`${WS_URL}?token=${token}&sngId=${tableId}`)
+    const ws = new WebSocket(WS_URL)
     let done = false
+    let lastActedSeq = -1
     const finish = () => { if (!done) { done = true; ws.close(); resolve() } }
     setTimeout(finish, 5 * 60 * 1000) // max 5min per table
+
+    ws.on('open', () => {
+      // Auth via message, not query string
+      ws.send(JSON.stringify({ type: 'auth', token }))
+    })
 
     ws.on('message', (raw) => {
       try {
         const msg = JSON.parse(String(raw))
         if (msg.type === 'state') {
+          if (msg.tableId && msg.tableId !== tableId) return
           const view = msg.view
           if (!view) return
-          if (view.status === 'finished' || view.status === 'cancelled') { finish(); return }
-          if (view.actingUserId !== view.myUserId) return
+          if (view.status === 'finished') { finish(); return }
+          if (view.actingUserId !== view.myUserId || msg.seq === lastActedSeq) return
+          if (!Array.isArray(view.legalActions) || view.legalActions.length === 0) return
 
           // Simple strategy: check if possible, else call, else fold
           const actions: string[] = view.legalActions.map((a: { action: string }) => a.action)
@@ -173,10 +179,19 @@ async function playTable(name: string, token: string, tableId: string): Promise<
           else if (actions.includes('call')) pick = view.legalActions.find((a: any) => a.action === 'call')
           else if (actions.includes('fold')) pick = view.legalActions.find((a: any) => a.action === 'fold')
 
-          log(name, `table ${tableId.slice(0, 8)} → ${pick.action}${pick.minAmount ? ` ${pick.minAmount}` : ''}`)
-          ws.send(JSON.stringify({ type: 'action', action: pick.action, amount: pick.minAmount }))
+          lastActedSeq = msg.seq
+          const needsAmount = (pick.action === 'bet' || pick.action === 'raise') && pick.minAmount != null
+          log(name, `table ${(msg.tableId as string).slice(0, 8)} → ${pick.action}${needsAmount ? ` ${pick.minAmount}` : ''}`)
+          // tableId and seq are required by the gateway's ActionMsg schema
+          ws.send(JSON.stringify({
+            type: 'action',
+            tableId: msg.tableId,
+            seq: msg.seq,
+            action: pick.action,
+            ...(needsAmount ? { amount: pick.minAmount } : {}),
+          }))
         }
-        if (msg.type === 'finished') finish()
+        if ((msg.type === 'finished' || msg.type === 'cancelled') && (!msg.tableId || msg.tableId === tableId)) finish()
       } catch {}
     })
 
@@ -199,8 +214,8 @@ async function runAgent(agent: typeof agents[0]): Promise<void> {
       await depositIfNeeded(name, wallet, token, MIN_DEPOSIT)
 
       // Find an open table to join
-      const sngs = await api('/api/sngs', token) as Array<{ id: string; status: string; registrantCount: number; maxPlayers: number; startsAt: string | null }>
-      const tables = sngs.filter(s => !s.startsAt && s.status === 'registering' && s.registrantCount < s.maxPlayers)
+      const sngs = await api('/api/sngs', token) as Array<{ id: string; status: string; registeredCount: number; maxPlayers: number; startsAt: string | null }>
+      const tables = sngs.filter(s => !s.startsAt && s.status === 'open' && s.registeredCount < s.maxPlayers)
 
       if (tables.length === 0) {
         log(name, 'no open tables, waiting 30s…')
@@ -223,6 +238,7 @@ async function runAgent(agent: typeof agents[0]): Promise<void> {
         await api('/api/withdrawals', token, {
           amountUatom: String(bal),
           toAddress: acct.address,
+          idempotencyKey: randomUUID(),
         }).catch(e => log(name, `withdraw failed: ${e.message}`))
       }
 
