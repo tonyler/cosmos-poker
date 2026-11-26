@@ -60,6 +60,63 @@ export const adminRoutes: FastifyPluginAsync<{ pool: Pool; adminToken?: string }
       return { ok: true }
     })
 
+    api.get('/api/admin/history', { config }, async () => {
+      const { rows } = await pool.query<{
+        id: string; status: string; kind: string; prize_pool_uatom: string
+        buyin_uatom: string; template_name: string
+        created_at: string; started_at: string | null; finished_at: string | null; cancelled_at: string | null
+        has_hand_history: boolean
+        real_players: Array<{ userId: string; name: string; wallet: string | null; place: number | null; payout: string | null }> | null
+        withdrawals: Array<{ status: string; txhash: string | null; amount: string }> | null
+      }>(`
+        SELECT
+          s.id::text,
+          s.status,
+          CASE WHEN s.starts_at IS NOT NULL THEN 'tournament' ELSE 'table' END AS kind,
+          s.prize_pool_uatom::text,
+          t.buyin_uatom::text,
+          t.name AS template_name,
+          s.created_at,
+          s.started_at,
+          s.finished_at,
+          s.cancelled_at,
+          EXISTS (SELECT 1 FROM hand_histories hh WHERE hh.sng_id = s.id::text) AS has_hand_history,
+          (
+            SELECT json_agg(json_build_object(
+              'userId', u.id,
+              'name', COALESCE(u.display_name, u.username, u.first_name, LEFT(u.id::text, 8)),
+              'wallet', u.wallet_address,
+              'place', sr.finish_place,
+              'payout', sr.payout_uatom::text
+            ) ORDER BY sr.finish_place NULLS LAST)
+            FROM sng_registrations sr
+            JOIN users u ON u.id = sr.user_id
+            WHERE sr.sng_id = s.id AND sr.unregistered_at IS NULL AND u.wallet_address IS NOT NULL
+          ) AS real_players,
+          (
+            SELECT json_agg(json_build_object('status', w.status, 'txhash', w.txhash, 'amount', w.net_uatom::text))
+            FROM withdrawals w
+            WHERE w.user_id IN (
+              SELECT sr2.user_id FROM sng_registrations sr2
+              JOIN users u2 ON u2.id = sr2.user_id
+              WHERE sr2.sng_id = s.id AND sr2.unregistered_at IS NULL AND u2.wallet_address IS NOT NULL
+            )
+            AND w.created_at >= COALESCE(s.started_at, s.created_at)
+          ) AS withdrawals
+        FROM sngs s
+        JOIN sng_templates t ON t.id = s.template_id
+        WHERE s.parent_id IS NULL
+          AND EXISTS (
+            SELECT 1 FROM sng_registrations sr
+            JOIN users u ON u.id = sr.user_id
+            WHERE sr.sng_id = s.id AND sr.unregistered_at IS NULL AND u.wallet_address IS NOT NULL
+          )
+        ORDER BY s.created_at DESC
+        LIMIT 200
+      `)
+      return rows
+    })
+
     api.post('/api/admin/alerts/:id/resolve', { config }, async (request, reply) => {
       const { id } = request.params as { id: string }
       if (!/^\d+$/.test(id)) return reply.status(404).send({ error: 'No such alert' })

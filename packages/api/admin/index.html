@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>Poker admin</title>
 <style>
-  :root { color-scheme: dark; --bg: #0d0b1e; --card: #16132d; --line: rgba(167,139,250,.18); --text: #ece9ff; --muted: #9a93c4; --purple: #7c3aed; --amber: #fbbf24; --green: #34d399; --red: #f87171; }
+  :root { color-scheme: dark; --bg: #0d0b1e; --card: #16132d; --line: rgba(167,139,250,.18); --text: #ece9ff; --muted: #9a93c4; --purple: #7c3aed; --amber: #fbbf24; --green: #34d399; --red: #f87171; --blue: #60a5fa; }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, sans-serif; }
   main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
@@ -27,6 +27,33 @@
   input { font: inherit; width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line); background: #0b0918; color: var(--text); }
   .empty { color: var(--muted); padding: 4px 0; }
   #error { color: var(--red); margin: 8px 0; min-height: 1.5em; }
+  /* Match history */
+  .badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; text-transform: uppercase; letter-spacing: .04em; }
+  .badge-finished  { background: rgba(52,211,153,.15); color: var(--green); }
+  .badge-running   { background: rgba(96,165,250,.15); color: var(--blue); }
+  .badge-cancelled { background: rgba(167,139,250,.12); color: var(--muted); }
+  .badge-review    { background: rgba(248,113,113,.15); color: var(--red); }
+  .badge-onchain   { background: rgba(251,191,36,.12); color: var(--amber); }
+  .badge-confirmed { background: rgba(52,211,153,.15); color: var(--green); }
+  .hgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  @media (max-width: 540px) { .hgrid { grid-template-columns: 1fr; } }
+  .hcard { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .hcard-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 6px; }
+  .hcard-title { font-weight: 700; font-size: 13px; }
+  .hcard-meta { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .hcard-players { border-top: 1px solid var(--line); padding-top: 7px; display: flex; flex-direction: column; gap: 3px; }
+  .hplayer { display: flex; justify-content: space-between; align-items: center; font-size: 12px; gap: 6px; }
+  .hplayer-name { font-weight: 600; }
+  .hplayer-wallet { color: var(--muted); font-family: ui-monospace, monospace; font-size: 11px; }
+  .hplayer-payout { color: var(--amber); font-family: ui-monospace, monospace; font-size: 11px; }
+  .hplayer-place { color: var(--muted); font-size: 11px; min-width: 20px; text-align: right; }
+  .place-1 { color: var(--amber); }
+  .place-2 { color: var(--muted); }
+  .hcard-chain { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 8px; }
+  #history-filter { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  #history-filter button { font-size: 12px; padding: 5px 12px; }
+  #history-filter button.active { background: var(--purple); color: #fff; }
+  #history-filter button:not(.active) { background: transparent; border: 1px solid var(--line); color: var(--muted); }
 </style>
 </head>
 <body>
@@ -49,6 +76,15 @@
     <div id="alerts"></div>
     <h2>Recent actions</h2>
     <div class="card" id="actions"></div>
+    <h2>Match history</h2>
+    <div id="history-filter">
+      <button class="active" data-filter="all">All</button>
+      <button data-filter="finished">Finished</button>
+      <button data-filter="running">Running</button>
+      <button data-filter="cancelled">Cancelled</button>
+      <button data-filter="needs_review">Needs review</button>
+    </div>
+    <div id="history"></div>
   </section>
 </main>
 <script>
@@ -110,18 +146,107 @@ function render({ alerts, games, books, actions }) {
     `<div class="row"><span>${esc(a.command)} <span class="mono muted">${esc(a.target_id ?? '')}</span></span><span class="muted">${esc(a.operator)} · ${when(a.created_at)}</span></div>`).join('')
 }
 
+let historyData = []
+let historyFilter = 'all'
+
+function dur(startIso, endIso) {
+  if (!startIso || !endIso) return null
+  const ms = new Date(endIso) - new Date(startIso)
+  if (ms < 60000) return `${Math.round(ms / 1000)}s`
+  if (ms < 3600000) return `${Math.round(ms / 60000)}m`
+  return `${(ms / 3600000).toFixed(1)}h`
+}
+
+function renderHistory(data, filter) {
+  const filtered = filter === 'all' ? data : data.filter(g => g.status === filter)
+  if (!filtered.length) { $('history').innerHTML = '<div class="empty">No matches yet</div>'; return }
+
+  $('history').innerHTML = '<div class="hgrid">' + filtered.map((g) => {
+    const end = g.finished_at || g.cancelled_at
+    const duration = dur(g.started_at, end)
+    const statusClass = g.status === 'finished' ? 'badge-finished' : g.status === 'running' ? 'badge-running' : g.status === 'needs_review' ? 'badge-review' : 'badge-cancelled'
+    const statusLabel = g.status === 'needs_review' ? 'review' : g.status
+
+    const players = (g.real_players || [])
+    const withdrawals = (g.withdrawals || [])
+    const confirmed = withdrawals.filter(w => w.status === 'confirmed').length
+    const inFlight = withdrawals.filter(w => ['signing','broadcast'].includes(w.status)).length
+
+    const playersHtml = players.length === 0 ? '<div class="muted" style="font-size:12px">No wallet players</div>' :
+      players.map(p => {
+        const placeLabel = p.place ? `#${p.place}` : '—'
+        const placeClass = p.place === 1 ? 'place-1' : p.place === 2 ? 'place-2' : ''
+        const walletShort = p.wallet ? p.wallet.slice(0, 8) + '…' + p.wallet.slice(-4) : ''
+        const payoutHtml = p.payout && BigInt(p.payout) > 0n ? `<span class="hplayer-payout">${atom(p.payout)}</span>` : ''
+        return `<div class="hplayer">
+          <div>
+            <span class="hplayer-name">${esc(p.name)}</span>
+            ${walletShort ? `<span class="hplayer-wallet"> · ${esc(walletShort)}</span>` : ''}
+          </div>
+          <div style="display:flex;align-items:center;gap:6px">
+            ${payoutHtml}
+            <span class="hplayer-place ${placeClass}">${placeLabel}</span>
+          </div>
+        </div>`
+      }).join('')
+
+    const chainHtml = withdrawals.length === 0 ? '' : `<div class="hcard-chain">
+      ${confirmed > 0 ? `<span class="badge badge-confirmed">⛓ ${confirmed} withdrawal${confirmed > 1 ? 's' : ''} confirmed</span>` : ''}
+      ${inFlight > 0 ? `<span class="badge badge-onchain">⏳ ${inFlight} in-flight</span>` : ''}
+      ${withdrawals.filter(w => w.status === 'failed' || w.status === 'needs_review').length > 0 ? `<span class="badge badge-review">⚠ withdrawal issue</span>` : ''}
+    </div>`
+
+    return `<div class="hcard">
+      <div class="hcard-top">
+        <div>
+          <span class="hcard-title">${esc(g.kind === 'tournament' ? 'Tournament' : 'Table')} · ${atom(g.buyin_uatom)}</span>
+        </div>
+        <div style="display:flex;gap:5px;align-items:center;flex-shrink:0">
+          ${g.has_hand_history ? '<span class="badge badge-finished" title="Hand history saved">📋</span>' : ''}
+          <span class="badge ${statusClass}">${esc(statusLabel)}</span>
+        </div>
+      </div>
+      <div class="hcard-meta">
+        ${when(g.created_at)}${duration ? ` · ${duration}` : ''}
+        · pool ${atom(g.prize_pool_uatom)}
+        <span class="mono" style="display:block;margin-top:2px;color:#5a537a">${esc(g.id)}</span>
+      </div>
+      <div class="hcard-players">${playersHtml}</div>
+      ${chainHtml}
+    </div>`
+  }).join('') + '</div>'
+}
+
+async function refreshHistory() {
+  if (!token) return
+  try {
+    historyData = await call('/history')
+    renderHistory(historyData, historyFilter)
+  } catch (e) {
+    $('history').innerHTML = `<div class="bad">${esc(e.message)}</div>`
+  }
+}
+
 async function refresh() {
   if (!token) return
   try {
     render(await call('/overview'))
     $('error').textContent = ''
     $('login').hidden = true; $('dash').hidden = false; $('logout').hidden = false
+    await refreshHistory()
   } catch (e) {
     $('error').textContent = e.message
   }
 }
 
 document.addEventListener('click', async (e) => {
+  const filter = e.target.closest('button[data-filter]')
+  if (filter) {
+    historyFilter = filter.dataset.filter
+    document.querySelectorAll('#history-filter button').forEach(b => b.classList.toggle('active', b.dataset.filter === historyFilter))
+    renderHistory(historyData, historyFilter)
+    return
+  }
   const button = e.target.closest('button[data-game], button[data-alert]')
   if (!button) return
   const { game, how, alert: alertId } = button.dataset
