@@ -177,3 +177,41 @@ describe('withdrawal', () => {
     expect(await ledger.getBalance(user.id)).toBe(4_000_000n) // not 3_000_000n
   })
 })
+
+describe('requestWithdrawal — one per UTC day', () => {
+  const DAILY = { ...DEFAULT_CONFIG, maxPerDay: 1 }
+
+  it('refuses a second withdrawal the same day, with nothing debited', async () => {
+    const user = await createFundedUser(5_000_000n)
+    await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DAILY, crypto.randomUUID())
+    await expect(requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DAILY, crypto.randomUUID()))
+      .rejects.toMatchObject({ code: 'DAILY_LIMIT_REACHED' })
+    expect(await ledger.getBalance(user.id)).toBe(4_000_000n)
+  })
+
+  it('a retry of the same request still returns the original withdrawal', async () => {
+    const user = await createFundedUser(5_000_000n)
+    const key = crypto.randomUUID()
+    const first = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DAILY, key)
+    const again = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DAILY, key)
+    expect(again.id).toBe(first.id)
+  })
+
+  it('two requests at the same moment: exactly one goes through', async () => {
+    const user = await createFundedUser(5_000_000n)
+    const results = await Promise.allSettled(
+      Array.from({ length: 5 }, () => requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DAILY, crypto.randomUUID())),
+    )
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+    const { rows } = await pool.query(`SELECT 1 FROM withdrawals WHERE user_id = $1`, [user.id])
+    expect(rows).toHaveLength(1)
+    expect(await ledger.getBalance(user.id)).toBe(4_000_000n)
+  })
+
+  it('yesterday\'s withdrawal does not count', async () => {
+    const user = await createFundedUser(5_000_000n)
+    const w = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DAILY, crypto.randomUUID())
+    await pool.query(`UPDATE withdrawals SET created_at = now() - interval '1 day' WHERE id = $1`, [w.id])
+    await expect(requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DAILY, crypto.randomUUID())).resolves.toBeTruthy()
+  })
+})
