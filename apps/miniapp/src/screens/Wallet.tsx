@@ -187,18 +187,6 @@ function Withdraw({ token, enabled, to, onSuccess }: { token: string; enabled: b
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 
-function Line({ left, sub, right, color }: { left: string; sub: string; right: string; color: string }) {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0', borderBottom: `1px solid ${T.borderRow}` }}>
-      <div>
-        <div style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.textPrimary }}>{left}</div>
-        <div style={{ fontFamily: T.sans, fontSize: 12, color: T.textDim, marginTop: 2 }}>{sub}</div>
-      </div>
-      <div style={{ fontFamily: T.mono, fontVariantNumeric: 'tabular-nums', fontSize: 14, fontWeight: 500, color }}>{right}</div>
-    </div>
-  )
-}
-
 function gameLine(g: GameHistoryItem) {
   const cost = BigInt(g.buyInUatom) + BigInt(g.feeUatom)
   const payout = BigInt(g.payoutUatom ?? '0')
@@ -243,7 +231,28 @@ function History({ token }: { token: string }) {
     ...games.map((g) => ({ at: g.finishedAt ?? g.registeredAt, key: g.id, ...gameLine(g) })),
   ].sort((a, b) => b.at.localeCompare(a.at))
 
-  return <div>{rows.map(({ key, at: _at, ...row }) => <Line key={key} {...row} />)}</div>
+  return (
+    <div style={{ ...card, padding: '4px 16px', gap: 0 }}>
+      {rows.map(({ key, at: _at, ...row }, idx) => (
+        <div
+          key={key}
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '13px 0',
+            borderBottom: idx === rows.length - 1 ? 'none' : `1px solid ${T.borderRow}`,
+          }}
+        >
+          <div>
+            <div style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.textPrimary }}>{row.left}</div>
+            <div style={{ fontFamily: T.sans, fontSize: 12, color: T.textDim, marginTop: 2 }}>{row.sub}</div>
+          </div>
+          <div style={{ fontFamily: T.mono, fontVariantNumeric: 'tabular-nums', fontSize: 14, fontWeight: 500, color: row.color }}>{row.right}</div>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 export function Wallet() {
@@ -263,7 +272,7 @@ export function Wallet() {
       {tab === 'withdraw' && <Withdraw token={token} enabled={me.withdrawalsEnabled === true} to={me.walletAddress ?? null} onSuccess={() => setTab('history')} />}
       {tab === 'history' && <History token={token} />}
       {me.walletAddress && (
-        <div style={{ display: 'flex', marginTop: 'auto' }}>
+        <div className="wallet-disconnect">
           <Button variant="secondary" onClick={() => { void api.signOut(token); savedSession.clear(); window.location.reload() }}>Disconnect</Button>
         </div>
       )}

@@ -191,7 +191,7 @@ export function Result() {
         </div>
 
         {/* Standings list */}
-        <div style={{ position: 'relative', zIndex: 1, width: '100%', maxWidth: 335, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ position: 'relative', zIndex: 1, width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', gap: 8 }}>
           {placements.slice().sort((a, b) => a.place - b.place).map((p) => {
             const isMe = p.userId === myUserId
             const playerName = nameMap[p.userId] ?? p.userId.slice(0, 8)
@@ -284,7 +284,7 @@ export function Result() {
           alignItems: 'center',
           gap: 10,
           width: '100%',
-          maxWidth: 335,
+          maxWidth: 420,
           marginTop: 'auto',
         }}>
           <div style={{
