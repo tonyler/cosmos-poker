@@ -10,7 +10,8 @@
     "admin": "tsx scripts/admin.ts",
     "preflight": "tsx scripts/preflight.ts",
     "test:admin": "vitest run --config scripts/vitest.admin.config.ts",
-    "typecheck:scripts": "tsc -p tsconfig.scripts.json"
+    "typecheck:scripts": "tsc -p tsconfig.scripts.json",
+    "agents": "tsx --tsconfig tsconfig.scripts.json scripts/agents.ts"
   },
   "devDependencies": {
     "@cosmjs/amino": "^0.32.4",

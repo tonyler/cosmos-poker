@@ -18,3 +18,4 @@ www/
 .playwright-mcp/
 backups/
 *.log
+.agents.json
