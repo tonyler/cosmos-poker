@@ -1,5 +1,5 @@
 import { useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { MotionConfig } from 'framer-motion'
+import { MotionConfig, useReducedMotion } from 'framer-motion'
 import type { ActionType, ClientView, WsStatus } from '../../types.js'
 import { Seat, type SeatCue } from './Seat.js'
 import { CommunityCards } from './CommunityCards.js'
@@ -94,13 +94,17 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
   }, [cue, view.myUserId])
 
   // Don't offer actions on cards I haven't seen yet: hold the bar while mine are dealt.
+  const reduceMotion = useReducedMotion()
   const [dealing, setDealing] = useState(false)
   useEffect(() => {
-    if (!cue.newHand || !cue.myCardsFlip) return
+    if (reduceMotion || !cue.newHand || !cue.myCardsFlip) {
+      setDealing(false)
+      return
+    }
     setDealing(true)
     const id = setTimeout(() => setDealing(false), cue.myCardsFlip + MS.flip / 2)
     return () => clearTimeout(id)
-  }, [cue])
+  }, [cue, reduceMotion])
 
   const seatCue = (userId: string): SeatCue => ({
     dealt: cue.holeCards[userId],

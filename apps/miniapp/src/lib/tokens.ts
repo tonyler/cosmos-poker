@@ -77,9 +77,9 @@ export const T = {
   bbBorder:  '#fca5a5',
   bbText:    '#fff7ed',
 
-  // Fonts (Syne for display >=20px only; system sans for UI; DM Mono for numbers)
+  // Fonts (self-hosted via @fontsource; Syne for display >=20px only; UI sans for controls; DM Mono for numbers)
   syne: "'Syne', system-ui, sans-serif",
-  sans: "-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif",
+  sans: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif",
   mono: "'DM Mono', ui-monospace, SFMono-Regular, monospace",
 
   // Shadows

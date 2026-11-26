@@ -1,7 +1,8 @@
-// Everything that moves between places on the felt: cards in flight, chips in
-// flight, the bets in front of each seat, the pot, and "+amount" over winners.
+// Everything that moves between places on the felt: arced card deals, arced chip
+// flights (bets + pot-to-winner cascade), bet spots, pot, and "+amount" over winners.
+// Only animates transform and opacity; respects prefers-reduced-motion.
 import { useEffect, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import type { ClientView } from '../../types.js'
 import type { Cue, Flight, Float } from './director.js'
 import type { Geometry } from './geometry.js'
@@ -16,18 +17,30 @@ const at = (x: number, y: number): React.CSSProperties => ({ position: 'absolute
 
 type Item = (Flight & { type: 'flight' }) | (Float & { type: 'float' })
 
-/** Cards and chips travelling, plus winners' "+amount". Each item removes itself when done. */
+/** Midpoint lifted along a smooth arc between two felt coordinates. */
+function arcMid(x0: number, y0: number, x1: number, y1: number, lift: number): { mx: number; my: number } {
+  const mx = (x0 + x1) / 2
+  const my = (y0 + y1) / 2
+  const dx = x1 - x0
+  const dy = y1 - y0
+  // Lift slightly upward and curve subtly outward for horizontal throws
+  const curveX = Math.abs(dy) > Math.abs(dx) ? (dx >= 0 ? 1 : -1) * Math.min(14, lift * 0.45) : 0
+  return { mx: mx + curveX, my: my - lift }
+}
+
+/** Cards and chips travelling in arcs, plus winners' "+amount". Respects prefers-reduced-motion. */
 export function Flights({ cue, geo, myUserId }: { cue: Cue; geo: Geometry; myUserId: string }) {
   const [items, setItems] = useState<Item[]>([])
+  const reduce = useReducedMotion()
 
   useEffect(() => {
     if (!cue.flights.length && !cue.floats.length) return
     setItems((cur) => [
       ...cur,
-      ...cue.flights.map((f) => ({ ...f, type: 'flight' as const })),
+      ...(reduce ? [] : cue.flights.map((f) => ({ ...f, type: 'flight' as const }))),
       ...cue.floats.map((f) => ({ ...f, type: 'float' as const })),
     ])
-  }, [cue])
+  }, [cue, reduce])
 
   const done = (id: string) => setItems((cur) => cur.filter((i) => i.id !== id))
 
@@ -39,9 +52,11 @@ export function Flights({ cue, geo, myUserId }: { cue: Cue; geo: Geometry; myUse
           return (
             <motion.div
               key={item.id}
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: [0, 1, 1, 0], y: [4, -6, -22, -34] }}
-              transition={{ delay: sec(item.delay), duration: sec(MS.float), times: [0, 0.18, 0.7, 1], ease: 'easeOut' }}
+              initial={{ opacity: 0, y: reduce ? 0 : 4 }}
+              animate={reduce
+                ? { opacity: [0, 1, 1, 0] }
+                : { opacity: [0, 1, 1, 0], y: [4, -6, -22, -34] }}
+              transition={{ delay: sec(reduce ? 0 : item.delay), duration: sec(MS.float), times: [0, 0.18, 0.7, 1], ease: 'easeOut' }}
               onAnimationComplete={() => done(item.id)}
               style={{
                 ...at(s.x, Math.max(14, s.y - 24)),
@@ -60,17 +75,37 @@ export function Flights({ cue, geo, myUserId }: { cue: Cue; geo: Geometry; myUse
             </motion.div>
           )
         }
+
         const from = geo.resolve(item.from)
         const to = geo.resolve(item.to)
+
+        // Card deal arc from deck to seat
         if (item.kind === 'card') {
           const mine = item.to.at === 'seat' && item.to.userId === myUserId
           const { w, h } = mine ? CARD_DIMS.md : CARD_DIMS.xs
+          const x0 = from.x - w / 2
+          const y0 = from.y - h / 2
+          const x1 = to.x - w / 2
+          const y1 = to.y - h / 2
+          const { mx, my } = arcMid(x0, y0, x1, y1, mine ? 22 : 16)
           return (
             <motion.div
               key={item.id}
-              initial={{ x: from.x - w / 2, y: from.y - h / 2, rotate: -18, scale: 0.7, opacity: 0 }}
-              animate={{ x: to.x - w / 2, y: to.y - h / 2, rotate: 0, scale: 1, opacity: [0, 1, 1, 0] }}
-              transition={{ delay: sec(item.delay), duration: sec(item.duration), ease: EASE_OUT, opacity: { delay: sec(item.delay), duration: sec(item.duration), times: [0, 0.1, 0.85, 1] } }}
+              initial={{ x: x0, y: y0, rotate: -22, scale: 0.72, opacity: 0 }}
+              animate={{
+                x: [x0, mx, x1],
+                y: [y0, my, y1],
+                rotate: [-22, -6, 0],
+                scale: [0.72, 1.04, 1],
+                opacity: [0, 1, 1, 0],
+              }}
+              transition={{
+                delay: sec(item.delay),
+                duration: sec(item.duration),
+                ease: EASE_OUT,
+                times: [0, 0.55, 1],
+                opacity: { delay: sec(item.delay), duration: sec(item.duration), times: [0, 0.1, 0.86, 1] },
+              }}
               onAnimationComplete={() => done(item.id)}
               style={{ ...at(0, 0), width: w, height: h }}
             >
@@ -78,16 +113,76 @@ export function Flights({ cue, geo, myUserId }: { cue: Cue; geo: Geometry; myUse
             </motion.div>
           )
         }
+
+        // Pot-to-winner award: 3 staggered arced chip stacks sweeping from pot to winner's seat
+        const isAward = item.from.at === 'pot'
+        const x0 = from.x - 8
+        const y0 = from.y - 8
+        const x1 = to.x - 8
+        const y1 = to.y - 8
+        if (isAward) {
+          const bursts = [
+            { offset: 0, dx: 0, lift: 24 },
+            { offset: 55, dx: -10, lift: 30 },
+            { offset: 110, dx: 10, lift: 20 },
+          ]
+          return (
+            <div key={item.id} style={layer}>
+              {bursts.map((b, idx) => {
+                const bx0 = x0 + b.dx * 0.6
+                const { mx, my } = arcMid(bx0, y0, x1, y1, b.lift)
+                const dur = Math.max(240, item.duration - b.offset)
+                return (
+                  <motion.div
+                    key={idx}
+                    initial={{ x: bx0, y: y0, opacity: 0, scale: 0.82 }}
+                    animate={{
+                      x: [bx0, mx + b.dx, x1],
+                      y: [y0, my, y1],
+                      scale: [0.82, 1.08, 0.94],
+                      opacity: [0, 1, 1, 0],
+                    }}
+                    transition={{
+                      delay: sec(item.delay + b.offset),
+                      duration: sec(dur),
+                      ease: EASE_IN_OUT,
+                      times: [0, 0.5, 1],
+                      opacity: { delay: sec(item.delay + b.offset), duration: sec(dur), times: [0, 0.12, 0.84, 1] },
+                    }}
+                    onAnimationComplete={idx === bursts.length - 1 ? () => done(item.id) : undefined}
+                    style={at(0, 0)}
+                  >
+                    <ChipStack amount={item.amount ?? 1} size={16} />
+                  </motion.div>
+                )
+              })}
+            </div>
+          )
+        }
+
+        // Regular bet chip flight (seat -> bet spot or pot) with subtle 12px arc
+        const { mx, my } = arcMid(x0, y0, x1, y1, 12)
         return (
           <motion.div
             key={item.id}
-            initial={{ x: from.x - 8, y: from.y - 8, opacity: 0, scale: 0.85 }}
-            animate={{ x: to.x - 8, y: to.y - 8, opacity: [0, 1, 1, 0], scale: 1 }}
-            transition={{ delay: sec(item.delay), duration: sec(item.duration), ease: EASE_IN_OUT, opacity: { delay: sec(item.delay), duration: sec(item.duration), times: [0, 0.12, 0.82, 1] } }}
+            initial={{ x: x0, y: y0, opacity: 0, scale: 0.85 }}
+            animate={{
+              x: [x0, mx, x1],
+              y: [y0, my, y1],
+              scale: [0.85, 1.04, 1],
+              opacity: [0, 1, 1, 0],
+            }}
+            transition={{
+              delay: sec(item.delay),
+              duration: sec(item.duration),
+              ease: EASE_IN_OUT,
+              times: [0, 0.5, 1],
+              opacity: { delay: sec(item.delay), duration: sec(item.duration), times: [0, 0.12, 0.82, 1] },
+            }}
             onAnimationComplete={() => done(item.id)}
             style={at(0, 0)}
           >
-            <ChipStack amount={item.amount ?? 1} />
+            <ChipStack amount={item.amount ?? 1} size={15} />
           </motion.div>
         )
       })}
@@ -97,19 +192,22 @@ export function Flights({ cue, geo, myUserId }: { cue: Cue; geo: Geometry; myUse
 
 /** The chips each player has bet this street, in front of their seat. Swept into the pot when the street ends. */
 export function BetSpots({ view, cue, geo }: { view: ClientView; cue: Cue; geo: Geometry }) {
+  const reduce = useReducedMotion()
   return (
     <div style={{ ...layer, zIndex: 7 }}>
       <AnimatePresence>
         {view.players.filter((p) => p.currentBet > 0).map((p) => {
           const b = geo.bet(p.userId)
-          const delay = cue.bet[p.userId] ?? 0
+          const delay = reduce ? 0 : (cue.bet[p.userId] ?? 0)
           return (
             <motion.div
               key={`${p.userId}-${view.handNumber}-${view.street}`}
-              initial={{ opacity: 0, scale: 0.65, x: 0, y: 0 }}
+              initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.65, x: 0, y: 0 }}
               animate={{ opacity: 1, scale: 1, x: 0, y: 0 }}
-              exit={{ opacity: 0, scale: 0.85, x: geo.pot.x - b.x, y: geo.pot.y - b.y, transition: { duration: sec(MS.sweep), ease: EASE_IN_OUT } }}
-              transition={{ delay: sec(delay), type: 'spring', stiffness: 520, damping: 30 }}
+              exit={reduce
+                ? { opacity: 0, transition: { duration: 0.1 } }
+                : { opacity: 0, scale: 0.85, x: geo.pot.x - b.x, y: geo.pot.y - b.y, transition: { duration: sec(MS.sweep), ease: EASE_IN_OUT } }}
+              transition={reduce ? { duration: 0.1 } : { delay: sec(delay), type: 'spring', stiffness: 520, damping: 30 }}
               style={{
                 ...at(b.x, b.y),
                 translate: '-50% -50%',
@@ -153,9 +251,10 @@ function useDelayed<V>(value: V, delayMs: number): V {
 
 /** The pot in the middle: 2.5D chips and gold-accented tabular total. */
 export function Pot({ view, cue, geo }: { view: ClientView; cue: Cue; geo: Geometry }) {
+  const reduce = useReducedMotion()
   const awarded = view.roundAwards?.reduce((s, a) => s + a.amount, 0) ?? 0
   const total = awarded || view.potTotal
-  const collected = useDelayed(awarded || view.potTotal - view.players.reduce((s, p) => s + p.currentBet, 0), cue.potCount)
+  const collected = useDelayed(awarded || view.potTotal - view.players.reduce((s, p) => s + p.currentBet, 0), reduce ? 0 : cue.potCount)
   const gone = awarded > 0 && cue.potLeave === null
   if (total <= 0 || gone) return null
   return (
@@ -163,7 +262,7 @@ export function Pot({ view, cue, geo }: { view: ClientView; cue: Cue; geo: Geome
       key={`${view.handNumber}-${awarded > 0}`}
       initial={{ opacity: 1 }}
       animate={{ opacity: cue.potLeave !== null ? 0 : 1 }}
-      transition={{ delay: sec(cue.potLeave ?? 0), duration: 0.12 }}
+      transition={{ delay: sec(reduce ? 0 : (cue.potLeave ?? 0)), duration: 0.12 }}
       style={{ ...layer, zIndex: 6 }}
     >
       <div
@@ -189,7 +288,7 @@ export function Pot({ view, cue, geo }: { view: ClientView; cue: Cue; geo: Geome
           fontWeight: 600,
           color: T.textAmberBright,
         }}>
-          <AnimatedNumber value={total} delayMs={cue.potCount} />
+          <AnimatedNumber value={total} delayMs={reduce ? 0 : cue.potCount} />
         </span>
       </div>
     </motion.div>

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import type { ActionType, ClientView, LegalAction, WsStatus } from '../../types.js'
 import { T } from '../../lib/tokens.js'
+import { haptic } from '../../lib/haptics.js'
 
 interface ActionBarProps {
   view: ClientView
@@ -56,6 +57,7 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
   }, [])
 
   const handleAction = (action: ActionType, amt?: number) => {
+    haptic.impact(action === 'allin' ? 'medium' : 'light')
     setPending(true)
     setExpandedAction(null)
     setRaw(null)
@@ -219,7 +221,7 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
                   <button
                     key={label}
                     type="button"
-                    onClick={() => { setRaw(null); setAmount(value) }}
+                    onClick={() => { haptic.impact('light'); setRaw(null); setAmount(value) }}
                     style={{
                       flex: 1,
                       minHeight: 34,
