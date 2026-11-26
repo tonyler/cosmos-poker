@@ -5,12 +5,12 @@ import { Seat, type SeatCue } from './Seat.js'
 import { CommunityCards } from './CommunityCards.js'
 import { ActionBar } from './ActionBar.js'
 import { BlindIndicator } from './BlindIndicator.js'
+import { SoundSettings } from './SoundSettings.js'
 import { GameLog } from './GameLog.js'
 import { BetSpots, Flights, Pot } from './MotionLayer.js'
 import { buildCue, emptyCue, type Cue } from './director.js'
 import { boardYPercent, makeGeometry, seatPercents } from './geometry.js'
 import { useStore } from '../../store/index.js'
-import { haptic } from '../../lib/haptics.js'
 import { T } from '../../lib/tokens.js'
 import { MS } from '../../lib/motion.js'
 
@@ -24,6 +24,7 @@ interface TableProps {
   onAction: (action: ActionType, amount?: number) => boolean
   onExitAfterBust?: () => void
   onBack?: () => void
+  onSoundPreferenceChange: () => void
 }
 
 /** Felt size in px, so seats, bets and the pot share one coordinate space. */
@@ -51,7 +52,7 @@ function useCue(view: ClientView): Cue {
   return cue
 }
 
-export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfterBust, onBack }: TableProps) {
+export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfterBust, onBack, onSoundPreferenceChange }: TableProps) {
   const lastSeq = useStore((s) => s.lastSeq)
   const actionResultVersion = useStore((s) => s.actionResultVersion)
   const showdownActive = useStore((s) => s.showdownActive)
@@ -78,20 +79,6 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
     const id = setTimeout(() => clearHandAwardsForHand(hand), Math.max(0, until - Date.now()))
     return () => clearTimeout(id)
   }, [showdownActive, handAwardsHandNumber, view.transitionEndsAt, settleAt, clearHandAwardsForHand])
-
-  // Haptics: a tap when it becomes my turn, a buzz of success when I win a pot.
-  const wasMyTurn = useRef(false)
-  useEffect(() => {
-    const mine = view.actingUserId === view.myUserId
-    if (mine && !wasMyTurn.current) haptic.impact('medium')
-    wasMyTurn.current = mine
-  }, [view.actingUserId, view.myUserId])
-  useEffect(() => {
-    const myFloat = cue.floats.find((f) => f.userId === view.myUserId)
-    if (!myFloat) return
-    const id = setTimeout(() => haptic.notify('success'), myFloat.delay)
-    return () => clearTimeout(id)
-  }, [cue, view.myUserId])
 
   // Don't offer actions on cards I haven't seen yet: hold the bar while mine are dealt.
   const reduceMotion = useReducedMotion()
@@ -123,7 +110,7 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
         background: `radial-gradient(ellipse at 50% 0%, rgba(22, 97, 77, 0.24) 0%, ${T.base} 52%, ${T.roomVoid} 100%)`,
         overflow: 'hidden',
       }}>
-        {/* Top safe-area spacer so 6-max top seat never collides with notch/Telegram bar */}
+        {/* Top safe-area spacer so 6-max top seat never collides with phone notch */}
         <div style={{ height: 'env(safe-area-inset-top)', flexShrink: 0 }} />
 
         <div ref={feltRef} style={{ flex: 1, position: 'relative' }}>
@@ -214,6 +201,8 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
               <path d="M3 4.5h12M3 9h9M3 13.5h11" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
             </svg>
           </button>
+
+          <SoundSettings onChange={onSoundPreferenceChange} />
 
           {/* Top-right Blind & level timer */}
           <div style={{ position: 'absolute', top: 10, right: 10, zIndex: 20 }}>

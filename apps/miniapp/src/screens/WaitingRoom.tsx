@@ -1,3 +1,4 @@
+import { pokerSound } from '../lib/sound.js'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { useStore } from '../store/index.js'
@@ -72,10 +73,10 @@ export function WaitingRoom() {
       if (requestVersion !== requestVersionRef.current) return
       setSng(data)
 
-      if (data.startsAt) {
-        if (data.myTableId) setScreen('table', { sngId, tableId: data.myTableId })
-      } else if (data.status === 'running' && data.myRegistered) {
-        setScreen('table', { sngId, tableId: sngId })
+      const tableId = data.startsAt ? data.myTableId : data.status === 'running' && data.myRegistered ? sngId : null
+      if (tableId) {
+        pokerSound.play('ready', 'table')
+        setScreen('table', { sngId, tableId })
       }
       if (data.status === 'cancelled') {
         const started = data.startsAt && new Date(data.startsAt).getTime() <= Date.now()

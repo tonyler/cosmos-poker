@@ -34,7 +34,6 @@ still here wins the table.
 - Languages beyond English
 
 ## Quality
-- Test in the Telegram app on iOS and Android: safe areas, small screens (375 × 667), haptics
 - A full 60-player tournament under load (10 tables at once)
 - Turn the sandbox tournament run into a scenario in `sandbox/scenarios/` and a CI test
 - Error reporting from the miniapp (crashes, failed actions)

@@ -1,6 +1,6 @@
 # Poker Platform
 
-Provably-fair heads-up SNG platform for Telegram Mini App. No live chain required for local development.
+Provably-fair heads-up SNG platform. Players sign in with Keplr. No live chain required for local development.
 
 ## Quick Start
 
@@ -10,7 +10,7 @@ pnpm install
 
 # 2. Configure environment
 cp env.example .env
-# Edit .env — set TELEGRAM_BOT_TOKEN and DEPOSIT_ADDRESS at minimum
+# Edit .env — set DEPOSIT_ADDRESS at minimum
 
 # 3. Start everything (Postgres, Redis, migrations, API, Gateway, miniapp)
 pnpm start
@@ -38,7 +38,6 @@ fake users. See `sandbox/README.md`.
 |---|---|---|---|
 | `DATABASE_URL` | API, Gateway | yes | Postgres connection string |
 | `REDIS_URL` | API, Gateway | yes | Redis connection string |
-| `TELEGRAM_BOT_TOKEN` | API | yes | From @BotFather — used to verify Telegram Mini App `initData` |
 | `DEPOSIT_ADDRESS` | API | yes | Cosmos address shown to users for on-chain deposits |
 | `PORT` | API | no | Default 3000 |
 | `HOST` | API | no | Default 0.0.0.0 |
@@ -143,23 +142,20 @@ the nginx locations. To deploy without a push, run the Deploy workflow from
 the Actions tab.
 
 On testnet players open `https://tonyler.is-not-a.dev/poker/` in a browser
-and connect Keplr; with no `TELEGRAM_BOT_TOKEN` there is no Telegram sign-in.
+and connect Keplr.
 
 The testnet is the Cosmos Hub public testnet (chain id `provider`).
 Faucet: `https://faucet.polypore.xyz/request?address=<ADDRESS>&chain=provider`.
 
 ---
 
-### Two ways in: Telegram and the web app (Keplr)
+### Signing in: Keplr wallet
 
-The same app, the same tables. In **Telegram** a player signs in with their
-Telegram account, deposits to the platform's address with their memo, plays
-from that balance, and withdraws to any address. On the **web** (the same URL
-in a browser) there is no Telegram: the player taps Connect Keplr and signs a
-one-time message (no transaction, no fee); the wallet is the account. They
-deposit from Keplr in the app, play from that balance, and withdrawals only go
-back to that wallet. A deposit from a player's own wallet is theirs even
-without the memo. `CHAIN_ID` and `RPC_URL` tell the web app which chain to use.
+Players open the app in a browser, tap **Connect Keplr**, and sign a one-time
+message (no transaction, no fee); the wallet is the account. They deposit from
+Keplr in the app, play from that balance, and withdrawals only go back to that
+wallet. A deposit from a player's own wallet is theirs even without the memo.
+`CHAIN_ID` and `RPC_URL` tell the web app which chain to use.
 
 ### Alerts and the admin page
 
@@ -184,15 +180,6 @@ A tournament with a paused table is paused too; settling or restarting the
 table lets it carry on. The same actions are in `pnpm admin` (`list`,
 `resolve-game <id> --settle|--restart|--refund`, `alerts`). Every action is
 written to `admin_actions`.
-
-### Community group (SNG announcements)
-
-The community group invite link is `https://t.me/+OSDP7QZHCJVkOGNk`. Its numeric chat id is needed for SNG announcements:
-
-1. Add the bot as an admin of the group
-2. Post any message in the group
-3. Call `GET https://api.telegram.org/bot<TOKEN>/getUpdates` — find the entry where `message.chat.type == "supergroup"` and read `chat.id` (also negative)
-4. Set `ANNOUNCEMENT_CHAT_ID=<that id>` in `.env`
 
 ---
 

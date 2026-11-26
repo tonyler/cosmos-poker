@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
+import { TableSound } from '../lib/tableSound.js'
+import { pokerSound } from '../lib/sound.js'
 import { SocketManager } from '../lib/socket.js'
 import { useStore } from '../store/index.js'
 import { api } from '../lib/api.js'
@@ -54,6 +56,7 @@ const WS_URL: string = (typeof import.meta !== 'undefined' && (import.meta as { 
 export function TableScreen() {
   const token = useStore((s) => s.token)!
   const tableId = useStore((s) => s.tableId)!
+  const sound = useMemo(() => new TableSound(), [tableId])
   const view = useStore((s) => s.view)
   const lastSeq = useStore((s) => s.lastSeq)
   const wsStatus = useStore((s) => s.wsStatus)
@@ -93,10 +96,14 @@ export function TableScreen() {
       if (msg.type === 'state') {
         missingTableSinceRef.current = null
         const sm = msg as Extract<ServerMsg, { type: 'state' }>
+        if (sm.tableId !== tableId) return
+        sound.snapshot(sm.view, sm.seq)
         currentHandNumberRef.current = sm.view.handNumber
         replaceView(sm.view, sm.seq)
       } else if (msg.type === 'event') {
         const em = msg as Extract<ServerMsg, { type: 'event' }>
+        if (em.tableId !== tableId) return
+        sound.event(em.event)
         appendLogEntry(em.event, nameMapRef.current, addLogEntry)
         if (em.event.type === 'hand_start') {
           currentHandNumberRef.current = em.event.payload.handNumber as number
@@ -113,6 +120,7 @@ export function TableScreen() {
         }
       } else if (msg.type === 'rejected') {
         acknowledgeAction()
+        pokerSound.play('rejected', 'table')
         showToast((msg as { reason: string }).reason ?? 'Action rejected')
       } else if (msg.type === 'ready') {
         const rm = msg as unknown as { tables: string[]; names?: Record<string, { firstName: string | null; username: string | null; photoUrl?: string | null }> }
@@ -160,7 +168,7 @@ export function TableScreen() {
         setScreen('lobby')
       }
     },
-    [replaceView, showToast, acknowledgeAction, addHandAward, setShowdownActive, addLogEntry, setPhotoMapStore, clearTable, setScreen, tableId],
+    [replaceView, showToast, acknowledgeAction, addHandAward, setShowdownActive, addLogEntry, setPhotoMapStore, setNameMapStore, clearTable, setScreen, tableId, sound],
   )
 
   useEffect(() => {
@@ -168,11 +176,21 @@ export function TableScreen() {
       WS_URL,
       token,
       handleMessage,
-      setWsStatus,
+      (status) => {
+        if (status !== 'connected') sound.reconnect()
+        setWsStatus(status)
+      },
     )
     socketRef.current = socket
-    return () => socket.destroy()
-  }, [token, tableId, handleMessage, setWsStatus])
+    window.addEventListener('poker-audio-ready', sound.refreshTurn)
+    document.addEventListener('visibilitychange', sound.refreshTurn)
+    return () => {
+      socket.destroy()
+      sound.reconnect()
+      window.removeEventListener('poker-audio-ready', sound.refreshTurn)
+      document.removeEventListener('visibilitychange', sound.refreshTurn)
+    }
+  }, [token, tableId, handleMessage, setWsStatus, sound])
 
   // Never leave a player trapped on a dead reconnect. A healthy room sends a
   // full state snapshot immediately after socket authentication.
@@ -229,6 +247,7 @@ export function TableScreen() {
           nameMap={nameMap}
           photoMap={photoMap}
           onAction={handleAction}
+          onSoundPreferenceChange={sound.refreshTurn}
           onExitAfterBust={exitAfterBust}
           onBack={() => { socketRef.current?.send({ type: 'back', tableId }) }}
         />

@@ -27,6 +27,17 @@ function run(state: TableState, done: (s: TableState) => boolean, limitMs = 3_60
 const missed = (s: TableState, userId: string) => s.players.find(p => p.userId === userId)!.missedTurns ?? 0
 
 describe('sitting out', () => {
+  it('labels a deadline action separately from a manual fold', () => {
+    const start = table(2)
+    const userId = start.actingUserId!
+    const expired = tick(start, start.actingDeadline!)
+    expect(expired.events.slice(start.events.length).find((event) => event.type === 'action')?.payload)
+      .toEqual({ action: 'fold', automatic: 'timeout' })
+    const manual = applyAction(start, { userId, action: 'fold' }, 1)
+    expect(manual.ok && manual.state.events.slice(start.events.length).find((event) => event.type === 'action')?.payload)
+      .toEqual({ action: 'fold' })
+  })
+
   it('ends a table where nobody is playing, ranked by chips', () => {
     const { s, now } = run(table(3), (x) => x.status === 'finished')
     expect(s.status).toBe('finished')
@@ -52,6 +63,8 @@ describe('sitting out', () => {
     const hand = state.handNumber
     const street = state.street
     const after = tick(state, now + 1)
+    expect(after.events.slice(state.events.length).find((event) => event.type === 'action')?.payload.automatic)
+      .toBe('sitting_out')
     expect(after.actingUserId !== out || after.handNumber !== hand || after.street !== street).toBe(true)
   })
 

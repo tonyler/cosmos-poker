@@ -11,11 +11,21 @@ import { Toast } from './components/ui/Toast.js'
 import { Connect } from './screens/Connect.js'
 import { savedSession } from './lib/keplr.js'
 import { MOCK_ME, MOCK_VIEW, MOCK_VIEW_SHOWDOWN } from './lib/fixtures.js'
+import { pokerSound } from './lib/sound.js'
 import { T } from './lib/tokens.js'
 
 const IS_DEV = import.meta.env.DEV
 
 export function App() {
+  useEffect(() => {
+    window.addEventListener('click', pokerSound.unlock, true)
+    window.addEventListener('keydown', pokerSound.unlock, true)
+    return () => {
+      window.removeEventListener('click', pokerSound.unlock, true)
+      window.removeEventListener('keydown', pokerSound.unlock, true)
+    }
+  }, [])
+
   const screen = useStore((s) => s.screen)
   const token = useStore((s) => s.token)
   const setToken = useStore((s) => s.setToken)
@@ -114,7 +124,10 @@ export function App() {
     const seen = seenGameRef.current
     seenGameRef.current = activeGameId
     if (seen === undefined || !activeGameId || activeGameId === seen) return
-    if (screen === 'lobby' || screen === 'wallet') setScreen('table', { sngId: activeGameId, tableId: activeGameId })
+    if (screen === 'lobby' || screen === 'wallet') {
+      pokerSound.play('ready', 'table')
+      setScreen('table', { sngId: activeGameId, tableId: activeGameId })
+    }
   }, [ready, activeGameId, screen, setScreen])
 
   if (needsWallet && !ready) {

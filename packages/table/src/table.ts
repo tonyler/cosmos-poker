@@ -771,6 +771,7 @@ function applyTurn(
   state: TableState,
   action: PlayerAction,
   now: number,
+  automatic?: 'timeout' | 'sitting_out',
 ): ActionResult {
   if (state.status === 'finished') {
     return { ok: false, reason: 'Table is finished' }
@@ -889,11 +890,11 @@ function applyTurn(
       players = players.map(p =>
         p.userId === action.userId ? { ...p, status: 'folded' as const } : p,
       )
-      events = addEvent(events, 'action', { action: 'fold' }, now, action.userId)
+      events = addEvent(events, 'action', { action: 'fold', ...(automatic ? { automatic } : {}) }, now, action.userId)
       break
     }
     case 'check': {
-      events = addEvent(events, 'action', { action: 'check' }, now, action.userId)
+      events = addEvent(events, 'action', { action: 'check', ...(automatic ? { automatic } : {}) }, now, action.userId)
       break
     }
     case 'call': {
@@ -1248,7 +1249,7 @@ export function tick(state: TableState, now: number, isAway?: (userId: string) =
   ) {
     const callAmount = newState.currentBet - actor.currentBet
     const timeoutAction: PlayerAction = { userId: actor.userId, action: callAmount > 0 ? 'fold' : 'check' }
-    const result = applyTurn(newState, timeoutAction, now)
+    const result = applyTurn(newState, timeoutAction, now, isSittingOut(actor) ? 'sitting_out' : 'timeout')
     if (result.ok) {
       const missed = isAway?.(actor.userId) ? SIT_OUT_AFTER : (actor.missedTurns ?? 0) + 1
       newState = setMissedTurns(result.state, actor.userId, Math.max(missed, (actor.missedTurns ?? 0) + 1))

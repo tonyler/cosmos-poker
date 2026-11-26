@@ -1,6 +1,6 @@
 # @poker/api
 
-Fastify HTTP server. Ties `@poker/auth` (initData verification + sessions)
+Fastify HTTP server. Ties `@poker/auth` (wallet sign-in + sessions)
 and `@poker/ledger` (double-entry bookkeeping) together.
 
 ## Environment variables
@@ -9,14 +9,13 @@ and `@poker/ledger` (double-entry bookkeeping) together.
 |---|---|---|---|
 | `DATABASE_URL` | ✓ | — | Postgres connection URL |
 | `REDIS_URL` | ✓ | — | Redis connection URL |
-| `TELEGRAM_BOT_TOKEN` | ✓ | — | Bot token from @BotFather |
 | `DEPOSIT_ADDRESS` | ✓ | — | Cosmos address shown on GET /api/me |
 | `PORT` | — | 3000 | Listen port |
 | `HOST` | — | 0.0.0.0 | Bind address |
 | `NODE_ENV` | — | development | `development` \| `test` \| `production` |
 | `LOG_LEVEL` | — | info | `trace` … `silent` |
 
-**Never log `initData`, session tokens, `Authorization` headers, or the bot token.**
+**Never log session tokens or `Authorization` headers.**
 These are credentials. They are redacted automatically in pino output but must
 not appear in application-level log calls either.
 
@@ -35,7 +34,6 @@ cd ../..
 cd packages/api
 DATABASE_URL=postgres://postgres:postgres@localhost:5432/poker \
 REDIS_URL=redis://localhost:6379 \
-TELEGRAM_BOT_TOKEN=<your token> \
 DEPOSIT_ADDRESS=cosmos1... \
   node dist/server.js
 ```
@@ -55,7 +53,8 @@ pnpm test
 |---|---|---|---|
 | GET | /health | — | Shallow health check |
 | GET | /health/deep | — | Checks Postgres + Redis; 503 if down |
-| POST | /api/session | — | Verify initData, upsert user, issue token |
+| POST | /api/session/wallet/challenge | — | Issue one-time sign-in challenge for a wallet address |
+| POST | /api/session/wallet | — | Verify wallet signature, upsert user, issue token |
 | DELETE | /api/session | Bearer | Revoke current session |
 | GET | /api/me | Bearer | Profile + balance |
 | GET | /api/ledger | Bearer | Paginated ledger entries (keyset) |

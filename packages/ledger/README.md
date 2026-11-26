@@ -1,6 +1,6 @@
 # @poker/ledger
 
-Double-entry ledger package for the Telegram poker platform. Postgres via
+Double-entry ledger package for the poker platform. Postgres via
 `node-postgres`, migrations via `node-pg-migrate`. All amounts are `bigint`
 microATOM — no floats, no rounding.
 
@@ -34,7 +34,7 @@ DATABASE_URL=postgres://postgres:postgres@localhost:5434/poker pnpm migrate
 ```typescript
 import {
   init, close,
-  createUser, getUserByTelegramId, getUserByMemoCode,
+  createWalletUser, getUserByWalletAddress, getUserByMemoCode,
   getHouseUserId,
   getBalance,
   post,
@@ -44,8 +44,8 @@ import {
 // Connect
 init({ connectionString: process.env.DATABASE_URL })
 
-// Create a player
-const user = await createUser(123456789n)
+// Create a player (wallet sign-in)
+const user = await createWalletUser('cosmos1abc...')
 
 // Deposit (double-entry: credit player, debit house)
 const houseId = await getHouseUserId()
@@ -70,4 +70,4 @@ await close()
 | Idempotency | If **any** key in the batch already exists, the whole batch is a no-op; previously committed entries are returned |
 | Overdraft | After insert, any non-house user with a negative balance causes a full rollback |
 | Concurrency | Serialization failures retry with jitter (default 5 attempts) |
-| House account | `telegram_id = 0`; exempt from overdraft check — may go negative |
+| House account | internal system account; exempt from overdraft check — may go negative |
