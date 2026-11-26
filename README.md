@@ -105,6 +105,22 @@ If the gateway process dies mid-game, `recoverRooms()` runs on the next startup:
 - **Usable Redis snapshot** → restore the room and resume play
 - **No history or usable snapshot** → mark room `needs_review`; the SNG remains running until an operator resolves it
 
+## Update the server
+
+One command puts the newest `main` live, from the app's folder on the server:
+
+```bash
+bash scripts/update.sh            # the newest main on GitHub
+bash scripts/update.sh <commit>   # a given commit, e.g. to go back
+ssh root@<server> 'bash /root/apps/poker/scripts/update.sh'   # from your computer
+```
+
+It fetches from GitHub, lists what is new, and runs `scripts/deploy.sh`
+(install, build, migrate, preflight, restart under PM2, wait for `/health`).
+If the new version does not come up healthy, it puts the previous commit back.
+It stops without changing anything if files in the folder were edited on the
+server.
+
 ## Deploy (testnet)
 
 Every commit on `main` that passes Verify is deployed to the server by
