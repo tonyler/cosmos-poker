@@ -219,6 +219,64 @@ describe('tournaments', () => {
   })
 })
 
+describe('every field size pays exactly', () => {
+  // An awkward buy-in, so every split has rounding to get right.
+  const buyin = 1_234_567n
+
+  /** Play every round to the end, finishing players in seat order. */
+  async function playToTheEnd(tournamentId: string) {
+    await tickTournaments(pool, { now: later() })
+    for (let guard = 0; guard < 20; guard++) {
+      if ((await getSng(pool, tournamentId))!.status === 'finished') return
+      for (const table of await tables(tournamentId)) {
+        if (table.status === 'starting') await playOut(table.id)
+      }
+      await tickTournaments(pool)
+    }
+    throw new Error('tournament did not finish')
+  }
+
+  it.each(Array.from({ length: 35 }, (_, i) => i + 2))('%i players', async (players) => {
+    const { t, users } = await tournamentWith(players, buyin)
+    await playToTheEnd(t.id)
+
+    const detail = (await getSng(pool, t.id))!
+    const pool_ = buyin * BigInt(players)
+    expect(detail.prize_pool_uatom).toBe(pool_)
+
+    // Everyone gets exactly one place, 1..n.
+    const byPlace = [...detail.registrations].sort((a, b) => a.finish_place! - b.finish_place!)
+    expect(byPlace.map(r => r.finish_place)).toEqual(Array.from({ length: players }, (_, i) => i + 1))
+
+    // Each paid place gets its split, rounded down; first place gets the rest.
+    const split = payoutSplit(players)
+    const expected = byPlace.map((_, i) => {
+      const spec = split.find(s => s.place === i + 1)
+      return spec ? (pool_ * BigInt(spec.pctBps)) / 10000n : 0n
+    })
+    expected[0]! += pool_ - expected.reduce((a, b) => a + b, 0n)
+    expect(byPlace.map(r => r.payout_uatom ?? 0n)).toEqual(expected)
+
+    // Each player was charged once and holds exactly start - buy-in + payout.
+    for (const r of byPlace) {
+      expect(await ledger.getBalance(r.user_id)).toBe(10_000_000n - buyin + (r.payout_uatom ?? 0n))
+    }
+    // The house neither gains nor loses, and the tournament's entries net to zero.
+    const { rows: [net] } = await pool.query<{ total: bigint }>(
+      `SELECT COALESCE(SUM(amount_uatom), 0)::bigint AS total FROM ledger_entries WHERE ref_id = $1`, [t.id],
+    )
+    expect(BigInt(net!.total)).toBe(0n)
+    const houseId = await ledger.getHouseUserId()
+    const { rows: [house] } = await pool.query<{ total: bigint }>(
+      `SELECT COALESCE(SUM(amount_uatom), 0)::bigint AS total FROM ledger_entries
+       WHERE user_id = $1 AND ref_id = ANY($2::text[])`,
+      [houseId, [t.id, ...(await tables(t.id)).map(x => x.id)]],
+    )
+    expect(BigInt(house!.total)).toBe(0n)
+    expect(users).toHaveLength(players)
+  }, 60_000)
+})
+
 describe('launching tables', () => {
   it('a seated table is launched until its room is recorded, and a repeat keeps the first config', async () => {
     const { t } = await tournamentWith(2)
