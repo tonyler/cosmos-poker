@@ -192,13 +192,13 @@ export class Gateway {
           const allUserIds = [...new Set(
             seatedAt.flatMap(tid => this.rooms.get(tid)?.getSeatedUserIds() ?? []),
           )]
-          const names: Record<string, { firstName: string | null; username: string | null; photoUrl: string | null }> = {}
+          const names: Record<string, { firstName: string | null; username: string | null; displayName: string | null; photoUrl: string | null; customPhoto: string | null }> = {}
           if (allUserIds.length > 0) {
-            const { rows } = await this.deps.pool.query<{ id: string; first_name: string | null; username: string | null; photo_url: string | null; telegram_id: string }>(
-              'SELECT id, first_name, username, photo_url, telegram_id FROM users WHERE id = ANY($1)',
+            const { rows } = await this.deps.pool.query<{ id: string; first_name: string | null; username: string | null; display_name: string | null; photo_url: string | null; custom_photo: string | null }>(
+              'SELECT id, first_name, username, display_name, photo_url, custom_photo FROM users WHERE id = ANY($1)',
               [allUserIds],
             )
-            for (const row of rows) names[row.id] = { firstName: row.first_name, username: row.username, photoUrl: row.photo_url ?? null }
+            for (const row of rows) names[row.id] = { firstName: row.first_name, username: row.username, displayName: row.display_name ?? null, photoUrl: row.photo_url ?? null, customPhoto: row.custom_photo ?? null }
           }
           // An auth lookup can outlive a network disconnect. Do not add a
           // closed socket to a room, or it becomes a ghost connection.

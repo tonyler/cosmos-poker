@@ -42,6 +42,8 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
         memoCode: user!.memo_code,
         firstName: user!.first_name,
         username: user!.username,
+        displayName: user!.display_name,
+        customPhoto: user!.custom_photo,
         balanceUatom: String(balance), // bigint → string; JSON-safe
         availableBalanceUatom: String(available),
         withdrawalsEnabled: appConfig.WITHDRAWALS_ENABLED,
@@ -49,6 +51,54 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
         isAdmin: false,
         activeGameId: activeGame,  // tableId/sngId if user is in a running game, else null
       }
+    },
+  )
+
+  fastify.patch(
+    '/api/me',
+    {
+      preHandler: [authenticate],
+      config: {
+        rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: authedRateLimitKey },
+      },
+    },
+    async (request, reply) => {
+      const { id } = request.user!
+      const body = request.body as Record<string, unknown>
+
+      const opts: { displayName?: string | null; customPhoto?: string | null } = {}
+
+      if ('displayName' in body) {
+        if (body.displayName === null) {
+          opts.displayName = null
+        } else if (typeof body.displayName === 'string') {
+          const trimmed = body.displayName.trim()
+          if (trimmed.length > 32) return reply.code(400).send({ error: 'displayName must be 32 characters or fewer' })
+          if (/[\x00-\x1f\x7f]/.test(trimmed)) return reply.code(400).send({ error: 'displayName contains invalid characters' })
+          opts.displayName = trimmed || null
+        } else {
+          return reply.code(400).send({ error: 'displayName must be a string or null' })
+        }
+      }
+
+      if ('customPhoto' in body) {
+        if (body.customPhoto === null) {
+          opts.customPhoto = null
+        } else if (typeof body.customPhoto === 'string') {
+          const p = body.customPhoto
+          if (!p.startsWith('https://') && !p.startsWith('data:image/')) {
+            return reply.code(400).send({ error: 'customPhoto must be an https:// URL or a data:image/ data URL' })
+          }
+          if (p.length > 150_000) return reply.code(400).send({ error: 'customPhoto exceeds 150 KB limit' })
+          opts.customPhoto = p
+        } else {
+          return reply.code(400).send({ error: 'customPhoto must be a string or null' })
+        }
+      }
+
+      await ledger.updateProfile(id, opts)
+      const user = await ledger.getUserById(id)
+      return { displayName: user!.display_name, customPhoto: user!.custom_photo }
     },
   )
 }

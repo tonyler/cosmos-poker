@@ -388,35 +388,60 @@ export function Lobby() {
           ATOM POKER
         </div>
         {me && (
-          <button
-            className="tactile-btn"
-            aria-label="Wallet"
-            onClick={() => setScreen('wallet')}
-            style={{
-              minHeight: 44,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 7,
-              background: T.bgAmber,
-              border: `1px solid ${T.borderBrass}`,
-              boxShadow: `inset 0 1px 0 ${T.highlightEdge}`,
-              borderRadius: 999,
-              padding: '0 14px',
-              cursor: 'pointer',
-              WebkitTapHighlightColor: 'transparent',
-            }}
-          >
-            <AtomLogo size={15} style={{ color: T.textAmber }} />
-            <span style={{
-              fontFamily: BigInt(balance) === 0n ? T.sans : T.mono,
-              fontVariantNumeric: 'tabular-nums',
-              fontSize: 14,
-              fontWeight: 700,
-              color: T.textAmberBright,
-            }}>
-              {BigInt(balance) === 0n ? 'Deposit' : formatAtom(balance)}
-            </span>
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              className="tactile-btn"
+              aria-label="Wallet"
+              onClick={() => setScreen('wallet')}
+              style={{
+                minHeight: 44,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 7,
+                background: T.bgAmber,
+                border: `1px solid ${T.borderBrass}`,
+                boxShadow: `inset 0 1px 0 ${T.highlightEdge}`,
+                borderRadius: 999,
+                padding: '0 14px',
+                cursor: 'pointer',
+                WebkitTapHighlightColor: 'transparent',
+              }}
+            >
+              <AtomLogo size={15} style={{ color: T.textAmber }} />
+              <span style={{
+                fontFamily: BigInt(balance) === 0n ? T.sans : T.mono,
+                fontVariantNumeric: 'tabular-nums',
+                fontSize: 14,
+                fontWeight: 700,
+                color: T.textAmberBright,
+              }}>
+                {BigInt(balance) === 0n ? 'Deposit' : formatAtom(balance)}
+              </span>
+            </button>
+            <button
+              className="tactile-btn"
+              aria-label="Settings"
+              onClick={() => setScreen('settings')}
+              style={{
+                minHeight: 44,
+                minWidth: 44,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: T.bgMuted,
+                border: `1px solid ${T.border}`,
+                borderRadius: 12,
+                cursor: 'pointer',
+                WebkitTapHighlightColor: 'transparent',
+              }}
+            >
+              {/* Gear icon — inline SVG, no dep needed */}
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: T.textMuted }}>
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              </svg>
+            </button>
+          </div>
         )}
       </div>
 

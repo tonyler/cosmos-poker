@@ -30,6 +30,8 @@ export interface User {
   memo_code: string
   first_name: string | null
   username: string | null
+  display_name: string | null
+  custom_photo: string | null
   created_at: Date
 }
 
@@ -397,6 +399,20 @@ export async function getGameHistory(userId: string, limit = 50): Promise<GameHi
     [userId, Math.min(limit, 100)],
   )
   return rows
+}
+
+/** Update a user's self-chosen display name and/or profile photo.
+ * Pass undefined to leave a field unchanged, null to clear it. */
+export async function updateProfile(
+  userId: string,
+  opts: { displayName?: string | null; customPhoto?: string | null },
+): Promise<void> {
+  const fields: string[] = []
+  const params: unknown[] = [userId]
+  if ('displayName' in opts) { params.push(opts.displayName ?? null); fields.push(`display_name = $${params.length}`) }
+  if ('customPhoto' in opts) { params.push(opts.customPhoto ?? null); fields.push(`custom_photo = $${params.length}`) }
+  if (fields.length === 0) return
+  await pool().query(`UPDATE users SET ${fields.join(', ')} WHERE id = $1`, params)
 }
 
 /** Store display name fields sourced from verified Telegram initData. */

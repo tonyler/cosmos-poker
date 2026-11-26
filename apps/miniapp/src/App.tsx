@@ -9,20 +9,20 @@ import { TableScreen } from './screens/TableScreen.js'
 import { Result } from './screens/Result.js'
 import { Toast } from './components/ui/Toast.js'
 import { Connect } from './screens/Connect.js'
+import { ProfileSettings } from './screens/ProfileSettings.js'
 import { savedSession } from './lib/keplr.js'
 import { MOCK_ME, MOCK_VIEW, MOCK_VIEW_SHOWDOWN } from './lib/fixtures.js'
 import { pokerSound } from './lib/sound.js'
 import { T } from './lib/tokens.js'
 
 const IS_DEV = import.meta.env.DEV
+const AUDIO_GESTURES = ['pointerup', 'touchend', 'click', 'keydown'] as const
 
 export function App() {
   useEffect(() => {
-    window.addEventListener('click', pokerSound.unlock, true)
-    window.addEventListener('keydown', pokerSound.unlock, true)
+    for (const gesture of AUDIO_GESTURES) window.addEventListener(gesture, pokerSound.unlock, true)
     return () => {
-      window.removeEventListener('click', pokerSound.unlock, true)
-      window.removeEventListener('keydown', pokerSound.unlock, true)
+      for (const gesture of AUDIO_GESTURES) window.removeEventListener(gesture, pokerSound.unlock, true)
     }
   }, [])
 
@@ -248,6 +248,7 @@ export function App() {
         {screen === 'wallet' && <Wallet />}
         {screen === 'table' && <TableScreen />}
         {screen === 'result' && <Result />}
+        {screen === 'settings' && <ProfileSettings />}
       </div>
 
       <Toast />

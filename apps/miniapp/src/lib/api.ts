@@ -72,6 +72,13 @@ export const api = {
       body: JSON.stringify({ amountUatom, toAddress, idempotencyKey }),
     }),
 
+  updateProfile: (token: string, opts: { displayName?: string | null; customPhoto?: string | null }) =>
+    req<{ displayName: string | null; customPhoto: string | null }>('/api/me', {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify(opts),
+    }),
+
   gameHistory: (token: string) =>
     req<GameHistoryItem[]>('/api/game-history', { token }),
 }

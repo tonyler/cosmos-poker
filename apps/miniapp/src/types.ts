@@ -97,6 +97,10 @@ export interface MeResponse {
   memoCode: string
   firstName: string
   username?: string
+  /** User-chosen display name; overrides firstName/username in the UI when set. */
+  displayName?: string | null
+  /** User-uploaded avatar: data:image/ data-URL or https:// URL. */
+  customPhoto?: string | null
   balanceUatom: string
   availableBalanceUatom?: string
   withdrawalsEnabled?: boolean
@@ -127,7 +131,7 @@ export interface GameHistoryItem {
   payoutUatom: string | null
 }
 
-export type Screen = 'lobby' | 'waiting' | 'table' | 'result' | 'wallet'
+export type Screen = 'lobby' | 'waiting' | 'table' | 'result' | 'wallet' | 'settings'
 export type WsStatus = 'connecting' | 'connected' | 'disconnected' | 'reconnecting'
 
 export interface WsEvent {

@@ -123,13 +123,13 @@ export function TableScreen() {
         pokerSound.play('rejected', 'table')
         showToast((msg as { reason: string }).reason ?? 'Action rejected')
       } else if (msg.type === 'ready') {
-        const rm = msg as unknown as { tables: string[]; names?: Record<string, { firstName: string | null; username: string | null; photoUrl?: string | null }> }
+        const rm = msg as unknown as { tables: string[]; names?: Record<string, { firstName: string | null; username: string | null; displayName?: string | null; photoUrl?: string | null; customPhoto?: string | null }> }
         if (rm.names) {
           const flat: Record<string, string> = {}
           const photos: Record<string, string | null> = {}
           for (const [id, u] of Object.entries(rm.names)) {
-            flat[id] = u.username ?? u.firstName ?? id.slice(0, 8)
-            photos[id] = u.photoUrl ?? null
+            flat[id] = u.displayName ?? u.username ?? u.firstName ?? id.slice(0, 8)
+            photos[id] = u.customPhoto ?? u.photoUrl ?? null
           }
           setNameMap(flat)
           setNameMapStore(flat)

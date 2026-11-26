@@ -45,6 +45,7 @@ interface AppStore {
   // Actions
   setToken: (token: string) => void
   setMe: (me: MeResponse) => void
+  updateMe: (patch: Partial<MeResponse>) => void
   setScreen: (screen: Screen, opts?: { sngId?: string; tableId?: string }) => void
   setLobbyTab: (tab: 'games' | 'tournaments' | 'create') => void
   clearTable: () => void
@@ -79,6 +80,7 @@ export const useStore = create<AppStore>((set, get) => ({
 
   setToken: (token) => set({ token }),
   setMe: (me) => set({ me }),
+  updateMe: (patch) => set((state) => ({ me: state.me ? { ...state.me, ...patch } : state.me })),
 
   setScreen: (screen, opts) =>
     set({
