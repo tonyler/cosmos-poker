@@ -1,6 +1,5 @@
-// Playing cards drawn in code: crisp at any size, no image loading, one look
-// everywhere. Built for small screens: a big index (rank and suit) top-left,
-// a large suit bottom-right, and a four-colour deck so suits read at a glance.
+// Playing cards drawn in code: thick linen cardstock feel, four-colour deck,
+// bespoke geometric compass card back, zero external images.
 import type { Card } from '../../types.js'
 
 export type CardSize = 'xs' | 'sm' | 'md'
@@ -8,11 +7,11 @@ export type CardSize = 'xs' | 'sm' | 'md'
 /** One size system for every card on the table (5:7). */
 export const CARD_DIMS: Record<CardSize, { w: number; h: number }> = {
   xs: { w: 20, h: 28 }, // an opponent's face-down cards
-  sm: { w: 46, h: 64 }, // board, my hand, hands shown at showdown
-  md: { w: 56, h: 78 },
+  sm: { w: 46, h: 64 }, // board, hands shown at showdown
+  md: { w: 52, h: 72 }, // hero hole cards (slightly larger in hand)
 }
 
-export const CARD_RADIUS = 6
+export const CARD_RADIUS = 7
 
 const RANK: Record<string, string> = { T: '10' }
 export const SUIT_COLOR: Record<string, string> = { s: '#111827', h: '#e11d48', d: '#2563eb', c: '#15803d' }
@@ -66,25 +65,35 @@ export function CardFace({ card, size = 'sm' }: { card: Card; size?: CardSize })
       aria-label={card}
       style={{
         ...shell(w, h),
-        background: 'linear-gradient(180deg, #ffffff 0%, #f4f4f7 100%)',
-        boxShadow: 'inset 0 0 0 1px rgba(15,23,42,0.08), 0 2px 6px rgba(0,0,0,0.45)',
+        background: 'linear-gradient(165deg, #ffffff 0%, #f7f8fc 58%, #e9ecf5 100%)',
+        boxShadow: 'inset 0 1px 0 #ffffff, inset 0 0 0 1px rgba(15,23,42,0.10), 0 2px 0 #cbd5e1, 0 6px 14px rgba(0,0,0,0.48)',
       }}
     >
-      <div style={{ position: 'absolute', left: w * 0.1, top: h * 0.05, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: h * 0.015 }}>
+      {/* Subtle diagonal specular sheen across the cardstock */}
+      <div
+        aria-hidden
+        style={{
+          position: 'absolute',
+          inset: 0,
+          background: 'linear-gradient(125deg, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0) 44%)',
+          pointerEvents: 'none',
+        }}
+      />
+      <div style={{ position: 'absolute', left: w * 0.1, top: h * 0.06, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: h * 0.015 }}>
         <span style={{
-          fontFamily: 'ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+          fontFamily: 'ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
           fontWeight: 800,
-          fontSize: w * (ten ? 0.38 : 0.44),
+          fontSize: w * (ten ? 0.37 : 0.43),
           lineHeight: 1,
           letterSpacing: ten ? '-0.06em' : '-0.02em',
           color,
         }}>
           {rank}
         </span>
-        <Suit suit={suit} size={w * 0.27} />
+        <Suit suit={suit} size={w * 0.26} />
       </div>
-      <div style={{ position: 'absolute', right: w * 0.08, bottom: h * 0.06 }}>
-        <Suit suit={suit} size={w * 0.5} />
+      <div style={{ position: 'absolute', right: w * 0.09, bottom: h * 0.07 }}>
+        <Suit suit={suit} size={w * 0.48} />
       </div>
     </div>
   )
@@ -92,25 +101,39 @@ export function CardFace({ card, size = 'sm' }: { card: Card; size?: CardSize })
 
 export function CardBack({ size = 'sm' }: { size?: CardSize }) {
   const { w, h } = CARD_DIMS[size]
-  const inset = Math.max(2, Math.round(w * 0.07))
+  const inset = Math.max(2, Math.round(w * 0.08))
   return (
     <div aria-hidden style={{
       ...shell(w, h),
-      background: '#f5f3ff',
-      boxShadow: '0 2px 6px rgba(0,0,0,0.45)',
+      background: 'linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%)',
+      boxShadow: '0 2px 0 #94a3b8, 0 5px 12px rgba(0,0,0,0.52)',
       padding: inset,
     }}>
       <div style={{
         width: '100%',
         height: '100%',
         borderRadius: Math.max(2, CARD_RADIUS - inset / 2),
+        border: '1px solid rgba(252, 211, 77, 0.38)',
+        position: 'relative',
+        overflow: 'hidden',
         background: [
-          'radial-gradient(circle at 50% 50%, rgba(196,181,253,0.55) 0 14%, transparent 15%)',
-          'repeating-linear-gradient(45deg, rgba(255,255,255,0.12) 0 1px, transparent 1px 5px)',
-          'repeating-linear-gradient(-45deg, rgba(255,255,255,0.12) 0 1px, transparent 1px 5px)',
-          'linear-gradient(160deg, #6d28d9 0%, #3b1a8c 55%, #1e1b4b 100%)',
+          'radial-gradient(circle at 50% 50%, rgba(245, 158, 11, 0.26) 0 18%, transparent 19%)',
+          'repeating-linear-gradient(45deg, rgba(252, 211, 77, 0.11) 0 1px, transparent 1px 6px)',
+          'repeating-linear-gradient(-45deg, rgba(167, 139, 250, 0.13) 0 1px, transparent 1px 6px)',
+          'linear-gradient(160deg, #1e1b4b 0%, #141236 52%, #0c0a24 100%)',
         ].join(', '),
-      }} />
+      }}>
+        <div style={{
+          position: 'absolute',
+          left: '50%',
+          top: '50%',
+          width: Math.max(4, Math.round(w * 0.24)),
+          height: Math.max(4, Math.round(w * 0.24)),
+          transform: 'translate(-50%, -50%) rotate(45deg)',
+          border: '1px solid rgba(252, 211, 77, 0.65)',
+          background: 'rgba(124, 58, 237, 0.45)',
+        }} />
+      </div>
     </div>
   )
 }

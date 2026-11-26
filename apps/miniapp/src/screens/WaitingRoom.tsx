@@ -21,11 +21,19 @@ function title(sng: SngInfo | null): string {
   return left > 0 ? `Waiting for ${left} ${left === 1 ? 'table' : 'tables'}` : 'Next round soon'
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+function Row({ label, mono = false, children }: { label: string; mono?: boolean; children: React.ReactNode }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, fontFamily: T.syne, fontSize: 14 }}>
-      <span style={{ color: T.textMuted }}>{label}</span>
-      <span style={{ color: T.textSecondary, fontWeight: 700, textAlign: 'right' }}>{children}</span>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, fontFamily: T.sans, fontSize: 14 }}>
+      <span style={{ color: T.textMuted, fontWeight: 500 }}>{label}</span>
+      <span style={{
+        color: T.textPrimary,
+        fontFamily: mono ? T.mono : T.sans,
+        fontVariantNumeric: mono ? 'tabular-nums' : undefined,
+        fontWeight: 600,
+        textAlign: 'right',
+      }}>
+        {children}
+      </span>
     </div>
   )
 }
@@ -50,13 +58,11 @@ export function WaitingRoom() {
       setSng(data)
 
       if (data.startsAt) {
-        // A tournament: go to my table whenever I have one.
         if (data.myTableId) setScreen('table', { sngId, tableId: data.myTableId })
       } else if (data.status === 'running' && data.myRegistered) {
         setScreen('table', { sngId, tableId: sngId })
       }
       if (data.status === 'cancelled') {
-        // A tournament only cancels itself at its start, for lack of players.
         const started = data.startsAt && new Date(data.startsAt).getTime() <= Date.now()
         showToast(started ? 'Not enough players joined' : 'Cancelled')
         setScreen('lobby')
@@ -71,7 +77,6 @@ export function WaitingRoom() {
     const id = setInterval(fetchSng, 2500)
     return () => {
       clearInterval(id)
-      // Invalidate a request that resolves after this screen unmounts.
       requestVersionRef.current += 1
     }
   }, [fetchSng])
@@ -106,7 +111,7 @@ export function WaitingRoom() {
 
   let primary: React.ReactNode = null
   if (open && !sng.myRegistered && !full) {
-    primary = <Button disabled={busy || !hasFunds} onClick={join}>{hasFunds ? (isTournament ? 'Register' : 'Join') : 'Insufficient funds'}</Button>
+    primary = <Button disabled={busy || !hasFunds} onClick={join}>{hasFunds ? (isTournament ? 'Register' : 'Join') : 'Low balance'}</Button>
   } else if (open && sng.myRegistered) {
     primary = <Button variant="secondary" disabled={busy} onClick={leave}>Leave</Button>
   }
@@ -116,13 +121,18 @@ export function WaitingRoom() {
       {sng && (
         <>
           <div style={card}>
-            {prize && <Row label="Prize"><Atom uatom={prize} size={15} /></Row>}
-            <Row label="Buy-in"><Atom uatom={sng.buyIn} size={15} /></Row>
-            {sng.status === 'needs_review' && <Row label="Ref"><span style={{ fontFamily: T.mono }}>{sng.id.slice(0, 12)}</span></Row>}
-            <Row label="Players">{open || !isTournament ? `${sng.registeredCount} / ${sng.maxPlayers}` : sng.registeredCount}</Row>
+            {prize && <Row label="Prize"><Atom uatom={prize} size={16} /></Row>}
+            <Row label="Buy-in"><Atom uatom={sng.buyIn} size={16} /></Row>
+            {sng.status === 'needs_review' && <Row label="Ref" mono>{sng.id.slice(0, 12)}</Row>}
+            <Row label="Players" mono>{open || !isTournament ? `${sng.registeredCount} / ${sng.maxPlayers}` : sng.registeredCount}</Row>
             {open && (
-              <div style={{ height: 6, borderRadius: 99, overflow: 'hidden', background: 'rgba(255,255,255,0.08)' }}>
-                <motion.div initial={{ width: 0 }} animate={{ width: `${Math.min(100, (sng.registeredCount / Math.max(1, sng.maxPlayers)) * 100)}%` }} transition={{ duration: 0.35 }} style={{ height: '100%', borderRadius: 99, background: T.purple }} />
+              <div style={{ height: 6, borderRadius: 99, overflow: 'hidden', background: T.rowBg }}>
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${Math.min(100, (sng.registeredCount / Math.max(1, sng.maxPlayers)) * 100)}%` }}
+                  transition={{ type: 'spring', stiffness: 260, damping: 28 }}
+                  style={{ height: '100%', borderRadius: 99, background: `linear-gradient(90deg, ${T.purple}, ${T.amber})` }}
+                />
               </div>
             )}
           </div>

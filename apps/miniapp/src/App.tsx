@@ -11,6 +11,7 @@ import { Toast } from './components/ui/Toast.js'
 import { Connect } from './screens/Connect.js'
 import { savedSession } from './lib/keplr.js'
 import { MOCK_ME, MOCK_VIEW, MOCK_VIEW_SHOWDOWN } from './lib/fixtures.js'
+import { T } from './lib/tokens.js'
 
 const IS_DEV = import.meta.env.DEV
 
@@ -147,9 +148,9 @@ export function App() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: '#0d0b1e',
-          color: initError ? '#f87171' : '#6b7280',
-          fontFamily: 'Syne, sans-serif',
+          background: T.base,
+          color: initError ? T.textRed : T.textDim,
+          fontFamily: T.sans,
           fontSize: 13,
           padding: 24,
           textAlign: 'center',
@@ -166,7 +167,7 @@ export function App() {
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
-        background: '#0d0b1e',
+        background: T.base,
         overflow: 'hidden',
       }}
     >

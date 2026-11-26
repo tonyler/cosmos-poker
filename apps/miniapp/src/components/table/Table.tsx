@@ -14,7 +14,7 @@ import { haptic } from '../../lib/haptics.js'
 import { T } from '../../lib/tokens.js'
 import { MS } from '../../lib/motion.js'
 
-const ACTION_BAR_H = 69
+const ACTION_BAR_H = 72
 
 interface TableProps {
   view: ClientView
@@ -29,7 +29,7 @@ interface TableProps {
 /** Felt size in px, so seats, bets and the pot share one coordinate space. */
 function useSize<E extends HTMLElement>() {
   const ref = useRef<E>(null)
-  const [size, setSize] = useState({ width: 390, height: 640 })
+  const [size, setSize] = useState({ width: 375, height: 595 })
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
@@ -68,8 +68,7 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
   const awards = view.roundAwards ?? []
   const winnerIds = useMemo(() => new Set(awards.map((a) => a.userId)), [awards])
 
-  // Hold the result until the director's sequence has played (the server's
-  // pause bounds it; the last hand of a game has no pause, so use the cue).
+  // Hold the result until the director's sequence has played.
   const [settleAt, setSettleAt] = useState<number | null>(null)
   useEffect(() => { if (cue.potLeave !== null) setSettleAt(Date.now() + cue.end + 500) }, [cue])
   useEffect(() => {
@@ -113,12 +112,111 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
 
   return (
     <MotionConfig reducedMotion="user">
-      <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: T.base, overflow: 'hidden' }}>
-        <div ref={feltRef} style={{ flex: 1, position: 'relative', background: 'radial-gradient(ellipse at 50% 45%, #1a1060 0%, #0d0b1e 70%)' }}>
-          <div style={{ position: 'absolute', top: 12, right: 12, zIndex: 10 }}>
+      <div style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        background: `radial-gradient(ellipse at 50% 0%, rgba(22, 97, 77, 0.24) 0%, ${T.base} 52%, ${T.roomVoid} 100%)`,
+        overflow: 'hidden',
+      }}>
+        {/* Top safe-area spacer so 6-max top seat never collides with notch/Telegram bar */}
+        <div style={{ height: 'env(safe-area-inset-top)', flexShrink: 0 }} />
+
+        <div ref={feltRef} style={{ flex: 1, position: 'relative' }}>
+          {/* 2.5D Sculpted Midnight Felt Poker Table (shallow 7deg perspective) */}
+          <div
+            aria-hidden
+            style={{
+              position: 'absolute',
+              inset: '14px 14px 16px',
+              perspective: 900,
+              pointerEvents: 'none',
+              zIndex: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            {/* Outer padded rail */}
+            <div style={{
+              width: '100%',
+              height: '100%',
+              borderRadius: '148px / 170px',
+              background: T.railOuter,
+              padding: 12,
+              boxShadow: T.shadowTable,
+              border: `1px solid ${T.railHighlight}`,
+              transform: 'rotateX(7deg)',
+              transformOrigin: '50% 58%',
+            }}>
+              {/* Recessed emerald velvet felt with warm overhead lamp vignette */}
+              <div style={{
+                width: '100%',
+                height: '100%',
+                borderRadius: '136px / 158px',
+                position: 'relative',
+                overflow: 'hidden',
+                background: [
+                  'radial-gradient(ellipse 68% 42% at 50% 24%, rgba(252, 211, 77, 0.11) 0%, transparent 65%)',
+                  `radial-gradient(ellipse 80% 72% at 50% 42%, ${T.feltLight} 0%, ${T.feltMid} 52%, ${T.feltEdge} 92%)`,
+                ].join(', '),
+                boxShadow: T.shadowFelt,
+              }}>
+                {/* Subtle woven felt grain */}
+                <div style={{
+                  position: 'absolute',
+                  inset: 0,
+                  opacity: 0.14,
+                  backgroundImage: 'radial-gradient(rgba(255,255,255,0.22) 0.5px, transparent 0.5px)',
+                  backgroundSize: '4px 4px',
+                }} />
+                {/* Etched brass betting line */}
+                <div style={{
+                  position: 'absolute',
+                  inset: '20px 18px',
+                  borderRadius: '116px / 138px',
+                  border: `1px solid ${T.feltLine}`,
+                }} />
+              </div>
+            </div>
+          </div>
+
+          {/* Quiet top-left 44x44 Game Log trigger opposite BlindIndicator */}
+          <button
+            data-testid="log-button"
+            aria-label="Game log"
+            onClick={() => setLogOpen(o => !o)}
+            className="tactile-btn"
+            style={{
+              position: 'absolute',
+              top: 10,
+              left: 10,
+              zIndex: 20,
+              width: 44,
+              height: 44,
+              borderRadius: 12,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: logOpen ? T.bgPurple : T.glass,
+              border: `1px solid ${logOpen ? T.borderStrong : T.border}`,
+              boxShadow: T.shadowPill,
+              cursor: 'pointer',
+              color: logOpen ? T.textPurple : T.textSecondary,
+              WebkitTapHighlightColor: 'transparent',
+            }}
+          >
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden>
+              <path d="M3 4.5h12M3 9h9M3 13.5h11" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+            </svg>
+          </button>
+
+          {/* Top-right Blind & level timer */}
+          <div style={{ position: 'absolute', top: 10, right: 10, zIndex: 20 }}>
             <BlindIndicator blindLevel={view.blindLevel} levelEndsAt={view.levelEndsAt} />
           </div>
 
+          {/* Community cards */}
           <div style={{ position: 'absolute', top: `${boardYPercent(view.players.length)}%`, left: '50%', transform: 'translate(-50%, -50%) translateZ(0)', zIndex: 5 }}>
             <CommunityCards
               cards={view.communityCards}
@@ -162,24 +260,19 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
 
           <Flights cue={cue} geo={geo} myUserId={view.myUserId} />
 
-          <button
-            onClick={() => setLogOpen(o => !o)}
-            style={{
-              position: 'absolute', bottom: 12, right: 12, zIndex: 20, display: 'flex', alignItems: 'center', gap: 5,
-              background: logOpen ? 'rgba(124,58,237,0.4)' : 'rgba(13,11,30,0.92)',
-              border: `1px solid ${logOpen ? T.borderStrong : 'rgba(167,139,250,0.25)'}`,
-              borderRadius: 20, padding: '5px 10px', cursor: 'pointer',
-              color: logOpen ? T.textPurple : T.textMuted, fontFamily: T.syne, fontSize: 11, fontWeight: 700, letterSpacing: '0.02em',
-            }}
-          >
-            ≡ LOG
-          </button>
-
           {logOpen && <GameLog entries={gameLog} onClose={() => setLogOpen(false)} />}
         </div>
 
-        {/* One fixed height for every bar state, so the felt (and every seat) never moves. */}
-        <div style={{ flexShrink: 0, height: ACTION_BAR_H, position: 'relative', zIndex: 50 }}>
+        {/* Fixed bottom glass rail with safe-area padding so the table never jumps between turns */}
+        <div style={{
+          flexShrink: 0,
+          minHeight: ACTION_BAR_H,
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          position: 'relative',
+          zIndex: 50,
+          background: T.glass,
+          borderTop: `1px solid ${T.borderRow}`,
+        }}>
           {dealing
             ? null
             : <ActionBar view={view} wsStatus={wsStatus} onAction={onAction} onExitAfterBust={onExitAfterBust} onBack={onBack} seq={lastSeq} actionResultVersion={actionResultVersion} />}
