@@ -4,12 +4,6 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>ATOM Poker</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Mono:wght@400;500&display=swap"
-      rel="stylesheet"
-    />
     <style>
       *, *::before, *::after {
         box-sizing: border-box;
@@ -24,7 +18,7 @@
       body {
         background: #0d0b1e;
         color: #f8fafc;
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
       }
@@ -36,6 +30,14 @@
       }
       .tactile-btn:active:not(:disabled) {
         transform: translateY(2px);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .tactile-btn {
+          transition: none;
+        }
+        .tactile-btn:active:not(:disabled) {
+          transform: none;
+        }
       }
       /* Custom poker bet slider */
       input[type='range'].poker-slider {

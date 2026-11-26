@@ -1,8 +1,9 @@
 /**
- * A table card that can be dealt in, turned over in 3D (rotateY), and lifted
- * or dimmed at showdown. Only animates transform and opacity for 60 fps.
+ * A table card that can be dealt in, turned over in 3D (rotateY) with a
+ * specular gloss sweep, and lifted or dimmed at showdown. Only animates
+ * transform and opacity for 60 fps and respects prefers-reduced-motion.
  */
-import { motion } from 'framer-motion'
+import { motion, useReducedMotion } from 'framer-motion'
 import type { Card } from '../../types.js'
 import { CARD_DIMS, CARD_RADIUS, CardBack, CardFace, PlayingCard, type CardSize } from './Card.js'
 import { EASE_OUT, MS, sec } from '../../lib/motion.js'
@@ -34,8 +35,9 @@ const face: React.CSSProperties = {
 
 export function FlippingCard({ card, size = 'sm', appearMs, flipMs, from, highlighted = false, dim = false, emphasisMs = 0 }: FlippingCardProps) {
   const { w, h } = CARD_DIMS[size]
-  const willFlip = flipMs !== undefined && card !== null
-  const dealt = appearMs !== undefined
+  const reduce = useReducedMotion()
+  const willFlip = !reduce && flipMs !== undefined && card !== null
+  const dealt = !reduce && appearMs !== undefined
 
   const body = !dealt && !willFlip ? <PlayingCard card={card} size={size} /> : (
     <motion.div
@@ -52,7 +54,24 @@ export function FlippingCard({ card, size = 'sm', appearMs, flipMs, from, highli
           style={{ width: w, height: h, position: 'relative', transformStyle: 'preserve-3d' }}
         >
           <div style={{ ...face, transform: 'rotateY(180deg)' }}><CardBack size={size} /></div>
-          <div style={face}><CardFace card={card!} size={size} /></div>
+          <div style={{ ...face, overflow: 'hidden', borderRadius: CARD_RADIUS }}>
+            <CardFace card={card!} size={size} />
+            {/* Specular flip sheen (pure transform + opacity) */}
+            <motion.div
+              aria-hidden
+              initial={{ x: -w * 1.4, opacity: 0 }}
+              animate={{ x: w * 1.4, opacity: [0, 0.55, 0] }}
+              transition={{ delay: sec((flipMs ?? 0) + 90), duration: 0.32, ease: 'easeOut' }}
+              style={{
+                position: 'absolute',
+                inset: '-20% 0',
+                width: '55%',
+                background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.65), transparent)',
+                transform: 'skewX(-20deg)',
+                pointerEvents: 'none',
+              }}
+            />
+          </div>
         </motion.div>
       ) : <PlayingCard card={card} size={size} />}
     </motion.div>
@@ -60,9 +79,9 @@ export function FlippingCard({ card, size = 'sm', appearMs, flipMs, from, highli
 
   return (
     <motion.div
-      initial={emphasisMs > 0 ? { y: 0, opacity: 1 } : false}
-      animate={{ y: highlighted ? -7 : 0, opacity: dim ? 0.36 : 1 }}
-      transition={{ delay: sec(emphasisMs), type: 'spring', stiffness: 420, damping: 28 }}
+      initial={!reduce && emphasisMs > 0 ? { y: 0, opacity: 1 } : false}
+      animate={{ y: !reduce && highlighted ? -7 : 0, opacity: dim ? 0.36 : 1 }}
+      transition={reduce ? { duration: 0 } : { delay: sec(emphasisMs), type: 'spring', stiffness: 420, damping: 28 }}
       style={{ width: w, height: h, flexShrink: 0, borderRadius: CARD_RADIUS, position: 'relative' }}
     >
       {body}
@@ -71,7 +90,7 @@ export function FlippingCard({ card, size = 'sm', appearMs, flipMs, from, highli
         aria-hidden
         initial={{ opacity: 0 }}
         animate={{ opacity: highlighted ? 1 : 0 }}
-        transition={{ delay: sec(emphasisMs), duration: 0.2 }}
+        transition={reduce ? { duration: 0 } : { delay: sec(emphasisMs), duration: 0.2 }}
         style={{
           position: 'absolute',
           inset: -1,

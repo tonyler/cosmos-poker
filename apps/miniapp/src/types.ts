@@ -68,6 +68,7 @@ export interface SngInfo {
   id: string
   buyIn: string
   fee: string
+  prize_pool_uatom?: string
   botsEnabled?: boolean
   maxPlayers: number
   registeredCount: number
