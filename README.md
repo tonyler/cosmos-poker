@@ -148,7 +148,9 @@ without the memo. `CHAIN_ID` and `RPC_URL` tell the web app which chain to use.
 ### Alerts and the admin page
 
 Anything a person has to look at (a game that couldn't settle, a withdrawal in
-an unknown state, the books drifting from the chain) raises an alert. Every
+an unknown state, a deposit no account can be credited for, the books drifting
+from the chain) raises an alert. A deposit arriving in a form the watcher can't
+read (IBC, authz) is kept as unmatched: `pnpm admin unmatched`. Every
 alert is stored, logged as an error, and posted to `ALERT_WEBHOOK_URL` if set
 (any URL that takes JSON; Slack and Discord read its `text` / `content`).
 
@@ -179,6 +181,6 @@ The community group invite link is `https://t.me/+OSDP7QZHCJVkOGNk`. Its numeric
 
 ## Known Gaps (pre-production)
 
-- **Chain services are opt-in locally**: `scripts/start.sh` starts the deposit watcher (and the withdrawal worker when `WITHDRAWAL_MNEMONIC` is set) only with `CHAIN_ENABLED=true` and `RPC_URL`; PM2 (`ecosystem.config.cjs`) always starts the watcher. It polls every `POLL_INTERVAL_MS` (default 6 s, about one block), and `/health` reports its cursor, lag and last poll. The e2e tests credit users directly via SQL.
+- **Chain services are opt-in locally**: `scripts/start.sh` starts the deposit watcher (and the withdrawal worker when `WITHDRAWAL_MNEMONIC` is set) only with `CHAIN_ENABLED=true` and `RPC_URL`; PM2 (`ecosystem.config.cjs`) always starts the watcher. It polls every `POLL_INTERVAL_MS` (default 6 s, about one block) and reads one block behind the head, so the node has indexed what it reads; `/health` reports its cursor, lag and last poll. The e2e tests credit users directly via SQL.
 - **Paused games and withdrawals** need a person: alerts go to the admin page (and `ALERT_WEBHOOK_URL`), and someone has to own them.
 - **Single gateway process**: no horizontal scaling. All rooms live in one process's memory. Snapshots go to Redis every 5 s, which is enough for crash recovery but not for multi-instance deployments.

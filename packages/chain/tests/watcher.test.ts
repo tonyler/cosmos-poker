@@ -29,13 +29,15 @@ beforeEach(async () => {
   await pool.query(`DELETE FROM withdrawals`)
   await pool.query(`DELETE FROM ledger_entries`)
   await pool.query(`DELETE FROM unmatched_deposits`)
+  await pool.query(`DELETE FROM alerts`)
   await pool.query(`DELETE FROM users WHERE telegram_id IS DISTINCT FROM 0`)
   await pool.query(`UPDATE chain_cursor SET last_height = 0`)
 })
 
-function makeDeps(txsByHeight: Record<number, TxData[]>, chainHeight: number): WatcherDeps {
+/** `settledHeight` is the last block the watcher may read; the chain head is one past it. */
+function makeDeps(txsByHeight: Record<number, TxData[]>, settledHeight: number): WatcherDeps {
   const rpc: RpcAdapter = {
-    getHeight: async () => chainHeight,
+    getHeight: async () => settledHeight + 1,
     getIncomingTxs: async (afterHeight, throughHeight) =>
       Object.entries(txsByHeight)
         .filter(([height]) => Number(height) > afterHeight && Number(height) <= throughHeight)
@@ -78,7 +80,7 @@ describe('pollOnce', () => {
     await pool.query(`UPDATE chain_cursor SET last_height = 10, polled_at = NULL`)
     await pollOnce(makeDeps({}, 10))
     const health = await getWatcherHealth(pool)
-    expect(health).toMatchObject({ lastHeight: 10, chainHeight: 10, lagBlocks: 0 })
+    expect(health).toMatchObject({ lastHeight: 10, chainHeight: 11, lagBlocks: 1 })
     expect(health!.polledAt).not.toBeNull()
   })
 
@@ -149,5 +151,77 @@ describe('pollOnce', () => {
     const processed = await pollOnce(deps)
     expect(processed).toBe(0)
     expect(await getLastHeight(pool)).toBe(0) // cursor unchanged
+  })
+
+  it('leaves the newest block for the next poll', async () => {
+    const user = await ledger.createUser(4242n)
+    const deps = makeDeps({ 6: [makeTx('TXHEAD', 6, user.memo_code, '1000000')] }, 5)
+    expect(await pollOnce(deps)).toBe(5)
+    expect(await getLastHeight(pool)).toBe(5)
+    expect(await ledger.getBalance(user.id)).toBe(0n)
+
+    await pollOnce(makeDeps({ 6: [makeTx('TXHEAD', 6, user.memo_code, '1000000')] }, 6))
+    expect(await ledger.getBalance(user.id)).toBe(1_000_000n)
+  })
+
+  it('keeps a transfer it cannot read as unmatched, with an alert', async () => {
+    // e.g. IBC: the money arrives through MsgRecvPacket, not a MsgSend.
+    const tx: TxData = {
+      hash: 'TXIBC', code: 0, height: 1, memo: '',
+      messages: [{ typeUrl: '/ibc.core.channel.v1.MsgRecvPacket' }],
+      transfers: [{ sender: 'cosmos1escrow', recipient: DEPOSIT_ADDRESS, amount: '7000000uatom' }],
+    }
+    await pollOnce(makeDeps({ 1: [tx] }, 1))
+
+    const { rows } = await pool.query(`SELECT * FROM unmatched_deposits WHERE txhash = 'TXIBC'`)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ msg_index: -1, from_address: 'cosmos1escrow', status: 'pending' })
+    expect(BigInt(rows[0].amount_uatom)).toBe(7_000_000n)
+    const { rows: alerts } = await pool.query(`SELECT reason, detail FROM alerts`)
+    expect(alerts).toEqual([{
+      reason: 'incoming transfer the watcher cannot read',
+      detail: { txhash: 'TXIBC', amountUatom: '7000000' },
+    }])
+  })
+
+  it('credits the MsgSend and keeps only the unread rest of the same tx', async () => {
+    const user = await ledger.createUser(5151n)
+    const tx: TxData = {
+      ...makeTx('TXMIXED', 1, user.memo_code, '1000000'),
+      transfers: [
+        { sender: SENDER, recipient: DEPOSIT_ADDRESS, amount: '1000000uatom' },
+        { sender: 'cosmos1granter', recipient: DEPOSIT_ADDRESS, amount: '2000000uatom,5ibc/ABC' },
+        { sender: SENDER, recipient: 'cosmos1someoneelse', amount: '9000000uatom' },
+      ],
+    }
+    await pollOnce(makeDeps({ 1: [tx] }, 1))
+
+    expect(await ledger.getBalance(user.id)).toBe(1_000_000n)
+    const { rows } = await pool.query(`SELECT amount_uatom FROM unmatched_deposits WHERE txhash = 'TXMIXED'`)
+    expect(rows.map((r) => BigInt(r.amount_uatom))).toEqual([2_000_000n])
+  })
+
+  it('adds nothing when the events match what it credited', async () => {
+    const user = await ledger.createUser(6161n)
+    const tx: TxData = {
+      ...makeTx('TXPLAIN', 1, user.memo_code, '1000000'),
+      transfers: [{ sender: SENDER, recipient: DEPOSIT_ADDRESS, amount: '1000000uatom' }],
+    }
+    await pollOnce(makeDeps({ 1: [tx] }, 1))
+    expect(await ledger.getBalance(user.id)).toBe(1_000_000n)
+    const { rows } = await pool.query(`SELECT 1 FROM unmatched_deposits UNION ALL SELECT 1 FROM alerts`)
+    expect(rows).toHaveLength(0)
+  })
+
+  it('alerts once for a deposit that matched no account, even on replay', async () => {
+    const deps = makeDeps({ 1: [makeTx('TXNOBODY', 1, 'NOBODY', '1000000')] }, 1)
+    await pollOnce(deps)
+    await pool.query(`UPDATE chain_cursor SET last_height = 0`)
+    await pollOnce(deps)
+    const { rows } = await pool.query(`SELECT reason, detail FROM alerts`)
+    expect(rows).toEqual([{
+      reason: 'deposit matched no account',
+      detail: { txhash: 'TXNOBODY', amountUatom: '1000000' },
+    }])
   })
 })

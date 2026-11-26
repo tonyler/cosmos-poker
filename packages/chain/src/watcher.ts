@@ -1,6 +1,7 @@
 import type { Pool } from 'pg'
 import * as ledger from '@poker/ledger'
-import { extractDeposits, depositIdempotencyKey } from './decoder.js'
+import { notify } from '@poker/ledger'
+import { extractDeposits, depositIdempotencyKey, firstSender, unreadAmount } from './decoder.js'
 import { insertUnmatched } from './unmatched.js'
 import { getLastHeight, recordPoll } from './cursor.js'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -15,6 +16,13 @@ export interface WatcherDeps {
 }
 
 const MAX_BACKOFF_MS = 60_000
+
+/**
+ * Read up to one block behind the head. The node indexes a block's txs after
+ * it commits it, so a search that includes the newest block can miss a
+ * deposit in it, and the cursor would then move past it for good.
+ */
+const SETTLED_BLOCKS = 1
 
 /**
  * Poll forever. Runs for the process lifetime; tests use pollOnce().
@@ -52,8 +60,9 @@ export async function pollOnce(deps: WatcherDeps): Promise<number> {
 
   try {
     const chainHeight = await rpc.getHeight()
+    const settledHeight = chainHeight - SETTLED_BLOCKS
     const lastHeight = await getLastHeight(pool)
-    if (lastHeight >= chainHeight) {
+    if (lastHeight >= settledHeight) {
       await recordPoll(pool, lastHeight, chainHeight)
       return 0
     }
@@ -61,16 +70,26 @@ export async function pollOnce(deps: WatcherDeps): Promise<number> {
     // One indexed search for transfers to the custody wallet, bounded by the
     // durable cursor. If the indexer is unavailable this throws and the cursor
     // stays put.
-    const txs = await rpc.getIncomingTxs(lastHeight, chainHeight, config.depositAddress)
+    const txs = await rpc.getIncomingTxs(lastHeight, settledHeight, config.depositAddress)
     for (const tx of txs) {
       const deposits = extractDeposits(tx, config.depositAddress, log, config.denom)
       for (const deposit of deposits) await processDeposit(deposit, tx.height, pool, log)
+      // Money that reached us in a form the decoder can't read is kept as
+      // unmatched for a person to credit, never dropped.
+      const unread = unreadAmount(tx, config.depositAddress, deposits, config.denom)
+      if (unread > 0n) {
+        const deposit = {
+          txhash: tx.hash, msgIndex: -1, subIndex: 0,
+          fromAddress: firstSender(tx, config.depositAddress), amount: unread, memo: tx.memo,
+        }
+        await keepUnmatched(deposit, tx.height, pool, log, 'incoming transfer the watcher cannot read')
+      }
     }
     await lock.renew()
     // Advance only after every credit/unmatched record is committed. Replaying
     // an interval after a crash is harmless: inserts use idempotency keys.
-    await recordPoll(pool, chainHeight, chainHeight)
-    return chainHeight - lastHeight
+    await recordPoll(pool, settledHeight, chainHeight)
+    return settledHeight - lastHeight
   } finally {
     await lock.release()
   }
@@ -91,11 +110,7 @@ async function processDeposit(
     ?? (deposit.fromAddress ? await ledger.getUserByWalletAddress(deposit.fromAddress) : null)
 
   if (!user) {
-    await insertUnmatched(pool, deposit, height)
-    log.warn(
-      { txhash: deposit.txhash, memo: deposit.memo, amount: String(deposit.amount) },
-      'No user matched memo — stored as unmatched',
-    )
+    await keepUnmatched(deposit, height, pool, log, 'deposit matched no account')
     return
   }
 
@@ -125,4 +140,18 @@ async function processDeposit(
     { txhash: deposit.txhash, user: user.id, amount: String(deposit.amount) },
     'Deposit credited',
   )
+}
+
+/** Store a deposit nobody was credited for and alert once (not on replays). */
+async function keepUnmatched(
+  deposit: Deposit,
+  height: number,
+  pool: Pool,
+  log: Logger,
+  reason: string,
+): Promise<void> {
+  const amount = String(deposit.amount)
+  const isNew = await insertUnmatched(pool, deposit, height)
+  log.warn({ txhash: deposit.txhash, memo: deposit.memo, amount }, `${reason}: stored as unmatched`)
+  if (isNew) await notify({ reason, txhash: deposit.txhash, amountUatom: amount })
 }

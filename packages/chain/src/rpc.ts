@@ -1,7 +1,7 @@
-import { StargateClient } from '@cosmjs/stargate'
+import { StargateClient, type Event } from '@cosmjs/stargate'
 import { decodeTxRaw } from '@cosmjs/proto-signing'
 import { MsgSend, MsgMultiSend } from 'cosmjs-types/cosmos/bank/v1beta1/tx.js'
-import type { RpcAdapter, BalanceAdapter, TxData, TxMessage } from './types.js'
+import type { RpcAdapter, BalanceAdapter, Transfer, TxData, TxMessage } from './types.js'
 
 /** Connect to the Cosmos RPC and return a testable adapter. */
 export async function createRpcAdapter(
@@ -39,11 +39,26 @@ export async function checkTxByHash(
   return { found: true, code: tx.code }
 }
 
+/** Every `transfer` event, pairing the i-th recipient with the i-th sender and amount. */
+function transfersOf(events: readonly Event[]): Transfer[] {
+  const out: Transfer[] = []
+  for (const e of events) {
+    if (e.type !== 'transfer') continue
+    const all = (key: string) => e.attributes.filter((a) => a.key === key).map((a) => a.value)
+    const senders = all('sender')
+    const amounts = all('amount')
+    all('recipient').forEach((recipient, i) =>
+      out.push({ recipient, sender: senders[i] ?? '', amount: amounts[i] ?? '' }))
+  }
+  return out
+}
+
 function indexedTxToTxData(tx: {
   hash: string
   code: number
   height: number
   tx: Uint8Array
+  events: readonly Event[]
 }): TxData {
   const decoded = decodeTxRaw(tx.tx)
   const messages: TxMessage[] = decoded.body.messages.map((msg) => {
@@ -57,5 +72,8 @@ function indexedTxToTxData(tx: {
     }
     return { typeUrl: msg.typeUrl }
   })
-  return { hash: tx.hash, code: tx.code, height: tx.height, memo: decoded.body.memo, messages }
+  return {
+    hash: tx.hash, code: tx.code, height: tx.height, memo: decoded.body.memo, messages,
+    transfers: transfersOf(tx.events),
+  }
 }
