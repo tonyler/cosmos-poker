@@ -35,7 +35,6 @@ export function Flights({ cue, geo, myUserId }: { cue: Cue; geo: Geometry; myUse
     <div style={{ ...layer, zIndex: 30 }}>
       {items.map((item) => {
         if (item.type === 'float') {
-          // Rises from the winner's seat, over the avatar, as their stack counts up.
           const s = geo.seat(item.userId)
           return (
             <motion.div
@@ -44,7 +43,18 @@ export function Flights({ cue, geo, myUserId }: { cue: Cue; geo: Geometry; myUse
               animate={{ opacity: [0, 1, 1, 0], y: [4, -6, -22, -34] }}
               transition={{ delay: sec(item.delay), duration: sec(MS.float), times: [0, 0.18, 0.7, 1], ease: 'easeOut' }}
               onAnimationComplete={() => done(item.id)}
-              style={{ ...at(s.x, Math.max(14, s.y - 24)), translate: '-50% -50%', zIndex: 40, fontFamily: T.mono, fontWeight: 700, fontSize: 15, color: T.textAmberBright, textShadow: '0 1px 8px rgba(245,158,11,0.6), 0 1px 2px rgba(0,0,0,0.8)', whiteSpace: 'nowrap' }}
+              style={{
+                ...at(s.x, Math.max(14, s.y - 24)),
+                translate: '-50% -50%',
+                zIndex: 40,
+                fontFamily: T.mono,
+                fontVariantNumeric: 'tabular-nums',
+                fontWeight: 700,
+                fontSize: 16,
+                color: T.textAmberBright,
+                textShadow: '0 2px 10px rgba(245,158,11,0.65), 0 1px 2px rgba(0,0,0,0.9)',
+                whiteSpace: 'nowrap',
+              }}
             >
               +{item.amount.toLocaleString()}
             </motion.div>
@@ -54,7 +64,7 @@ export function Flights({ cue, geo, myUserId }: { cue: Cue; geo: Geometry; myUse
         const to = geo.resolve(item.to)
         if (item.kind === 'card') {
           const mine = item.to.at === 'seat' && item.to.userId === myUserId
-          const { w, h } = mine ? CARD_DIMS.sm : CARD_DIMS.xs
+          const { w, h } = mine ? CARD_DIMS.md : CARD_DIMS.xs
           return (
             <motion.div
               key={item.id}
@@ -64,15 +74,15 @@ export function Flights({ cue, geo, myUserId }: { cue: Cue; geo: Geometry; myUse
               onAnimationComplete={() => done(item.id)}
               style={{ ...at(0, 0), width: w, height: h }}
             >
-              <CardBack size={mine ? 'sm' : 'xs'} />
+              <CardBack size={mine ? 'md' : 'xs'} />
             </motion.div>
           )
         }
         return (
           <motion.div
             key={item.id}
-            initial={{ x: from.x - 7, y: from.y - 7, opacity: 0, scale: 0.85 }}
-            animate={{ x: to.x - 7, y: to.y - 7, opacity: [0, 1, 1, 0], scale: 1 }}
+            initial={{ x: from.x - 8, y: from.y - 8, opacity: 0, scale: 0.85 }}
+            animate={{ x: to.x - 8, y: to.y - 8, opacity: [0, 1, 1, 0], scale: 1 }}
             transition={{ delay: sec(item.delay), duration: sec(item.duration), ease: EASE_IN_OUT, opacity: { delay: sec(item.delay), duration: sec(item.duration), times: [0, 0.12, 0.82, 1] } }}
             onAnimationComplete={() => done(item.id)}
             style={at(0, 0)}
@@ -96,14 +106,30 @@ export function BetSpots({ view, cue, geo }: { view: ClientView; cue: Cue; geo: 
           return (
             <motion.div
               key={`${p.userId}-${view.handNumber}-${view.street}`}
-              initial={{ opacity: 0, scale: 0.6, x: 0, y: 0 }}
+              initial={{ opacity: 0, scale: 0.65, x: 0, y: 0 }}
               animate={{ opacity: 1, scale: 1, x: 0, y: 0 }}
               exit={{ opacity: 0, scale: 0.85, x: geo.pot.x - b.x, y: geo.pot.y - b.y, transition: { duration: sec(MS.sweep), ease: EASE_IN_OUT } }}
               transition={{ delay: sec(delay), type: 'spring', stiffness: 520, damping: 30 }}
-              style={{ ...at(b.x, b.y), translate: '-50% -50%', display: 'flex', alignItems: 'center', gap: 4 }}
+              style={{
+                ...at(b.x, b.y),
+                translate: '-50% -50%',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: '2px 7px 2px 5px',
+                borderRadius: 999,
+                background: 'rgba(8, 7, 20, 0.62)',
+                border: `1px solid ${T.borderRow}`,
+              }}
             >
-              <ChipStack amount={p.currentBet} />
-              <span style={{ fontFamily: T.mono, fontSize: 11, fontWeight: 700, color: T.textPrimary, textShadow: '0 1px 3px rgba(0,0,0,0.9)' }}>
+              <ChipStack amount={p.currentBet} size={15} />
+              <span style={{
+                fontFamily: T.mono,
+                fontVariantNumeric: 'tabular-nums',
+                fontSize: 11,
+                fontWeight: 600,
+                color: T.textPrimary,
+              }}>
                 <AnimatedNumber value={p.currentBet} delayMs={delay} durationMs={240} />
               </span>
             </motion.div>
@@ -114,25 +140,22 @@ export function BetSpots({ view, cue, geo }: { view: ClientView; cue: Cue; geo: 
   )
 }
 
-/** `value`, but changes only `delayMs` after it changed, so a pile grows when its chips arrive. */
 function useDelayed<V>(value: V, delayMs: number): V {
   const [shown, setShown] = useState(value)
   useEffect(() => {
     if (delayMs <= 0) { setShown(value); return }
     const id = setTimeout(() => setShown(value), delayMs)
     return () => clearTimeout(id)
-    // A new value starts its own delay.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value])
   return shown
 }
 
-/** The pot in the middle: chips and the total. Leaves for the winners at showdown. */
+/** The pot in the middle: 2.5D chips and gold-accented tabular total. */
 export function Pot({ view, cue, geo }: { view: ClientView; cue: Cue; geo: Geometry }) {
   const awarded = view.roundAwards?.reduce((s, a) => s + a.amount, 0) ?? 0
   const total = awarded || view.potTotal
   const collected = useDelayed(awarded || view.potTotal - view.players.reduce((s, p) => s + p.currentBet, 0), cue.potCount)
-  // Awarded on an earlier frame: the pot is already with the winners.
   const gone = awarded > 0 && cue.potLeave === null
   if (total <= 0 || gone) return null
   return (
@@ -143,9 +166,29 @@ export function Pot({ view, cue, geo }: { view: ClientView; cue: Cue; geo: Geome
       transition={{ delay: sec(cue.potLeave ?? 0), duration: 0.12 }}
       style={{ ...layer, zIndex: 6 }}
     >
-      <div data-testid="pot" style={{ ...at(geo.pot.x, geo.pot.y), translate: '-50% -50%', display: 'flex', alignItems: 'center', gap: 6 }}>
-        {collected > 0 && <ChipStack amount={collected} size={16} />}
-        <span style={{ fontFamily: T.mono, fontSize: 14, fontWeight: 500, color: T.textSecondary }}>
+      <div
+        data-testid="pot"
+        style={{
+          ...at(geo.pot.x, geo.pot.y),
+          translate: '-50% -50%',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 7,
+          padding: '4px 12px',
+          borderRadius: 999,
+          background: T.glass,
+          border: `1px solid ${T.borderBrass}`,
+          boxShadow: T.shadowPill,
+        }}
+      >
+        <ChipStack amount={collected > 0 ? collected : total} size={16} />
+        <span style={{
+          fontFamily: T.mono,
+          fontVariantNumeric: 'tabular-nums',
+          fontSize: 15,
+          fontWeight: 600,
+          color: T.textAmberBright,
+        }}>
           <AnimatedNumber value={total} delayMs={cue.potCount} />
         </span>
       </div>

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import type { BlindLevel } from '../../types.js'
+import { T } from '../../lib/tokens.js'
 
 interface BlindIndicatorProps {
   blindLevel: BlindLevel
@@ -31,25 +32,34 @@ export function BlindIndicator({ blindLevel, levelEndsAt }: BlindIndicatorProps)
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'flex-end',
-        gap: 2,
+        gap: 1,
+        padding: '6px 10px',
+        borderRadius: 12,
+        background: T.glass,
+        border: `1px solid ${T.border}`,
+        boxShadow: T.shadowPill,
       }}
     >
       <div
         style={{
-          fontFamily: 'DM Mono, monospace',
+          fontFamily: T.mono,
+          fontVariantNumeric: 'tabular-nums',
           fontSize: 13,
           fontWeight: 500,
-          color: '#e2e8f0',
+          lineHeight: '16px',
+          color: T.textPrimary,
         }}
       >
         {blindLevel.smallBlind}/{blindLevel.bigBlind}
       </div>
       <div
         style={{
-          fontFamily: 'Syne, sans-serif',
-          fontSize: 10,
-          fontWeight: 600,
-          color: '#6b7280',
+          fontFamily: T.mono,
+          fontVariantNumeric: 'tabular-nums',
+          fontSize: 11,
+          fontWeight: 400,
+          lineHeight: '14px',
+          color: T.textMuted,
         }}
       >
         {formatCountdown(remaining)}

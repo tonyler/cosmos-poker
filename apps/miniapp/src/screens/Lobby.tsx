@@ -8,12 +8,6 @@ import type { SngInfo } from '../types.js'
 import { T } from '../lib/tokens.js'
 import { formatStart } from '../lib/format.js'
 
-type Tab = 'games' | 'tournaments' | 'create'
-const TABS: { value: Tab; label: string }[] = [
-  { value: 'games', label: 'Games' },
-  { value: 'tournaments', label: 'Tournaments' },
-  { value: 'create', label: 'Create' },
-]
 const SEATS = [4, 5, 6].map((n) => ({ value: n, label: String(n) }))
 const isZero = (atom: string) => /^0(?:\.0{1,6})?$/.test(atom.trim())
 
@@ -25,76 +19,240 @@ function defaultStart(): string {
   return date.toISOString().slice(0, 16)
 }
 
-/** Register / open / unaffordable, shared by both kinds of card. */
-function EntryButton({ sng, balance, loading, onRegister, onOpen }: {
-  sng: SngInfo; balance: string; loading: boolean; onRegister: (id: string) => void; onOpen: (id: string) => void
-}) {
-  if (sng.myRegistered) return <Button variant="secondary" onClick={() => onOpen(sng.id)} style={{ color: T.textPurple }}>Registered ›</Button>
-  if (sng.status !== 'open' || sng.registeredCount >= sng.maxPlayers) return null
-  const hasFunds = BigInt(balance) >= BigInt(sng.buyIn) + BigInt(sng.fee)
-  return <Button disabled={loading || !hasFunds} onClick={() => onRegister(sng.id)}>{hasFunds ? 'Register' : 'Insufficient funds'}</Button>
+function AtomInput({ value, onChange, ariaLabel }: { value: string; onChange: (v: string) => void; ariaLabel: string }) {
+  return (
+    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+      <input
+        aria-label={ariaLabel}
+        inputMode="decimal"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        style={{ ...inputStyle, paddingRight: 64 }}
+      />
+      <span style={{
+        position: 'absolute',
+        right: 12,
+        fontFamily: T.mono,
+        fontSize: 12,
+        fontWeight: 600,
+        color: T.textAmber,
+        pointerEvents: 'none',
+      }}>
+        ATOM
+      </span>
+    </div>
+  )
 }
 
-function Seats({ filled, max }: { filled: number; max: number }) {
+/** Compact right-aligned action for single-row lobby tiles. */
+function RowAction({ sng, balance, loading, onRegister, onOpen }: {
+  sng: SngInfo; balance: string; loading: boolean; onRegister: (id: string) => void; onOpen: (id: string) => void
+}) {
+  if (sng.myRegistered) {
+    return (
+      <Button
+        variant="secondary"
+        onClick={() => onOpen(sng.id)}
+        style={{ width: 'auto', minWidth: 108, color: T.textPurple, borderColor: T.borderStrong }}
+      >
+        Registered ›
+      </Button>
+    )
+  }
+  if (sng.status === 'starting') {
+    return (
+      <span style={{ fontFamily: T.sans, fontSize: 13, fontWeight: 700, color: T.textAmber, paddingRight: 4 }}>
+        Starting…
+      </span>
+    )
+  }
+  if (sng.status !== 'open' || sng.registeredCount >= sng.maxPlayers) return null
+  const hasFunds = BigInt(balance) >= BigInt(sng.buyIn) + BigInt(sng.fee)
+  if (!hasFunds) {
+    return (
+      <span style={{
+        fontFamily: T.sans,
+        fontSize: 12,
+        fontWeight: 600,
+        color: T.textDim,
+        padding: '0 10px',
+        minHeight: 44,
+        display: 'inline-flex',
+        alignItems: 'center',
+      }}>
+        Low balance
+      </span>
+    )
+  }
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-      <div style={{ display: 'flex', gap: 3 }}>
-        {Array.from({ length: max }, (_, i) => (
-          <div key={i} style={{ width: 8, height: 8, borderRadius: '50%', background: i < filled ? T.purple : 'rgba(255,255,255,0.15)' }} />
-        ))}
-      </div>
-      <span style={{ fontFamily: T.mono, fontSize: 13, color: T.textSecondary }}>{filled}/{max}</span>
-    </div>
+    <Button
+      disabled={loading}
+      onClick={() => onRegister(sng.id)}
+      style={{ width: 'auto', minWidth: 96, padding: '0 18px' }}
+    >
+      Register
+    </Button>
   )
 }
 
 function Price({ sng }: { sng: SngInfo }) {
   return (
     <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-      <Atom uatom={sng.buyIn} size={18} />
-      {BigInt(sng.fee) > 0n && <span style={{ fontFamily: T.mono, fontSize: 12, color: T.textDim }}>+{formatAtom(sng.fee)}</span>}
-    </div>
-  )
-}
-
-function TableCard({ sng, onCancel, isAdmin, ...entry }: Parameters<typeof EntryButton>[0] & { onCancel: (id: string) => void; isAdmin: boolean }) {
-  return (
-    <div style={card}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Price sng={sng} />
-        <Seats filled={sng.registeredCount} max={sng.maxPlayers} />
-      </div>
-      <div style={{ display: 'flex', gap: 8 }}>
-        {isAdmin && sng.status === 'open' && (
-          <Button variant="danger" disabled={entry.loading} onClick={() => onCancel(sng.id)} style={{ flex: '0 0 44px', padding: 0 }}>✕</Button>
-        )}
-        {sng.status === 'starting'
-          ? <div style={{ flex: 1, minHeight: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: T.syne, fontWeight: 800, color: T.textAmber }}>Starting…</div>
-          : <EntryButton sng={sng} {...entry} />}
-      </div>
-    </div>
-  )
-}
-
-function TournamentCard({ sng, ...entry }: Parameters<typeof EntryButton>[0]) {
-  return (
-    <div style={card}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Price sng={sng} />
-        <span style={{ fontFamily: T.mono, fontSize: 13, color: T.textSecondary }}>{sng.registeredCount}/{sng.maxPlayers}</span>
-      </div>
-      {sng.startsAt && (
-        <div style={{ fontFamily: T.syne, fontSize: 13, fontWeight: 700, color: sng.status === 'open' ? T.textMuted : T.textGreen }}>
-          {sng.status === 'open' ? formatStart(sng.startsAt) : 'Live'}
-        </div>
+      <Atom uatom={sng.buyIn} size={17} />
+      {BigInt(sng.fee) > 0n && (
+        <span style={{ fontFamily: T.mono, fontVariantNumeric: 'tabular-nums', fontSize: 11, color: T.textDim }}>
+          +{formatAtom(sng.fee)}
+        </span>
       )}
-      <EntryButton sng={sng} {...entry} />
+    </div>
+  )
+}
+
+function SeatBadge({ filled, max }: { filled: number; max: number }) {
+  return (
+    <span style={{
+      fontFamily: T.mono,
+      fontVariantNumeric: 'tabular-nums',
+      fontSize: 12,
+      fontWeight: 500,
+      color: T.textSecondary,
+      background: T.rowBg,
+      border: `1px solid ${T.borderRow}`,
+      borderRadius: 8,
+      padding: '2px 7px',
+    }}>
+      {filled}/{max}
+    </span>
+  )
+}
+
+function TableCard({ sng, onCancel, isAdmin, ...entry }: Parameters<typeof RowAction>[0] & { onCancel: (id: string) => void; isAdmin: boolean }) {
+  const isFree = BigInt(sng.buyIn) === 0n
+  return (
+    <div style={{
+      ...card,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      padding: '12px 12px 12px 14px',
+      gap: 10,
+      position: 'relative',
+      overflow: 'hidden',
+    }}>
+      <div aria-hidden style={{
+        position: 'absolute',
+        left: 0,
+        top: 10,
+        bottom: 10,
+        width: 3,
+        borderRadius: '0 3px 3px 0',
+        background: isFree ? T.textGreen : T.textAmber,
+      }} />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+        <Price sng={sng} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <SeatBadge filled={sng.registeredCount} max={sng.maxPlayers} />
+          <span style={{ fontFamily: T.sans, fontSize: 12, color: T.textMuted }}>
+            {sng.maxPlayers}-max Sit &amp; Go
+          </span>
+        </div>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+        {isAdmin && sng.status === 'open' && (
+          <Button variant="danger" disabled={entry.loading} onClick={() => onCancel(sng.id)} style={{ width: 44, padding: 0 }}>
+            ✕
+          </Button>
+        )}
+        <RowAction sng={sng} {...entry} />
+      </div>
+    </div>
+  )
+}
+
+function TournamentCard({ sng, ...entry }: Parameters<typeof RowAction>[0]) {
+  const isFree = BigInt(sng.buyIn) === 0n
+  return (
+    <div style={{
+      ...card,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      padding: '12px 12px 12px 14px',
+      gap: 10,
+      position: 'relative',
+      overflow: 'hidden',
+    }}>
+      <div aria-hidden style={{
+        position: 'absolute',
+        left: 0,
+        top: 10,
+        bottom: 10,
+        width: 3,
+        borderRadius: '0 3px 3px 0',
+        background: isFree ? T.textGreen : T.textAmber,
+      }} />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+        <Price sng={sng} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <SeatBadge filled={sng.registeredCount} max={sng.maxPlayers} />
+          {sng.startsAt && (
+            <span style={{ fontFamily: T.sans, fontSize: 12, fontWeight: 600, color: sng.status === 'open' ? T.textMuted : T.textGreen }}>
+              {sng.status === 'open' ? formatStart(sng.startsAt) : 'Live'}
+            </span>
+          )}
+        </div>
+      </div>
+      <div style={{ flexShrink: 0 }}>
+        <RowAction sng={sng} {...entry} />
+      </div>
     </div>
   )
 }
 
 function Empty({ children }: { children: string }) {
-  return <div style={{ color: T.textDim, fontFamily: T.syne, fontSize: 14, textAlign: 'center', paddingTop: 48 }}>{children}</div>
+  return <div style={{ color: T.textDim, fontFamily: T.sans, fontSize: 14, textAlign: 'center', paddingTop: 48 }}>{children}</div>
+}
+
+function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        minHeight: 44,
+        padding: '0 12px',
+        borderRadius: 12,
+        background: T.rowBg,
+        border: `1px solid ${T.border}`,
+        color: T.textSecondary,
+        fontFamily: T.sans,
+        fontSize: 14,
+        fontWeight: 600,
+        cursor: 'pointer',
+        WebkitTapHighlightColor: 'transparent',
+      }}
+    >
+      <span>{label}</span>
+      <span style={{
+        width: 42,
+        height: 24,
+        borderRadius: 999,
+        padding: 2,
+        background: checked ? T.purple : 'rgba(255,255,255,0.14)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: checked ? 'flex-end' : 'flex-start',
+        transition: 'background 0.15s ease',
+      }}>
+        <span style={{ width: 20, height: 20, borderRadius: '50%', background: T.textPrimary, boxShadow: '0 1px 4px rgba(0,0,0,0.4)' }} />
+      </span>
+    </button>
+  )
 }
 
 function CreateTable({ loading, onCreate }: { loading: boolean; onCreate: (buyInAtom: string, addBots: boolean, maxPlayers: number) => void }) {
@@ -103,19 +261,16 @@ function CreateTable({ loading, onCreate }: { loading: boolean; onCreate: (buyIn
   const [players, setPlayers] = useState(6)
   const free = isZero(buyIn)
   return (
-    <>
+    <div style={card}>
       <Field label="Buy-in">
-        <input aria-label="Buy-in in ATOM" inputMode="decimal" value={buyIn} onChange={(e) => setBuyIn(e.target.value)} style={inputStyle} />
+        <AtomInput ariaLabel="Buy-in in ATOM" value={buyIn} onChange={setBuyIn} />
       </Field>
-      <Field label="Players"><Segmented options={SEATS} value={players} onChange={setPlayers} /></Field>
-      {free && (
-        <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontFamily: T.syne, fontSize: 13, fontWeight: 700, color: T.textSecondary }}>
-          <input type="checkbox" checked={bots} onChange={(e) => setBots(e.target.checked)} style={{ width: 18, height: 18, accentColor: T.purple }} />
-          Add bots
-        </label>
-      )}
+      <Field label="Players">
+        <Segmented options={SEATS} value={players} onChange={setPlayers} mono />
+      </Field>
+      {free && <Toggle label="Add bots" checked={bots} onChange={setBots} />}
       <Button disabled={loading} onClick={() => onCreate(buyIn.trim(), free && bots, players)}>Create table</Button>
-    </>
+    </div>
   )
 }
 
@@ -131,9 +286,9 @@ function CreateTournament({ loading, onCreate }: { loading: boolean; onCreate: (
   }
 
   return (
-    <>
+    <div style={card}>
       <Field label="Buy-in">
-        <input aria-label="Buy-in in ATOM" inputMode="decimal" value={buyIn} onChange={(e) => setBuyIn(e.target.value)} style={inputStyle} />
+        <AtomInput ariaLabel="Buy-in in ATOM" value={buyIn} onChange={setBuyIn} />
       </Field>
       <Field label="Starts">
         <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
@@ -142,7 +297,7 @@ function CreateTournament({ loading, onCreate }: { loading: boolean; onCreate: (
         </div>
       </Field>
       <Button disabled={loading} onClick={submit}>{loading ? 'Creating…' : 'Create tournament'}</Button>
-    </>
+    </div>
   )
 }
 
@@ -160,8 +315,6 @@ export function Lobby() {
   const [createKind, setCreateKind] = useState<'sng' | 'tournament'>('sng')
   const requestVersionRef = useRef(0)
 
-  // Poll the list and the player together: /api/me carries the balance and
-  // activeGameId, which App uses to seat the player when their table starts.
   const refresh = useCallback(async () => {
     const requestVersion = ++requestVersionRef.current
     api.me(token).then((m) => { if (requestVersion === requestVersionRef.current) setMe(m) }).catch(() => {})
@@ -207,45 +360,161 @@ export function Lobby() {
   const tournaments = sngs.filter((s) => s.startsAt)
     .sort((a, b) => Number(Boolean(b.myRegistered)) - Number(Boolean(a.myRegistered)))
 
+  const openCreate = () => {
+    setCreateKind(tab === 'tournaments' ? 'tournament' : 'sng')
+    setTab('create')
+  }
+
   return (
-    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: T.base, overflow: 'hidden' }}>
-      <div style={{ padding: '20px 20px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-        <div style={{ fontFamily: T.syne, fontSize: 22, fontWeight: 800, color: T.textPrimary, letterSpacing: '-0.02em' }}>ATOM POKER</div>
+    <div style={{
+      height: '100%',
+      display: 'flex',
+      flexDirection: 'column',
+      background: `radial-gradient(ellipse at 50% -12%, rgba(22, 97, 77, 0.36) 0%, ${T.base} 52%)`,
+      overflow: 'hidden',
+    }}>
+      {/* Top bar with safe-area padding & 44px brushed-gold wallet pill */}
+      <div style={{
+        paddingTop: 'max(16px, env(safe-area-inset-top))',
+        paddingLeft: 16,
+        paddingRight: 16,
+        paddingBottom: 12,
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexShrink: 0,
+      }}>
+        <div style={{ fontFamily: T.syne, fontSize: 22, fontWeight: 800, color: T.textPrimary, letterSpacing: '-0.02em' }}>
+          ATOM POKER
+        </div>
         {me && (
-          <button aria-label="Wallet" onClick={() => setScreen('wallet')} style={{ display: 'flex', alignItems: 'center', gap: 7, background: T.bgAmber, border: `1px solid ${T.borderAmber}`, borderRadius: 24, padding: '8px 14px', cursor: 'pointer', WebkitTapHighlightColor: 'transparent' }}>
+          <button
+            className="tactile-btn"
+            aria-label="Wallet"
+            onClick={() => setScreen('wallet')}
+            style={{
+              minHeight: 44,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 7,
+              background: T.bgAmber,
+              border: `1px solid ${T.borderBrass}`,
+              boxShadow: `inset 0 1px 0 ${T.highlightEdge}`,
+              borderRadius: 999,
+              padding: '0 14px',
+              cursor: 'pointer',
+              WebkitTapHighlightColor: 'transparent',
+            }}
+          >
             <AtomLogo size={15} style={{ color: T.textAmber }} />
-            <span style={{ fontFamily: BigInt(balance) === 0n ? T.syne : T.mono, fontSize: 15, fontWeight: 700, color: T.textAmber }}>
+            <span style={{
+              fontFamily: BigInt(balance) === 0n ? T.sans : T.mono,
+              fontVariantNumeric: 'tabular-nums',
+              fontSize: 14,
+              fontWeight: 700,
+              color: T.textAmberBright,
+            }}>
               {BigInt(balance) === 0n ? 'Deposit' : formatAtom(balance)}
             </span>
           </button>
         )}
       </div>
 
-      <div role="tablist" style={{ display: 'flex', borderBottom: `1px solid ${T.borderRow}`, flexShrink: 0 }}>
-        {TABS.map(({ value, label }) => (
-          <button key={value} role="tab" aria-selected={tab === value} onClick={() => setTab(value)} style={{
-            flex: 1, background: 'none', border: 'none', borderBottom: `2px solid ${tab === value ? T.purple : 'transparent'}`,
-            color: tab === value ? T.textPrimary : T.textMuted, fontFamily: T.syne, fontSize: 13, fontWeight: 800,
-            padding: '10px 0', cursor: 'pointer', WebkitTapHighlightColor: 'transparent',
-          }}>{label}</button>
-        ))}
+      {/* Flattened navigation: Games | Tournaments + right-aligned + New */}
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+        padding: '0 16px 10px',
+        borderBottom: `1px solid ${T.borderRow}`,
+        flexShrink: 0,
+      }}>
+        <div role="tablist" style={{ display: 'flex', gap: 6 }}>
+          {([
+            { value: 'games', label: 'Games' },
+            { value: 'tournaments', label: 'Tournaments' },
+          ] as const).map(({ value, label }) => {
+            const on = tab === value
+            return (
+              <button
+                key={value}
+                role="tab"
+                aria-selected={on}
+                onClick={() => setTab(value)}
+                style={{
+                  minHeight: 40,
+                  padding: '0 14px',
+                  borderRadius: 10,
+                  border: on ? `1px solid ${T.borderStrong}` : '1px solid transparent',
+                  background: on ? T.bgPurple : 'transparent',
+                  color: on ? T.textPrimary : T.textMuted,
+                  fontFamily: T.sans,
+                  fontSize: 13,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  WebkitTapHighlightColor: 'transparent',
+                }}
+              >
+                {label}
+              </button>
+            )
+          })}
+        </div>
+
+        <button
+          className="tactile-btn"
+          role="tab"
+          aria-selected={tab === 'create'}
+          onClick={() => (tab === 'create' ? setTab(createKind === 'tournament' ? 'tournaments' : 'games') : openCreate())}
+          style={{
+            minHeight: 40,
+            padding: '0 14px',
+            borderRadius: 10,
+            border: `1px solid ${tab === 'create' ? T.borderStrong : T.border}`,
+            background: tab === 'create' ? T.bgPurple : T.rowBg,
+            color: tab === 'create' ? T.textPrimary : T.textSecondary,
+            fontFamily: T.sans,
+            fontSize: 13,
+            fontWeight: 700,
+            cursor: 'pointer',
+            WebkitTapHighlightColor: 'transparent',
+          }}
+        >
+          {tab === 'create' ? 'Close' : '+ New'}
+        </button>
       </div>
 
-      <div style={{ flex: 1, overflowY: 'auto', padding: '16px 16px 24px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {/* Main list / create panel */}
+      <div style={{
+        flex: 1,
+        overflowY: 'auto',
+        padding: '14px 16px',
+        paddingBottom: 'max(24px, calc(env(safe-area-inset-bottom) + 16px))',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 10,
+      }}>
         {tab === 'games' && (tables.length === 0
-          ? <Empty>No tables</Empty>
+          ? <Empty>No open tables</Empty>
           : tables.map((sng) => <TableCard key={sng.id} sng={sng} onCancel={cancel} isAdmin={me?.isAdmin ?? false} {...entry} />))}
 
         {tab === 'tournaments' && (tournaments.length === 0
-          ? <Empty>No tournaments</Empty>
+          ? <Empty>No upcoming tournaments</Empty>
           : tournaments.map((sng) => <TournamentCard key={sng.id} sng={sng} {...entry} />))}
 
-        {tab === 'create' && <>
-          <Segmented options={[{ value: 'sng', label: 'Sit & Go' }, { value: 'tournament', label: 'Tournament' }]} value={createKind} onChange={setCreateKind} />
-          {createKind === 'sng'
-            ? <CreateTable loading={loading} onCreate={createTable} />
-            : <CreateTournament loading={loading} onCreate={createTournament} />}
-        </>}
+        {tab === 'create' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <Segmented
+              options={[{ value: 'sng', label: 'Sit & Go' }, { value: 'tournament', label: 'Tournament' }]}
+              value={createKind}
+              onChange={setCreateKind}
+            />
+            {createKind === 'sng'
+              ? <CreateTable loading={loading} onCreate={createTable} />
+              : <CreateTournament loading={loading} onCreate={createTournament} />}
+          </div>
+        )}
       </div>
     </div>
   )

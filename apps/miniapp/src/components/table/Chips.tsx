@@ -1,12 +1,18 @@
-// Casino chips drawn in CSS: a coloured disc with a dashed edge and an inlay.
-// Colour and height grow with the amount, so a big pot looks big at a glance.
+// 2.5D extruded casino chips: elliptical top face, inlaid dashes, cylindrical
+// shaded side edge, and cast shadow on the felt.
+const CHIPS = [
+  { top: '#f1f5f9', edge: '#94a3b8', stripe: '#475569' }, // < 25  (ivory)
+  { top: '#ef4444', edge: '#991b1b', stripe: '#fee2e2' }, // < 100 (crimson)
+  { top: '#10b981', edge: '#065f46', stripe: '#d1fae5' }, // < 500 (emerald)
+  { top: '#8b5cf6', edge: '#4c1d95', stripe: '#ede9fe' }, // < 2500 (violet)
+  { top: '#f59e0b', edge: '#92400e', stripe: '#fef3c7' }, // 2500+ (gold)
+] as const
 
-const COLORS = ['#e5e7eb', '#ef4444', '#22c55e', '#7c3aed', '#f59e0b'] as const
-const STEPS = [25, 100, 500, 2_500] // top chip colour by amount
+const STEPS = [25, 100, 500, 2_500]
 
 function topColor(amount: number): number {
   const i = STEPS.findIndex((s) => amount < s)
-  return i === -1 ? COLORS.length - 1 : i
+  return i === -1 ? CHIPS.length - 1 : i
 }
 
 function chipCount(amount: number): number {
@@ -14,30 +20,56 @@ function chipCount(amount: number): number {
   return Math.max(1, Math.min(5, Math.ceil(Math.log10(amount + 1) * 1.4) - 1))
 }
 
-function Chip({ color, size = 14 }: { color: string; size?: number }) {
+function Chip({ palette, size = 16, base = false }: { palette: (typeof CHIPS)[number]; size?: number; base?: boolean }) {
+  const faceH = Math.round(size * 0.72)
+  const depth = Math.max(2, Math.round(size * 0.2))
   return (
     <div style={{
+      position: 'relative',
       width: size,
-      height: size,
-      borderRadius: '50%',
-      background: color,
-      border: `${Math.max(2, Math.round(size / 7))}px dashed rgba(255,255,255,0.9)`,
-      boxSizing: 'border-box',
-      boxShadow: 'inset 0 0 0 2px rgba(0,0,0,0.18), 0 1px 2px rgba(0,0,0,0.55)',
-    }} />
+      height: faceH + depth,
+      filter: base ? 'drop-shadow(0 3px 3px rgba(0,0,0,0.65))' : undefined,
+    }}>
+      {/* Cylindrical 3D side edge */}
+      <div style={{
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        top: depth,
+        height: faceH,
+        borderRadius: '50%',
+        background: `linear-gradient(90deg, ${palette.edge} 0%, ${palette.top} 45%, ${palette.edge} 100%)`,
+        boxShadow: 'inset 0 -1px 1px rgba(0,0,0,0.35)',
+      }} />
+      {/* Top elliptical clay face */}
+      <div style={{
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        top: 0,
+        height: faceH,
+        borderRadius: '50%',
+        background: `radial-gradient(circle at 38% 32%, ${palette.top} 0%, ${palette.edge} 145%)`,
+        border: `${Math.max(1.5, Math.round(size / 8))}px dashed ${palette.stripe}`,
+        boxSizing: 'border-box',
+        boxShadow: 'inset 0 0 0 2px rgba(0,0,0,0.22), inset 0 1px 1px rgba(255,255,255,0.45)',
+      }} />
+    </div>
   )
 }
 
-/** A short pile of chips, lowest chip at the bottom. */
-export function ChipStack({ amount, size = 14 }: { amount: number; size?: number }) {
+/** A physical 2.5D stack of chips, lowest chip at the bottom. */
+export function ChipStack({ amount, size = 16 }: { amount: number; size?: number }) {
   const n = chipCount(amount)
   const top = topColor(amount)
-  const step = Math.round(size / 4.5)
+  const faceH = Math.round(size * 0.72)
+  const depth = Math.max(2, Math.round(size * 0.2))
+  const step = Math.max(3, Math.round(size * 0.24))
   return (
-    <div aria-hidden style={{ position: 'relative', width: size, height: size + (n - 1) * step, flexShrink: 0 }}>
+    <div aria-hidden style={{ position: 'relative', width: size, height: faceH + depth + (n - 1) * step, flexShrink: 0 }}>
       {Array.from({ length: n }, (_, i) => (
         <div key={i} style={{ position: 'absolute', left: 0, bottom: i * step }}>
-          <Chip color={COLORS[Math.max(0, top - (n - 1 - i)) % COLORS.length]!} size={size} />
+          <Chip palette={CHIPS[Math.max(0, top - (n - 1 - i)) % CHIPS.length]!} size={size} base={i === 0} />
         </div>
       ))}
     </div>

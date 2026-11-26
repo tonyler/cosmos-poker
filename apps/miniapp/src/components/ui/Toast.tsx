@@ -19,37 +19,32 @@ export function Toast() {
       {toast && (
         <motion.div
           key={toast.id}
-          initial={{ opacity: 0, y: 28 }}
+          initial={{ opacity: 0, y: 24 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 28 }}
-          transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+          exit={{ opacity: 0, y: 24 }}
+          transition={{ type: 'spring', stiffness: 360, damping: 28 }}
           onClick={clearToast}
           style={{
             position: 'fixed',
-            // Never cover the poker action bar while a hand is live.
             bottom: screen === 'table'
-              ? 'max(92px, calc(env(safe-area-inset-bottom) + 76px))'
-              : 'max(28px, calc(env(safe-area-inset-bottom) + 12px))',
-            // Framer Motion owns `transform` for the slide animation. Keeping
-            // the toast inset from both sides avoids its animation transform
-            // replacing translateX(-50%) and clipping long messages offscreen.
+              ? 'max(92px, calc(env(safe-area-inset-bottom) + 78px))'
+              : 'max(28px, calc(env(safe-area-inset-bottom) + 14px))',
             left: 16,
             right: 16,
             background: T.pillBg,
             border: `1px solid ${T.borderStrong}`,
-            color: T.textSecondary,
-            padding: '10px 20px',
-            borderRadius: 20,
+            color: T.textPrimary,
+            padding: '11px 18px',
+            borderRadius: 16,
             fontSize: 13,
-            fontFamily: T.syne,
-            fontWeight: 700,
+            fontFamily: T.sans,
+            fontWeight: 600,
             zIndex: 9999,
-            // Keep server error messages inside small mobile viewports.
             width: 'auto',
             maxWidth: 420,
             boxSizing: 'border-box',
             textAlign: 'center',
-            backdropFilter: 'blur(10px)',
+            backdropFilter: 'blur(12px)',
             boxShadow: T.shadowPill,
             cursor: 'pointer',
             whiteSpace: 'normal',

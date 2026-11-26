@@ -236,29 +236,29 @@ export function TableScreen() {
       {!view && (
         <div style={{
           height: '100%',
-          background: 'radial-gradient(ellipse at 50% 45%, #1a1060 0%, #0d0b1e 70%)',
+          background: `radial-gradient(ellipse at 50% 42%, ${T.feltMid} 0%, ${T.base} 70%)`,
         }} />
       )}
       {/* Spinner: bottom-left, only while waiting for first state message */}
       {!view && (
         <div style={{
           position: 'absolute',
-          bottom: 20,
+          bottom: 'max(20px, calc(env(safe-area-inset-bottom) + 12px))',
           left: 20,
           display: 'flex',
           alignItems: 'center',
           gap: 8,
-          background: 'rgba(13,11,30,0.85)',
-          border: '1px solid rgba(167,139,250,0.2)',
+          background: T.glass,
+          border: `1px solid ${T.border}`,
           borderRadius: 20,
           padding: '6px 12px 6px 8px',
-          backdropFilter: 'blur(6px)',
+          backdropFilter: 'blur(8px)',
         }}>
           <svg width="16" height="16" viewBox="0 0 16 16" style={{ animation: 'spin 0.9s linear infinite', flexShrink: 0 }}>
-            <circle cx="8" cy="8" r="6" fill="none" stroke="rgba(167,139,250,0.25)" strokeWidth="2" />
-            <path d="M8 2 A6 6 0 0 1 14 8" fill="none" stroke="#a78bfa" strokeWidth="2" strokeLinecap="round" />
+            <circle cx="8" cy="8" r="6" fill="none" stroke={T.border} strokeWidth="2" />
+            <path d="M8 2 A6 6 0 0 1 14 8" fill="none" stroke={T.textPurple} strokeWidth="2" strokeLinecap="round" />
           </svg>
-          <span style={{ fontFamily: T.syne, fontSize: 11, fontWeight: 600, color: T.textPurple }}>
+          <span style={{ fontFamily: T.sans, fontSize: 12, fontWeight: 600, color: T.textPurple }}>
             Connecting…
           </span>
           <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>

@@ -36,11 +36,35 @@ function CopyRow({ label, value, warn }: { label: string; value: string; warn?: 
     timer.current = setTimeout(() => setCopied(false), 2000)
   }
   return (
-    <div style={{ ...card, gap: 8, ...(warn ? { background: T.bgAmber, borderColor: T.borderAmber } : {}) }}>
-      <div style={{ fontFamily: T.syne, fontSize: 13, fontWeight: 800, color: warn ? T.textAmber : T.textMuted }}>{label}</div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <div style={{ flex: 1, minWidth: 0, fontFamily: T.mono, fontSize: warn ? 22 : 13, color: T.textPrimary, wordBreak: 'break-all', lineHeight: 1.4 }}>{value}</div>
-        <Button variant="secondary" onClick={copy} style={{ flex: '0 0 auto', width: 'auto', minHeight: 36, fontSize: 13, color: copied ? T.textGreen : T.textSecondary }}>{copied ? 'Copied' : 'Copy'}</Button>
+    <div style={{
+      ...card,
+      padding: 14,
+      gap: 6,
+      ...(warn ? { background: T.bgAmber, borderColor: T.borderAmber } : {}),
+    }}>
+      <div style={{ fontFamily: T.sans, fontSize: 12, fontWeight: 700, color: warn ? T.textAmberBright : T.textMuted }}>
+        {label}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{
+          flex: 1,
+          minWidth: 0,
+          fontFamily: T.mono,
+          fontVariantNumeric: 'tabular-nums',
+          fontSize: warn ? 20 : 13,
+          color: T.textPrimary,
+          wordBreak: 'break-all',
+          lineHeight: 1.4,
+        }}>
+          {value}
+        </div>
+        <Button
+          variant="secondary"
+          onClick={copy}
+          style={{ flex: '0 0 auto', width: 'auto', minWidth: 78, minHeight: 44, fontSize: 13, color: copied ? T.textGreen : T.textPrimary }}
+        >
+          {copied ? 'Copied' : 'Copy'}
+        </Button>
       </div>
     </div>
   )
@@ -49,8 +73,14 @@ function CopyRow({ label, value, warn }: { label: string; value: string; warn?: 
 function Deposit({ address, memo }: { address: string; memo: string }) {
   return (
     <>
-      <div style={{ alignSelf: 'center', background: '#fff', padding: 10, borderRadius: 12 }}>
-        <QRCodeSVG value={address} size={168} />
+      <div style={{
+        alignSelf: 'center',
+        background: '#ffffff',
+        padding: 10,
+        borderRadius: 16,
+        boxShadow: T.shadowCard,
+      }}>
+        <QRCodeSVG value={address} size={156} />
       </div>
       <CopyRow label="Address" value={address} />
       <CopyRow label="Memo (required)" value={memo} warn />
@@ -58,8 +88,31 @@ function Deposit({ address, memo }: { address: string; memo: string }) {
   )
 }
 
-/** A web player deposits from the connected wallet: Keplr signs a transfer
- * with the account's memo. */
+function AmountInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="0"
+        inputMode="decimal"
+        style={{ ...inputStyle, fontSize: 18, paddingRight: 64 }}
+      />
+      <span style={{
+        position: 'absolute',
+        right: 12,
+        fontFamily: T.mono,
+        fontSize: 12,
+        fontWeight: 600,
+        color: T.textAmber,
+        pointerEvents: 'none',
+      }}>
+        ATOM
+      </span>
+    </div>
+  )
+}
+
 function KeplrDeposit({ from, memo }: { from: string; memo: string }) {
   const [amount, setAmount] = useState('')
   const [loading, setLoading] = useState(false)
@@ -71,7 +124,7 @@ function KeplrDeposit({ from, memo }: { from: string; memo: string }) {
     setLoading(true)
     try {
       await depositWithKeplr(await api.config(), from, uatom, memo)
-      showToast('Deposit sent. It shows up in a few seconds.')
+      showToast('Deposit sent')
       setAmount('')
     } catch (err) {
       showToast(err instanceof Error && err.message ? err.message : 'Deposit failed')
@@ -81,15 +134,13 @@ function KeplrDeposit({ from, memo }: { from: string; memo: string }) {
   }
 
   return (
-    <>
-      <Field label="Amount"><input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" inputMode="decimal" style={{ ...inputStyle, fontSize: 18 }} /></Field>
-      <div style={{ display: 'flex' }}><Button disabled={loading} onClick={submit}>{loading ? 'Confirm in Keplr…' : 'Deposit'}</Button></div>
-    </>
+    <div style={card}>
+      <Field label="Amount"><AmountInput value={amount} onChange={setAmount} /></Field>
+      <Button disabled={loading} onClick={submit}>{loading ? 'Confirm in Keplr…' : 'Deposit'}</Button>
+    </div>
   )
 }
 
-/** A web player's withdrawals go to their own wallet; a Telegram player's
- * to any address. */
 function Withdraw({ token, enabled, to, onSuccess }: { token: string; enabled: boolean; to: string | null; onSuccess: () => void }) {
   const [address, setAddress] = useState(to ?? '')
   const [amount, setAmount] = useState('')
@@ -98,7 +149,7 @@ function Withdraw({ token, enabled, to, onSuccess }: { token: string; enabled: b
   const showToast = useStore((s) => s.showToast)
 
   if (!enabled) {
-    return <div style={{ color: T.textDim, fontFamily: T.syne, fontSize: 14, textAlign: 'center', paddingTop: 32 }}>Withdrawals are paused</div>
+    return <div style={{ color: T.textDim, fontFamily: T.sans, fontSize: 14, textAlign: 'center', paddingTop: 32 }}>Withdrawals are paused</div>
   }
 
   const submit = async () => {
@@ -122,15 +173,15 @@ function Withdraw({ token, enabled, to, onSuccess }: { token: string; enabled: b
   }
 
   return (
-    <>
+    <div style={card}>
       <Field label="To">
         {to
           ? <div style={{ ...inputStyle, display: 'flex', alignItems: 'center', fontFamily: T.mono, fontSize: 13, color: T.textSecondary, wordBreak: 'break-all' }}>{to}</div>
           : <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="cosmos1…" style={inputStyle} />}
       </Field>
-      <Field label="Amount"><input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" inputMode="decimal" style={{ ...inputStyle, fontSize: 18 }} /></Field>
-      <div style={{ display: 'flex' }}><Button disabled={loading} onClick={submit}>{loading ? 'Sending…' : 'Withdraw'}</Button></div>
-    </>
+      <Field label="Amount"><AmountInput value={amount} onChange={setAmount} /></Field>
+      <Button disabled={loading} onClick={submit}>{loading ? 'Sending…' : 'Withdraw'}</Button>
+    </div>
   )
 }
 
@@ -140,10 +191,10 @@ function Line({ left, sub, right, color }: { left: string; sub: string; right: s
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0', borderBottom: `1px solid ${T.borderRow}` }}>
       <div>
-        <div style={{ fontFamily: T.syne, fontSize: 14, fontWeight: 700, color: T.textSecondary }}>{left}</div>
-        <div style={{ fontFamily: T.syne, fontSize: 12, color: T.textDim, marginTop: 2 }}>{sub}</div>
+        <div style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.textPrimary }}>{left}</div>
+        <div style={{ fontFamily: T.sans, fontSize: 12, color: T.textDim, marginTop: 2 }}>{sub}</div>
       </div>
-      <div style={{ fontFamily: T.mono, fontSize: 14, color }}>{right}</div>
+      <div style={{ fontFamily: T.mono, fontVariantNumeric: 'tabular-nums', fontSize: 14, fontWeight: 500, color }}>{right}</div>
     </div>
   )
 }
@@ -181,10 +232,9 @@ function History({ token }: { token: string }) {
   }, [token])
 
   if (withdrawals.length === 0 && games.length === 0) {
-    return <div style={{ color: T.textDim, fontFamily: T.syne, fontSize: 14, textAlign: 'center', paddingTop: 32 }}>No history</div>
+    return <div style={{ color: T.textDim, fontFamily: T.sans, fontSize: 14, textAlign: 'center', paddingTop: 32 }}>No history</div>
   }
 
-  // One list, newest first.
   const rows = [
     ...withdrawals.map((w) => {
       const s = WITHDRAWAL_STATUS[w.status] ?? { label: 'Sending', color: T.textAmber }

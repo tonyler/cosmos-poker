@@ -6,14 +6,14 @@ import { CARD_DIMS } from '../ui/Card.js'
 
 export interface Point { x: number; y: number }
 
-// Index 0 = me (bottom), then clockwise. The board sits at ~46% (5–6 players)
-// or 53% (2–4): side seats are placed to stay clear of it.
+// Index 0 = me (bottom), then clockwise. Top seat stays >=12% so it never clips
+// on 375x667 screens or under top safe areas.
 const SEAT_POS: Record<number, Point[]> = {
-  2: [{ x: 50, y: 78 }, { x: 50, y: 14 }],
-  3: [{ x: 50, y: 78 }, { x: 80, y: 22 }, { x: 20, y: 22 }],
-  4: [{ x: 50, y: 78 }, { x: 82, y: 30 }, { x: 50, y: 14 }, { x: 18, y: 30 }],
-  5: [{ x: 50, y: 78 }, { x: 82, y: 67 }, { x: 72, y: 12 }, { x: 28, y: 12 }, { x: 18, y: 67 }],
-  6: [{ x: 50, y: 78 }, { x: 82, y: 68 }, { x: 80, y: 18 }, { x: 50, y: 8 }, { x: 20, y: 18 }, { x: 18, y: 68 }],
+  2: [{ x: 50, y: 76 }, { x: 50, y: 15 }],
+  3: [{ x: 50, y: 76 }, { x: 80, y: 23 }, { x: 20, y: 23 }],
+  4: [{ x: 50, y: 76 }, { x: 81, y: 31 }, { x: 50, y: 14 }, { x: 19, y: 31 }],
+  5: [{ x: 50, y: 76 }, { x: 81, y: 65 }, { x: 72, y: 15 }, { x: 28, y: 15 }, { x: 19, y: 65 }],
+  6: [{ x: 50, y: 77 }, { x: 82, y: 65 }, { x: 80, y: 23 }, { x: 50, y: 12 }, { x: 20, y: 23 }, { x: 18, y: 65 }],
 }
 
 /** Seat centres in percent, rotated so I am always at the bottom. */
@@ -27,14 +27,14 @@ export function seatPercents(players: ClientPlayerView[], myUserId: string): Map
     if (fixed) out.set(p.userId, fixed[rel]!)
     else {
       const a = ((90 - rel * (360 / n)) * Math.PI) / 180
-      out.set(p.userId, { x: 50 + 38 * Math.cos(a), y: 45 + 30 * Math.sin(a) })
+      out.set(p.userId, { x: 50 + 38 * Math.cos(a), y: 46 + 29 * Math.sin(a) })
     }
   })
   return out
 }
 
 /** Board centre, in percent of the felt height. */
-export const boardYPercent = (playerCount: number) => (playerCount >= 5 ? 46 : 53)
+export const boardYPercent = (playerCount: number) => (playerCount >= 5 ? 46 : 51)
 
 const BOARD_CARD_H = CARD_DIMS.sm.h
 
@@ -52,8 +52,8 @@ export interface Geometry {
 }
 
 /** Seat boxes never change size; everything that comes and goes has its own place. */
-export const SEAT_BOX = { w: 88, h: 96 }
-export const MY_SEAT_BOX = { w: 112, h: 172 } // also holds my two cards
+export const SEAT_BOX = { w: 88, h: 94 }
+export const MY_SEAT_BOX = { w: 124, h: 178 } // holds hero's fanned md hole cards
 /** An opponent's two cards shown at showdown, outside the box (the hand name is the badge). */
 const SHOWN_HAND = { w: 97, h: 64 }
 
@@ -66,7 +66,7 @@ const half = (b: { w: number; h: number }) => ({ w: b.w / 2, h: b.h / 2 })
 export function makeGeometry(width: number, height: number, seats: Map<string, Point>, playerCount: number, myUserId: string): Geometry {
   const px = (p: Point): Point => ({ x: (p.x / 100) * width, y: (p.y / 100) * height })
   const board = { x: width / 2, y: (boardYPercent(playerCount) / 100) * height }
-  const pot = { x: board.x, y: board.y - BOARD_CARD_H / 2 - 26 }
+  const pot = { x: board.x, y: board.y - BOARD_CARD_H / 2 - 28 }
   const deck = { x: board.x, y: board.y }
   const seat = (userId: string) => px(seats.get(userId) ?? { x: 50, y: 50 })
 
@@ -82,7 +82,7 @@ export function makeGeometry(width: number, height: number, seats: Map<string, P
   const bet = (userId: string): Point => {
     const { s, ux, uy, len } = toBoard(userId)
     const box = half(userId === myUserId ? MY_SEAT_BOX : SEAT_BOX)
-    const d = Math.min(toEdge(box, ux, uy) + 32, len * 0.6)
+    const d = Math.min(toEdge(box, ux, uy) + 30, len * 0.58)
     return { x: s.x + ux * d, y: s.y + uy * d }
   }
 
