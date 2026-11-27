@@ -14,7 +14,7 @@ const TIME_CONTROLS = [
   { value: '10+0', label: '10 min' },
 ]
 
-type ChessLobbyTab = 'games' | 'results' | 'create'
+type ChessLobbyTab = 'games' | 'create'
 
 function formatTimeControl(initialMs: number, incrementMs: number): string {
   const m = Math.floor(initialMs / 60000)
@@ -65,8 +65,6 @@ export function ChessLobby() {
   const [createError, setCreateError] = useState<string | null>(null)
   const [matches, setMatches] = useState<ChessMatchInfo[]>([])
   const activeMatchId = useStore((s) => s.me?.activeChessMatchId)
-  const [results, setResults] = useState<ChessMatchInfo[] | null>(null)
-  const [resultsError, setResultsError] = useState<string | null>(null)
   const myId = useStore((s) => s.me?.id)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -94,18 +92,6 @@ export function ChessLobby() {
     void load()
     const id = setInterval(load, 3000)
     return () => { active = false; clearInterval(id) }
-  }, [tab, token])
-
-  useEffect(() => {
-    if (tab !== 'results') return
-    let active = true
-    setResults(null)
-    setResultsError(null)
-    chessApi.results(token).then(
-      rows => { if (active) setResults(rows) },
-      err => { if (active) setResultsError(err instanceof Error ? err.message : "Couldn't load recent matches") },
-    )
-    return () => { active = false }
   }, [tab, token])
 
   const handleCreate = async (amount: string, withBot: boolean) => {
@@ -151,7 +137,7 @@ export function ChessLobby() {
   return (
     <>
       <LobbyNavigation
-        tabs={[{ value: 'games', label: 'Games', count: matches.length }, { value: 'results', label: 'Results' }]}
+        tabs={[{ value: 'games', label: 'Games', count: matches.length }]}
         tab={tab}
         onSelect={setTab}
         creating={tab === 'create'}
@@ -214,21 +200,6 @@ export function ChessLobby() {
               setScreen('chess-waiting')
             }}>Resume match</Button>
           )}
-        </>}
-        {tab === 'results' && <>
-          {resultsError && <p role="status" style={{ color: T.textMuted }}>{resultsError}</p>}
-          {!results && !resultsError && <p role="status" style={{ color: T.textMuted }}>Loading results…</p>}
-          {results?.length === 0 && <p style={{ color: T.textMuted }}>No completed matches.</p>}
-          {results?.map(match => (
-            <Button key={match.id} variant="secondary" onClick={() => {
-              setChessMatch(match.id)
-              setScreen('chess-result')
-            }}>
-              {match.result === 'draw' ? 'Draw' : (match.result === 'white' ? match.whiteUserId : match.blackUserId) === myId
-                ? 'Win' : 'Loss'}
-              {match.finishedAt && ` · ${new Date(match.finishedAt).toLocaleDateString()}`}
-            </Button>
-          ))}
         </>}
       </div>
     </>
