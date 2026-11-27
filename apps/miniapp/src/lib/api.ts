@@ -2,6 +2,26 @@ import type { MeResponse, SngInfo, WithdrawalRow, GameHistoryItem, LedgerEntry }
 
 const BASE = import.meta.env.VITE_API_BASE ?? ''
 
+export class ApiError extends Error {
+  constructor(message: string, public readonly status: number, public readonly code?: string) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
+const HTTP_FRIENDLY: Record<number, string> = {
+  400: 'Invalid request. Please check your input.',
+  401: 'Session expired. Please sign in again.',
+  403: 'You don\'t have permission to do that.',
+  404: 'Not found.',
+  409: 'This action conflicts with current state. Please refresh and try again.',
+  422: 'Invalid input. Please check your details.',
+  429: 'Too many requests. Please wait a moment and try again.',
+  500: 'Something went wrong on our end. Please try again shortly.',
+  502: 'Service temporarily unavailable. Please try again.',
+  503: 'Service temporarily unavailable. Please try again.',
+}
+
 async function req<T>(path: string, opts: RequestInit & { token?: string } = {}): Promise<T> {
   const { token, ...fetchOpts } = opts
   const headers: Record<string, string> = {}
@@ -9,8 +29,8 @@ async function req<T>(path: string, opts: RequestInit & { token?: string } = {})
   if (token) headers['Authorization'] = `Bearer ${token}`
   const res = await fetch(`${BASE}${path}`, { ...fetchOpts, headers })
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw new Error((body as { error?: string }).error ?? `HTTP ${res.status}`)
+    const body = await res.json().catch(() => null) as { error?: string; code?: string } | null
+    throw new ApiError(body?.error || HTTP_FRIENDLY[res.status] || 'Something went wrong. Please try again.', res.status, body?.code)
   }
   return res.json() as Promise<T>
 }
@@ -21,6 +41,7 @@ export interface ChainConfig {
   bech32Prefix: string
   denom: string
   depositAddress: string
+  withdrawalFeeUatom: number
 }
 
 export const api = {

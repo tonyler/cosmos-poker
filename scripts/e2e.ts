@@ -197,6 +197,25 @@ afterAll(async () => {
   await pool.end()
 })
 
+it('limits public routes without custom policies by client IP', async () => {
+  const requestLiveness = (remoteAddress: string) => app.inject({ url: '/health/live', remoteAddress })
+  const clientIp = '192.0.2.1'
+  for (let i = 0; i < 300; i++) expect((await requestLiveness(clientIp)).statusCode).toBe(200)
+  const limited = await requestLiveness(clientIp)
+  expect(limited.statusCode).toBe(429)
+  expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0)
+  expect((await requestLiveness('192.0.2.2')).statusCode).toBe(200)
+})
+
+it('lets the wallet poll withdrawal history every five seconds', async () => {
+  const token = await login(app, 799_999)
+  const headers = { authorization: `Bearer ${token}` }
+  for (let i = 0; i < 12; i++) {
+    const response = await app.inject({ url: '/api/withdrawals', headers })
+    expect(response.statusCode).toBe(200)
+  }
+})
+
 // ─── Per-test SNG factory ─────────────────────────────────────────────────────
 
 interface SngFixture {

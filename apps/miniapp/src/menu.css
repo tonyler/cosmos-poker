@@ -263,3 +263,9 @@
   }
 }
 
+
+@media (max-width: 399px) {
+  .lobby-brand-wordmark {
+    display: none;
+  }
+}

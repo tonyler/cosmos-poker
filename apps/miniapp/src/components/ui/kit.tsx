@@ -88,14 +88,15 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   )
 }
 
-export function Segmented<V extends string | number>({ options, value, onChange, mono = false }: {
+export function Segmented<V extends string | number>({ options, value, onChange, mono = false, label }: {
   options: { value: V; label: string }[]
   value: V
   onChange: (value: V) => void
   mono?: boolean
+  label?: string
 }) {
   return (
-    <div style={{
+    <div role={label ? 'group' : undefined} aria-label={label} style={{
       display: 'flex',
       gap: 4,
       padding: 4,

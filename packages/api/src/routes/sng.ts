@@ -233,6 +233,9 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { poo
   fastify.get(
     '/api/sngs/:id',
     {
+      config: {
+        rateLimit: { max: 120, timeWindow: '1 minute', keyGenerator: authedRateLimitKey },
+      },
       preHandler: [authenticate],
     },
     async (request, reply) => {

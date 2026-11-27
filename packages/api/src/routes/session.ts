@@ -13,13 +13,18 @@ export const sessionRoutes: FastifyPluginAsync<{ appConfig: Config }> = async (
 
   /** GET /api/config — what the web app needs before signing in: the chain
    * for Keplr, and where deposits go. */
-  fastify.get('/api/config', async () => ({
-    chainId: appConfig.CHAIN_ID,
-    rpcUrl: appConfig.RPC_URL ?? null,
-    bech32Prefix: appConfig.BECH32_PREFIX,
-    denom: appConfig.DENOM,
-    depositAddress: appConfig.DEPOSIT_ADDRESS,
-  }))
+  fastify.get(
+    '/api/config',
+    { config: { rateLimit: { max: 60, timeWindow: '1 minute', keyGenerator: (req: { ip: string }) => `config:${req.ip}` } } },
+    async () => ({
+      chainId: appConfig.CHAIN_ID,
+      rpcUrl: appConfig.RPC_URL ?? null,
+      bech32Prefix: appConfig.BECH32_PREFIX,
+      denom: appConfig.DENOM,
+      depositAddress: appConfig.DEPOSIT_ADDRESS,
+      withdrawalFeeUatom: appConfig.WITHDRAWAL_FEE_UATOM,
+    }),
+  )
 
   const walletBody = z.object({ address: z.string().max(100) })
   const walletRateLimit = {

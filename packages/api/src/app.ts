@@ -78,8 +78,8 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
   // ── Plugins ──────────────────────────────────────────────────────────────
   await fastify.register(cors, { origin: config.NODE_ENV !== 'production' })
 
-  // rate-limit is opt-in per route (global: false)
-  await fastify.register(rateLimit, { global: false })
+  // Limit routes without a custom policy by client IP.
+  await fastify.register(rateLimit, { global: true, max: 300, timeWindow: '1 minute' })
 
   // ── Error handler ─────────────────────────────────────────────────────────
   fastify.setErrorHandler(async (error, request, reply) => {

@@ -16,7 +16,14 @@ const BUYIN_PRESETS = [
   { value: '0.1', label: '0.1' },
   { value: '1', label: '1 ATOM' },
 ]
+type Stakes = 'all' | 'free' | 'atom'
+const STAKES: { value: Stakes; label: string }[] = [
+  { value: 'all', label: 'All stakes' },
+  { value: 'free', label: 'Free' },
+  { value: 'atom', label: 'ATOM' },
+]
 const isZero = (atom: string) => /^0(?:\.0{1,6})?$/.test(atom.trim())
+const entryCost = (sng: SngInfo) => BigInt(sng.buyIn) + BigInt(sng.fee)
 
 /** Minimalist fanned Ace-King card mark in brushed brass & ivory for the empty lounge card. */
 function CardsEmblem() {
@@ -127,7 +134,7 @@ function RowAction({ sng, balance, loading, onRegister, onOpen }: {
     )
   }
   if (sng.status !== 'open' || sng.registeredCount >= sng.maxPlayers) return null
-  const hasFunds = BigInt(balance) >= BigInt(sng.buyIn) + BigInt(sng.fee)
+  const hasFunds = BigInt(balance) >= entryCost(sng)
   if (!hasFunds) {
     return (
       <span style={{
@@ -158,7 +165,7 @@ function RowAction({ sng, balance, loading, onRegister, onOpen }: {
 function Price({ sng }: { sng: SngInfo }) {
   return (
     <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-      <Atom uatom={sng.buyIn} size={17} />
+      <Atom uatom={sng.buyIn} size={17} free={entryCost(sng) === 0n} />
       {BigInt(sng.fee) > 0n && (
         <span style={{ fontFamily: T.mono, fontVariantNumeric: 'tabular-nums', fontSize: 11, color: T.textDim }}>
           +{formatAtom(sng.fee)}
@@ -207,7 +214,7 @@ function SeatBadge({ filled, max, free }: { filled: number; max: number; free: b
 }
 
 function TableCard({ sng, onCancel, isAdmin, ...entry }: Parameters<typeof RowAction>[0] & { onCancel: (id: string) => void; isAdmin: boolean }) {
-  const isFree = BigInt(sng.buyIn) === 0n
+  const isFree = entryCost(sng) === 0n
   return (
     <div
       className={`lobby-card ${isFree ? 'lobby-card-free' : ''}`}
@@ -276,7 +283,7 @@ function TableCard({ sng, onCancel, isAdmin, ...entry }: Parameters<typeof RowAc
 }
 
 function TournamentCard({ sng, ...entry }: Parameters<typeof RowAction>[0]) {
-  const isFree = BigInt(sng.buyIn) === 0n
+  const isFree = entryCost(sng) === 0n
   const hasPool = sng.prize_pool_uatom && BigInt(sng.prize_pool_uatom) > 0n
   const isLive = sng.status !== 'open'
   return (
@@ -486,9 +493,11 @@ export function Lobby() {
   const setTab = useStore((s) => s.setLobbyTab)
   const showToast = useStore((s) => s.showToast)
 
-  const [sngs, setSngs] = useState<SngInfo[]>([])
+  const [sngs, setSngs] = useState<SngInfo[] | null>(null)
+  const [listFailed, setListFailed] = useState(false)
   const [loading, setLoading] = useState(false)
   const [createKind, setCreateKind] = useState<'sng' | 'tournament'>('sng')
+  const [stakes, setStakes] = useState<Stakes>('all')
   const requestVersionRef = useRef(0)
 
   const refresh = useCallback(async () => {
@@ -496,9 +505,12 @@ export function Lobby() {
     api.me(token).then((m) => { if (requestVersion === requestVersionRef.current) setMe(m) }).catch(() => {})
     try {
       const data = await api.sngs(token)
-      if (requestVersion === requestVersionRef.current) setSngs(data)
+      if (requestVersion === requestVersionRef.current) {
+        setSngs(data)
+        setListFailed(false)
+      }
     } catch {
-      // next poll retries
+      if (requestVersion === requestVersionRef.current) setListFailed(true)
     }
   }, [token, setMe])
 
@@ -523,7 +535,15 @@ export function Lobby() {
   }
 
   const open = (sngId: string) => setScreen('waiting', { sngId })
-  const register = (sngId: string) => run(async () => { await api.register(token, sngId); open(sngId) }, 'Registration failed')
+  const register = (sngId: string) => run(async () => {
+    try {
+      await api.register(token, sngId)
+    } catch (error) {
+      void refresh()
+      throw error
+    }
+    open(sngId)
+  }, 'Registration failed')
   const cancel = (sngId: string) => run(async () => { await api.cancelSng(token, sngId); await refresh() }, 'Couldn’t cancel')
   const createTable = (buyInAtom: string, addBots: boolean, maxPlayers: number) =>
     run(async () => { open((await api.createSng(token, buyInAtom, addBots, maxPlayers)).id) }, 'Couldn’t create table')
@@ -533,9 +553,14 @@ export function Lobby() {
   const balance = me?.availableBalanceUatom ?? me?.balanceUatom ?? '0'
   const needsDeposit = BigInt(balance) === 0n
   const entry = { balance, loading, onRegister: register, onOpen: open }
-  const tables = sngs.filter((s) => !s.startsAt)
-  const tournaments = sngs.filter((s) => s.startsAt)
+  const tables = (sngs ?? []).filter((s) => !s.startsAt)
+  const tournaments = (sngs ?? []).filter((s) => s.startsAt)
     .sort((a, b) => Number(Boolean(b.myRegistered)) - Number(Boolean(a.myRegistered)))
+  const isTournament = tab === 'tournaments'
+  const entries = isTournament ? tournaments : tables
+  const filteredEntries = stakes === 'all' ? entries : entries.filter((sng) =>
+    (entryCost(sng) === 0n) === (stakes === 'free'),
+  )
 
   const openCreate = (kind?: 'sng' | 'tournament') => {
     setCreateKind(kind ?? (tab === 'tournaments' ? 'tournament' : 'sng'))
@@ -766,27 +791,49 @@ export function Lobby() {
         flexDirection: 'column',
         gap: 12,
       }}>
-        {tab === 'games' && (tables.length === 0
-          ? <Empty
-              title="No open tables"
-              subtitle="Open a free table with bots or deal a Sit & Go for ATOM stakes."
-              actionLabel="Create a table"
-              onAction={() => openCreate('sng')}
-            />
-          : <div className="lobby-games">
-            {tables.map((sng) => <TableCard key={sng.id} sng={sng} onCancel={cancel} isAdmin={me?.isAdmin ?? false} {...entry} />)}
-          </div>)}
-
-        {tab === 'tournaments' && (tournaments.length === 0
-          ? <Empty
-              title="No upcoming tournaments"
-              subtitle="Schedule a multi-table tournament up to 36 players and share the link."
-              actionLabel="Schedule tournament"
-              onAction={() => openCreate('tournament')}
-            />
-          : <div className="lobby-games">
-            {tournaments.map((sng) => <TournamentCard key={sng.id} sng={sng} {...entry} />)}
-          </div>)}
+        {tab !== 'create' && (
+          <>
+            {entries.length > 0 && (
+              <div style={{ width: '100%', maxWidth: 400 }}>
+                <Segmented label="Filter by stakes" options={STAKES} value={stakes} onChange={setStakes} />
+              </div>
+            )}
+            {listFailed && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <span role="status" style={{ color: T.textMuted }}>Couldn’t load the latest lobby.</span>
+                <Button variant="secondary" onClick={() => void refresh()} style={{ width: 'auto' }}>Retry</Button>
+              </div>
+            )}
+            {sngs === null && !listFailed && (
+              <span role="status" style={{ color: T.textMuted }}>Loading lobby…</span>
+            )}
+            {sngs !== null && !listFailed && entries.length === 0 && (isTournament
+              ? <Empty
+                  title="No upcoming tournaments"
+                  subtitle="Schedule a multi-table tournament up to 36 players and share the link."
+                  actionLabel="Schedule tournament"
+                  onAction={() => openCreate('tournament')}
+                />
+              : <Empty
+                  title="No open tables"
+                  subtitle="Open a free table with bots or deal a Sit & Go for ATOM stakes."
+                  actionLabel="Create a table"
+                  onAction={() => openCreate('sng')}
+                />)}
+            {entries.length > 0 && filteredEntries.length === 0 && (
+              <span role="status" style={{ color: T.textMuted }}>
+                {isTournament ? 'No tournaments match this filter.' : 'No tables match this filter.'}
+              </span>
+            )}
+            {filteredEntries.length > 0 && (
+              <div className="lobby-games">
+                {filteredEntries.map((sng) => isTournament
+                  ? <TournamentCard key={sng.id} sng={sng} {...entry} />
+                  : <TableCard key={sng.id} sng={sng} onCancel={cancel} isAdmin={me?.isAdmin ?? false} {...entry} />)}
+              </div>
+            )}
+          </>
+        )}
 
         {tab === 'create' && (
           <div className="lobby-create" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

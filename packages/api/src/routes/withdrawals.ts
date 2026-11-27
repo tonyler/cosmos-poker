@@ -21,6 +21,7 @@ function serializeWithdrawal(w: WithdrawalRow) {
     toAddress: w.to_address,
     status: w.status,
     txhash: w.txhash,
+    failureReason: w.failure_reason ?? undefined,
     createdAt: w.created_at,
     updatedAt: w.updated_at,
   }
@@ -72,7 +73,7 @@ export const withdrawalRoutes: FastifyPluginAsync<{
 
   fastify.get(
     '/api/withdrawals',
-    { preHandler: [authenticate], config: { rateLimit } },
+    { preHandler: [authenticate], config: { rateLimit: { ...rateLimit, max: 30 } } },
     async (request) => {
       const userId = request.user!.id
       const { rows } = await pool.query<WithdrawalRow>(

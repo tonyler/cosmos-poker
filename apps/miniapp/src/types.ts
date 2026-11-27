@@ -117,6 +117,7 @@ export interface WithdrawalRow {
   toAddress: string
   status: string
   txhash?: string
+  failureReason?: string | null
   createdAt: string
 }
 
