@@ -19,3 +19,5 @@ www/
 backups/
 *.log
 .agents.json
+
+debug-reports/
