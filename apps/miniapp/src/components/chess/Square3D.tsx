@@ -10,39 +10,64 @@ interface Props {
   onClick: () => void
 }
 
-const LIGHT_COLOR = new THREE.Color('#d4b483')
-const DARK_COLOR = new THREE.Color('#8b5e3c')
+// Cool silver-blue light squares, deep midnight dark squares
+const LIGHT_COLOR = new THREE.Color('#9aaabb')
+const DARK_COLOR = new THREE.Color('#1c2040')
 
-function getHighlightColor(isLight: boolean, highlight: HighlightState): THREE.Color {
+interface SquareMat {
+  color: THREE.Color
+  emissive: THREE.Color
+  emissiveIntensity: number
+}
+
+function getSquareMat(isLight: boolean, highlight: HighlightState): SquareMat {
+  const none: SquareMat = {
+    color: isLight ? LIGHT_COLOR : DARK_COLOR,
+    emissive: new THREE.Color('#000000'),
+    emissiveIntensity: 0,
+  }
   switch (highlight) {
-    case 'selected': return new THREE.Color('#f6f669').multiplyScalar(0.85)
-    case 'last-move': return new THREE.Color(isLight ? '#cdd16f' : '#aaa23a')
-    case 'check': return new THREE.Color('#ff4444')
-    case 'legal-move':
-    case 'none': return isLight ? LIGHT_COLOR : DARK_COLOR
+    case 'selected':
+      return { color: new THREE.Color('#5b21b6'), emissive: new THREE.Color('#7c3aed'), emissiveIntensity: 0.55 }
+    case 'last-move':
+      return { color: new THREE.Color(isLight ? '#5566aa' : '#2a3366'), emissive: new THREE.Color('#000000'), emissiveIntensity: 0 }
+    case 'check':
+      return { color: new THREE.Color('#7f1d1d'), emissive: new THREE.Color('#dc2626'), emissiveIntensity: 0.5 }
+    default:
+      return none
   }
 }
 
 export function Square3D({ position, isLight, highlight, onClick }: Props) {
-  const color = useMemo(() => getHighlightColor(isLight, highlight), [isLight, highlight])
+  const mat = useMemo(() => getSquareMat(isLight, highlight), [isLight, highlight])
 
   return (
     <group position={position}>
-      {/* Board square */}
+      {/* Square surface — slightly reflective */}
       <mesh receiveShadow>
         <boxGeometry args={[1, 0.08, 1]} />
-        <meshStandardMaterial color={color} roughness={0.9} metalness={0.0} />
+        <meshPhysicalMaterial
+          color={mat.color}
+          roughness={0.18}
+          metalness={0.25}
+          emissive={mat.emissive}
+          emissiveIntensity={mat.emissiveIntensity}
+          clearcoat={0.3}
+          clearcoatRoughness={0.2}
+        />
       </mesh>
-      {/* Invisible click target (slightly above) */}
+
+      {/* Invisible click target */}
       <mesh position={[0, 0.08, 0]} onClick={onClick}>
         <planeGeometry args={[1, 1]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
-      {/* Legal move indicator dot */}
+
+      {/* Legal move — solid violet dot */}
       {highlight === 'legal-move' && (
         <mesh position={[0, 0.09, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry args={[0.14, 0.2, 24]} />
-          <meshBasicMaterial color="#000000" transparent opacity={0.22} side={THREE.DoubleSide} />
+          <circleGeometry args={[0.16, 24]} />
+          <meshBasicMaterial color="#a78bfa" transparent opacity={0.72} side={THREE.DoubleSide} />
         </mesh>
       )}
     </group>
