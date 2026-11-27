@@ -18,8 +18,10 @@
 import http from 'node:http'
 import pg from 'pg'
 import { Redis } from 'ioredis'
-import { Gateway, recoverRooms, syncRooms } from './index.js'
+import { Gateway } from './index.js'
+import { recoverRooms, syncRooms, syncChessRooms } from './recovery.js'
 import { createSngService } from '@poker/sng'
+import { createChessMatchService } from '@poker/chess-match'
 import { initRedis } from '@poker/auth'
 import { init as initLedger } from '@poker/ledger'
 
@@ -47,22 +49,31 @@ const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 10 })
 const redis = new Redis(REDIS_URL)
 initRedis(REDIS_URL)
 initLedger({ connectionString: DATABASE_URL })
-const sngService = createSngService(pool)
+const sngService        = createSngService(pool)
+const chessMatchService = createChessMatchService(pool)
 
-const gateway = new Gateway({ pool, redis, sngService, log, port: WS_PORT })
+const gateway = new Gateway({ pool, redis, sngService, chessMatchService, log, port: WS_PORT })
 await new Promise<void>(res => gateway.wss.once('listening', res))
 log.info({ port: WS_PORT }, 'Gateway WebSocket listening')
 
 // Recover any rooms that were running when the process last crashed
 await recoverRooms(pool, redis, sngService, log, gateway)
+await syncChessRooms(pool, redis, chessMatchService, log, gateway, true)
 
 // Then keep the rooms here matching their records (see syncRooms).
 let checking = false
 const syncing = setInterval(() => {
   if (checking) return
   checking = true
-  syncRooms(pool, redis, sngService, log, gateway)
-    .catch((err) => log.error({ err }, 'Syncing rooms failed'))
+  Promise.allSettled([
+    syncRooms(pool, redis, sngService, log, gateway),
+    syncChessRooms(pool, redis, chessMatchService, log, gateway),
+  ])
+    .then(results => {
+      for (const result of results) {
+        if (result.status === 'rejected') log.error({ err: result.reason }, 'Syncing rooms failed')
+      }
+    })
     .finally(() => { checking = false })
 }, 3_000)
 syncing.unref()

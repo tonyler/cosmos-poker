@@ -5,9 +5,11 @@ import type { Redis } from 'ioredis'
 import { resolveSession } from '@poker/auth'
 import { getUserById } from '@poker/ledger'
 import { ClientMessage } from './types.js'
-import type { SngService, Logger } from './types.js'
+import type { SngService, ChessMatchService, Logger } from './types.js'
 import { Room } from './room.js'
+import { ChessRoom } from './chess-room.js'
 import type { TableConfig } from '@poker/table'
+import type { ChessState } from '@poker/chess'
 
 const AUTH_TIMEOUT_MS = 5_000
 const SOCKET_LIVENESS_INTERVAL_MS = 20_000
@@ -21,16 +23,18 @@ export interface GatewayDeps {
   pool: Pool
   redis: Redis
   sngService: SngService
+  chessMatchService?: ChessMatchService
   log: Logger
   port?: number
 }
 
 export class Gateway {
   public readonly wss: WebSocketServer
-  private readonly rooms = new Map<string, Room>()
+  private readonly rooms      = new Map<string, Room>()
+  private readonly chessRooms = new Map<string, ChessRoom>()
   // Authenticated sockets are retained so a room created moments after a
   // game starts can immediately subscribe waiting players.
-  private readonly socketUsers = new Map<WebSocket, string>()
+  private readonly socketUsers    = new Map<WebSocket, string>()
   private readonly socketLiveness = new Map<WebSocket, boolean>()
   private readonly livenessTimer: NodeJS.Timeout
 
@@ -90,6 +94,42 @@ export class Gateway {
     return [...this.rooms.keys()]
   }
 
+  // ── Chess room management ──────────────────────────────────────────────────
+
+  restoreChessRoom(state: ChessState): ChessRoom {
+    const matchId = state.config.matchId
+    const existing = this.chessRooms.get(matchId)
+    if (existing) return existing
+    this.requireChessService()
+    const room = new ChessRoom(
+      matchId, state, this.deps.pool, this.deps.chessMatchService!, this.deps.log,
+      id => this.chessRooms.delete(id),
+    )
+    this.chessRooms.set(matchId, room)
+    this.subscribeConnectedChessPlayers(room)
+    return room
+  }
+
+  getChessRoom(matchId: string): ChessRoom | undefined {
+    return this.chessRooms.get(matchId)
+  }
+
+  chessRoomIds(): string[] {
+    return [...this.chessRooms.keys()]
+  }
+
+  private requireChessService(): void {
+    if (!this.deps.chessMatchService) {
+      throw new Error('Gateway: chessMatchService not configured')
+    }
+  }
+
+  private subscribeConnectedChessPlayers(room: ChessRoom): void {
+    for (const [ws, userId] of this.socketUsers) {
+      if (ws.readyState === ws.OPEN && room.isPlayer(userId)) room.join(userId, ws)
+    }
+  }
+
   /** Stop a room. Players are told the game was cancelled, unless it is
    * closing `quietly` to be dealt again (they then get the new table). */
   closeRoom(tableId: string, opts: { quietly?: boolean } = {}): void {
@@ -108,8 +148,12 @@ export class Gateway {
 
   async close(): Promise<void> {
     clearInterval(this.livenessTimer)
-    await Promise.all([...this.rooms.values()].map(room => room.stop()))
+    await Promise.all([
+      ...[...this.rooms.values()].map(room => room.stop()),
+      ...[...this.chessRooms.values()].map(room => room.stop()),
+    ])
     this.rooms.clear()
+    this.chessRooms.clear()
     // Terminate all open client connections so wss.close() doesn't hang
     for (const client of this.wss.clients) client.terminate()
     await new Promise<void>((res, rej) => this.wss.close(e => e ? rej(e) : res()))
@@ -156,7 +200,10 @@ export class Gateway {
       }
 
       if (!parsed.success) {
-        const knownTypes = new Set(['auth', 'action', 'resume', 'ping', 'back'])
+        const knownTypes = new Set([
+          'auth', 'action', 'resume', 'ping', 'back',
+          'chess_move', 'chess_resign', 'chess_draw_offer', 'chess_draw_accept', 'chess_draw_decline',
+        ])
         const msgType = typeof rawObj === 'object' && rawObj !== null ? (rawObj as { type?: unknown }).type : undefined
         const reason = typeof msgType === 'string' && knownTypes.has(msgType)
           ? 'invalid message payload'
@@ -190,10 +237,10 @@ export class Gateway {
           this.socketUsers.set(ws, userId)
           clearTimeout(authTimeout)
 
-          // Find tables this user is seated at
-          const seatedAt = [...this.rooms.values()]
-            .filter(r => r.isSeated(userId!))
-            .map(r => r.tableId)
+          // Find poker tables for the poker client resume protocol.
+          const seatedAt = [
+            ...[...this.rooms.values()].filter(r => r.isSeated(userId!)).map(r => r.tableId),
+          ]
 
           // Fetch display names for everyone at the user's tables
           const allUserIds = [...new Set(
@@ -217,6 +264,9 @@ export class Gateway {
           // current snapshot without a second resume round-trip.
           for (const room of this.rooms.values()) {
             if (room.isSeated(userId)) room.join(userId, ws)
+          }
+          for (const room of this.chessRooms.values()) {
+            if (room.isPlayer(userId)) room.join(userId, ws)
           }
         } catch (err) {
           this.deps.log.error({ err }, 'Auth error')
@@ -298,6 +348,51 @@ export class Gateway {
         room.sendViewToSocket(userId, ws)
         return
       }
+
+      // ── Chess ─────────────────────────────────────────────────────────────
+
+      if (msg.type === 'chess_move') {
+        const room = this.chessRooms.get(msg.matchId)
+        if (!room) return
+        if (!room.isPlayer(userId)) {
+          this.deps.log.warn({ userId, matchId: msg.matchId }, 'Chess move from non-player')
+          return
+        }
+        room.handleMove(userId, msg.from, msg.to, msg.promotion)
+        return
+      }
+
+      if (msg.type === 'chess_resign') {
+        const room = this.chessRooms.get(msg.matchId)
+        if (!room) return
+        if (!room.isPlayer(userId)) return
+        room.handleResign(userId)
+        return
+      }
+
+      if (msg.type === 'chess_draw_offer') {
+        const room = this.chessRooms.get(msg.matchId)
+        if (!room) return
+        if (!room.isPlayer(userId)) return
+        room.handleDrawOffer(userId)
+        return
+      }
+
+      if (msg.type === 'chess_draw_accept') {
+        const room = this.chessRooms.get(msg.matchId)
+        if (!room) return
+        if (!room.isPlayer(userId)) return
+        room.handleDrawAccept(userId)
+        return
+      }
+
+      if (msg.type === 'chess_draw_decline') {
+        const room = this.chessRooms.get(msg.matchId)
+        if (!room) return
+        if (!room.isPlayer(userId)) return
+        room.handleDrawDecline(userId)
+        return
+      }
     })
 
     ws.on('close', () => {
@@ -306,7 +401,8 @@ export class Gateway {
       this.socketUsers.delete(ws)
       clearTimeout(authTimeout)
       if (userId) {
-        for (const room of this.rooms.values()) room.leave(userId!, ws)
+        for (const room of this.rooms.values())      room.leave(userId!, ws)
+        for (const room of this.chessRooms.values()) room.leave(userId!, ws)
       }
     })
 

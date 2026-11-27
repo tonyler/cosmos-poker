@@ -107,6 +107,7 @@ export interface MeResponse {
   depositAddress: string
   isAdmin: boolean
   activeGameId: string | null
+  activeChessMatchId?: string | null
 }
 
 export interface WithdrawalRow {
@@ -140,7 +141,7 @@ export interface GameHistoryItem {
   payoutUatom: string | null
 }
 
-export type Screen = 'lobby' | 'waiting' | 'table' | 'result' | 'wallet' | 'settings' | 'hand-history'
+export type Screen = 'lobby' | 'waiting' | 'table' | 'result' | 'wallet' | 'settings' | 'hand-history' | 'chess-waiting' | 'chess' | 'chess-result'
 
 export interface HandHistoryEvent {
   seq: number
@@ -172,9 +173,15 @@ export type ServerMsg =
   | { type: 'rejected'; reason: string }
   | { type: 'room_unavailable'; tableId: string; reason: 'not_found' | 'not_seated' }
   | { type: 'cancelled'; tableId: string }
+  | { type: 'chess_state'; matchId: string; seq: number; view: import('./types/chess.js').ChessClientView }
+  | { type: 'chess_cancelled'; matchId: string }
   | { type: 'pong' }
 
 export type ClientMsg =
   | { type: 'auth'; token: string }
   | { type: 'action'; tableId: string; action: ActionType; amount?: number; seq: number }
+  | { type: 'chess_move'; matchId: string; uci: string; seq: number }
+  | { type: 'chess_resign'; matchId: string }
+  | { type: 'chess_draw_offer'; matchId: string }
+  | { type: 'chess_draw_response'; matchId: string; accept: boolean }
   | { type: 'ping' }

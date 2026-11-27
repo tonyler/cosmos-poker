@@ -38,6 +38,7 @@ export async function reconcileSolvency(
                    WHERE u.telegram_id IS DISTINCT FROM 0), 0)
          + COALESCE((SELECT SUM(prize_pool_uatom) FROM sngs
                      WHERE parent_id IS NULL AND status IN ('starting', 'running', 'needs_review')), 0)
+         + COALESCE((SELECT SUM(prize_pool_uatom) FROM chess_matches WHERE status = 'running'), 0)
        )::bigint AS total`,
     ),
     pool.query<{ total: bigint }>(

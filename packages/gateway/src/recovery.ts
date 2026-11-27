@@ -2,8 +2,10 @@ import type { Pool } from 'pg'
 import { notify } from '@poker/ledger'
 import type { Redis } from 'ioredis'
 import type { TableConfig } from '@poker/table'
+import type { ChessConfig, ChessResult, ChessState } from '@poker/chess'
+import { fromJSON } from '@poker/chess'
 import type { Gateway } from './gateway.js'
-import type { SngService, Logger } from './types.js'
+import type { SngService, ChessMatchService, Logger } from './types.js'
 
 /** At startup: bring back every recorded room, and retry the ones that
  * couldn't settle. */
@@ -15,7 +17,7 @@ export async function recoverRooms(
   gateway: Gateway,
 ): Promise<void> {
   const { rows } = await pool.query<{ table_id: string; sng_id: string }>(
-    `SELECT table_id, sng_id FROM room_registry WHERE status IN ('running', 'needs_review')`,
+    `SELECT table_id, sng_id FROM room_registry WHERE game_type = 'poker' AND status IN ('running', 'needs_review')`,
   )
 
   for (const row of rows) {
@@ -37,7 +39,7 @@ export async function syncRooms(
 ): Promise<void> {
   const { rows } = await pool.query<{ table_id: string; sng_id: string; status: string; table_config: TableConfig }>(
     `SELECT table_id, sng_id, status, table_config FROM room_registry
-     WHERE status IN ('running', 'restart') OR (status = 'cancelled' AND table_id = ANY($1))`,
+     WHERE game_type = 'poker' AND (status IN ('running', 'restart') OR (status = 'cancelled' AND table_id = ANY($1)))`,
     [gateway.roomIds()],
   )
   for (const row of rows) {
@@ -136,4 +138,91 @@ async function markNeedsReview(pool: Pool, log: Logger, tableId: string, sngId: 
     `UPDATE room_registry SET status = 'needs_review', updated_at = now() WHERE table_id = $1`,
     [tableId],
   ).catch((err) => log.error({ err, tableId, sngId }, 'Recovery: failed to mark room needs_review'))
+}
+
+interface ChessRegistryRow {
+  table_id: string
+  status: string
+  table_config: ChessConfig
+  chess_state: ChessState | null
+}
+
+export async function syncChessRooms(
+  pool: Pool,
+  redis: Redis,
+  chessService: ChessMatchService,
+  log: Logger,
+  gateway: Gateway,
+  startup = false,
+): Promise<void> {
+  const { rows } = await pool.query<ChessRegistryRow>(
+    `SELECT table_id, status, table_config, chess_state FROM room_registry r
+     WHERE game_type = 'chess' AND (
+       (status = 'running' AND NOT (table_id = ANY($1)))
+       OR (status = 'cancelled' AND table_id = ANY($1))
+       OR (status = 'needs_review' AND NOT (table_id = ANY($1)) AND (
+         $2 OR (updated_at < now() - interval '1 minute' AND (
+           chess_state->>'result' IS NOT NULL OR EXISTS (
+             SELECT 1 FROM chess_histories WHERE match_id = r.table_id
+           )
+         ))
+       ))
+     )`,
+    [gateway.chessRoomIds(), startup],
+  )
+  for (const row of rows) {
+    if (row.status === 'cancelled') {
+      const room = gateway.getChessRoom(row.table_id)
+      room?.broadcast(JSON.stringify({ type: 'chess_cancelled', matchId: row.table_id }))
+      room?.destroy()
+      continue
+    }
+    try {
+      await recoverChessRoom(row, pool, redis, chessService, gateway)
+    } catch (err) {
+      log.error({ err, matchId: row.table_id }, 'Chess recovery failed')
+      if (row.status === 'running') {
+        await notify({ tableId: row.table_id, sngId: row.table_id, reason: 'chess match could not be recovered' })
+          .catch(failure => log.error({ failure, matchId: row.table_id }, 'Failed to send chess recovery alert'))
+      }
+      await chessService.failRoom(row.table_id)
+        .catch(failure => log.error({ failure, matchId: row.table_id }, 'Failed to mark chess room needs_review'))
+    }
+  }
+}
+
+async function recoverChessRoom(
+  row: ChessRegistryRow,
+  pool: Pool,
+  redis: Redis,
+  chessService: ChessMatchService,
+  gateway: Gateway,
+): Promise<void> {
+  const { table_id: matchId, table_config: config } = row
+  const { rows: [history] } = await pool.query<{ result: { winner: ChessResult; reason?: string } }>(
+    `SELECT result FROM chess_histories WHERE match_id = $1`,
+    [matchId],
+  )
+  if (history) {
+    const { winner, reason } = history.result
+    const winnerId = winner === 'white' ? config.whiteUserId : winner === 'black' ? config.blackUserId : null
+    await chessService.recordResult(matchId, winner, winnerId, reason)
+    await chessService.completeRoom(matchId)
+    return
+  }
+
+  let state = row.chess_state
+  if (!state) {
+    const legacySnapshot = await redis.get(`chess:snapshot:${matchId}`)
+    if (!legacySnapshot) throw new Error('Chess room has no recoverable position')
+    state = fromJSON(legacySnapshot)
+    await pool.query(`UPDATE room_registry SET chess_state = $2 WHERE table_id = $1 AND chess_state IS NULL`,
+      [matchId, JSON.stringify(state)])
+  }
+  if (state.config.matchId !== matchId || state.config.whiteUserId !== config.whiteUserId ||
+      state.config.blackUserId !== config.blackUserId || state.config.botUserId !== config.botUserId) {
+    throw new Error('Chess position does not match the room configuration')
+  }
+  if (row.status === 'needs_review' && !state.result) return
+  gateway.restoreChessRoom(state)
 }

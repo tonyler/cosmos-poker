@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { Screen, WsStatus, ClientView, MeResponse } from '../types.js'
+import type { ChessClientView } from '../types/chess.js'
 
 interface AppStore {
   // Auth (in memory only)
@@ -11,6 +12,7 @@ interface AppStore {
   screen: Screen
   sngId: string | null
   tableId: string | null
+  lobbyGame: 'poker' | 'chess'
   lobbyTab: 'games' | 'tournaments' | 'create'
 
   // Table state (always REPLACED, never merged)
@@ -43,12 +45,20 @@ interface AppStore {
   gameLog: string[]
   addLogEntry: (entry: string) => void
 
+  // Chess
+  chessMatchId: string | null
+  chessView: ChessClientView | null
+  setChessMatch: (matchId: string) => void
+  replaceChessView: (view: ChessClientView) => void
+  clearChess: () => void
+
   // Actions
   setToken: (token: string) => void
   setMe: (me: MeResponse) => void
   refreshBalanceAfterDeposit: () => void
   updateMe: (patch: Partial<MeResponse>) => void
   setScreen: (screen: Screen, opts?: { sngId?: string; tableId?: string }) => void
+  setLobbyGame: (game: 'poker' | 'chess') => void
   setLobbyTab: (tab: 'games' | 'tournaments' | 'create') => void
   clearTable: () => void
   replaceView: (view: ClientView, seq: number) => void
@@ -68,6 +78,7 @@ export const useStore = create<AppStore>((set, get) => ({
   screen: 'lobby',
   sngId: null,
   tableId: null,
+  lobbyGame: 'poker',
   lobbyTab: 'games',
   view: null,
   lastSeq: 0,
@@ -80,6 +91,12 @@ export const useStore = create<AppStore>((set, get) => ({
   nameMap: {},
   photoMap: {},
   gameLog: [],
+  chessMatchId: null,
+  chessView: null,
+
+  setChessMatch: (matchId) => set({ chessMatchId: matchId, chessView: null, lobbyGame: 'chess' }),
+  replaceChessView: (view) => set({ chessView: view }),
+  clearChess: () => set({ chessMatchId: null, chessView: null }),
 
   setToken: (token) => set((state) => state.token === token ? state : { token, balanceRefreshUntil: 0 }),
   setMe: (me) => set({ me }),
@@ -93,6 +110,7 @@ export const useStore = create<AppStore>((set, get) => ({
       tableId: opts?.tableId ?? get().tableId,
     }),
 
+  setLobbyGame: (lobbyGame) => set({ lobbyGame }),
   setLobbyTab: (lobbyTab) => set({ lobbyTab }),
 
   clearTable: () => set({

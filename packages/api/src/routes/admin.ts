@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
+import { ChessMatchError, resolvePausedMatch } from '@poker/chess-match'
 import * as sng from '@poker/sng'
 
 const PAGE = fs.readFileSync(new URL('../../admin/index.html', import.meta.url), 'utf8')
@@ -28,7 +29,7 @@ export const adminRoutes: FastifyPluginAsync<{ pool: Pool; adminToken?: string }
     })
 
     api.get('/api/admin/overview', { config }, async () => {
-      const [alerts, games, books, actions] = await Promise.all([
+      const [alerts, games, books, actions, chess] = await Promise.all([
         pool.query(`SELECT id::text, reason, detail, created_at FROM alerts WHERE resolved_at IS NULL ORDER BY created_at DESC LIMIT 100`),
         sng.pausedGames(pool),
         // Buy-ins of games still in play are held in their prize pools and only
@@ -36,15 +37,22 @@ export const adminRoutes: FastifyPluginAsync<{ pool: Pool; adminToken?: string }
         // ledger total + in play = 0.
         pool.query<{ total: string; in_play: string; players: string; house: string }>(
           `SELECT COALESCE(SUM(l.amount_uatom), 0)::text AS total,
-                  (SELECT COALESCE(SUM(prize_pool_uatom), 0) FROM sngs
-                   WHERE parent_id IS NULL AND status IN ('starting', 'running', 'needs_review'))::text AS in_play,
+                  ((SELECT COALESCE(SUM(prize_pool_uatom), 0) FROM sngs
+                    WHERE parent_id IS NULL AND status IN ('starting', 'running', 'needs_review'))
+                   + (SELECT COALESCE(SUM(prize_pool_uatom), 0) FROM chess_matches WHERE status = 'running'))::text AS in_play,
                   COALESCE(SUM(l.amount_uatom) FILTER (WHERE u.telegram_id IS DISTINCT FROM 0), 0)::text AS players,
                   COALESCE(SUM(l.amount_uatom) FILTER (WHERE u.telegram_id = 0), 0)::text AS house
            FROM ledger_entries l JOIN users u ON u.id = l.user_id`,
         ),
         pool.query(`SELECT operator, command, target_id, created_at FROM admin_actions ORDER BY created_at DESC LIMIT 20`),
+        pool.query(`SELECT m.id, m.prize_pool_uatom::text, r.status AS room_status,
+                           r.chess_state->>'turn' AS turn, r.chess_state->>'fen' AS fen,
+                           (r.chess_state->>'result' IS NOT NULL OR h.match_id IS NOT NULL) AS has_result
+                    FROM chess_matches m LEFT JOIN room_registry r ON r.table_id = m.id::text AND r.game_type = 'chess'
+                    LEFT JOIN chess_histories h ON h.match_id = m.id::text
+                    WHERE m.status = 'running' ORDER BY m.started_at DESC LIMIT 100`),
       ])
-      return { alerts: alerts.rows, games, books: books.rows[0], actions: actions.rows }
+      return { alerts: alerts.rows, games, books: books.rows[0], actions: actions.rows, chess: chess.rows }
     })
 
     api.post('/api/admin/games/:id/:how', { config }, async (request, reply) => {
@@ -56,6 +64,21 @@ export const adminRoutes: FastifyPluginAsync<{ pool: Pool; adminToken?: string }
       } catch (e) {
         if (e instanceof sng.SngError) return reply.status(409).send({ error: e.message })
         throw e
+      }
+      return { ok: true }
+    })
+
+    api.post('/api/admin/chess/:id/:action', { config }, async (request, reply) => {
+      const { id, action } = request.params as { id: string; action: string }
+      if (!UUID.test(id)) return reply.status(404).send({ error: 'No such chess match' })
+      if (action !== 'retry' && action !== 'refund') return reply.status(400).send({ error: 'Use retry or refund' })
+      try {
+        await resolvePausedMatch(pool, id, action)
+      } catch (err) {
+        if (err instanceof ChessMatchError) {
+          return reply.status(err.code === 'NOT_FOUND' ? 404 : 409).send({ error: err.message })
+        }
+        throw err
       }
       return { ok: true }
     })

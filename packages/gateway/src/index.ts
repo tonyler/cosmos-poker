@@ -1,5 +1,6 @@
 export { Gateway } from './gateway.js'
 export { Room } from './room.js'
-export { recoverRooms, syncRooms } from './recovery.js'
+export { ChessRoom } from './chess-room.js'
+export { recoverRooms, syncRooms, syncChessRooms } from './recovery.js'
 export { silentLogger } from './types.js'
-export type { SngService, Logger } from './types.js'
+export type { SngService, ChessMatchService, Logger } from './types.js'

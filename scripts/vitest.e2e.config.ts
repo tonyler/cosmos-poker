@@ -7,6 +7,8 @@ const pkg = (name: string) =>
 export default defineConfig({
   resolve: {
     alias: {
+      '@poker/chess': pkg('chess'),
+      '@poker/chess-match': pkg('chess-match'),
       '@poker/auth':    pkg('auth'),
       '@poker/ledger':  pkg('ledger'),
       '@poker/sng':     pkg('sng'),
@@ -16,7 +18,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['scripts/e2e.ts'],
+    include: ['scripts/e2e.ts', 'scripts/chess-e2e.ts'],
     globalSetup: ['scripts/e2e-global-setup.ts'],
     testTimeout: 120_000,
     hookTimeout: 120_000,

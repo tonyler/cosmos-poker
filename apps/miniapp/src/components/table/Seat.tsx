@@ -113,7 +113,7 @@ export function Seat({ player, isMe, view, nameMap, photoUrl = null, revealedHan
       width: AVATAR,
       height: AVATAR,
       borderRadius: '50%',
-      background: isMe ? 'linear-gradient(135deg, #7c3aed 0%, #4338ca 100%)' : medallionGradient(player.userId),
+      background: isMe ? 'linear-gradient(135deg, #246b48 0%, #113824 100%)' : medallionGradient(player.userId),
       boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.3), 0 2px 6px rgba(0,0,0,0.45)',
       border: `1px solid ${T.highlightEdge}`,
       display: 'flex',

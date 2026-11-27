@@ -73,6 +73,8 @@
     <div class="card" id="books"></div>
     <h2>Paused games</h2>
     <div id="games"></div>
+    <h2>Chess matches</h2>
+    <div id="chess"></div>
     <h2>Alerts</h2>
     <div id="alerts"></div>
     <h2>Recent actions</h2>
@@ -112,14 +114,15 @@ function signOut() {
   $('dash').hidden = true; $('logout').hidden = true; $('login').hidden = false
 }
 
-const LABEL = { settle: 'Settle from hand history', restart: 'Restart table', refund: 'Refund everyone' }
+const LABEL = { retry: 'Retry settlement', settle: 'Settle from hand history', restart: 'Restart table', refund: 'Refund everyone' }
 const EXPLAIN = {
+  retry: 'Retry settlement from the saved chess result.',
   settle: 'Record the result its hand history already has.',
   restart: 'Deal it again from the start, with the same players.',
   refund: 'Cancel it and give every entrant their buy-in back.',
 }
 
-function render({ alerts, games, books, actions }) {
+function render({ alerts, games, books, actions, chess }) {
   const drift = BigInt(books.total) + BigInt(books.in_play)
   $('books').innerHTML = `
     <div class="row"><span>Balanced</span><span class="${drift === 0n ? 'ok' : 'bad'}">${drift === 0n ? 'yes' : `off by ${atom(drift)}`}</span></div>
@@ -136,6 +139,15 @@ function render({ alerts, games, books, actions }) {
         <td>room ${esc(t.room ?? 'never recorded')}</td>
         <td>${t.finished ? 'result saved' : `${t.out} of ${t.players} out`}</td></tr>`).join('')}</table>
       <p class="actions">${g.resolutions.map((how) => `<button class="${how === 'refund' ? 'danger' : ''}" title="${EXPLAIN[how]}" data-game="${g.id}" data-how="${how}">${LABEL[how]}</button>`).join('')}</p>
+    </div>`).join('')
+
+  $('chess').innerHTML = chess.length === 0 ? '<div class="empty">None</div>' : chess.map((g) => `
+    <div class="card">
+      <strong>${esc(g.room_status ?? 'Room missing')} · pool ${atom(g.prize_pool_uatom)}</strong>
+      <div class="muted mono">${esc(g.id)}${g.turn ? ` · ${esc(g.turn)} to move` : ''}</div>
+      ${g.fen ? `<div class="muted mono">${esc(g.fen)}</div>` : ''}
+      ${g.room_status === 'needs_review' ? `<p class="actions"><button
+        data-chess="${esc(g.id)}" data-how="${g.has_result ? 'retry' : 'refund'}">${g.has_result ? LABEL.retry : LABEL.refund}</button></p>` : ''}
     </div>`).join('')
 
   $('alerts').innerHTML = alerts.length === 0 ? '<div class="empty">None</div>' : alerts.map((a) => `
@@ -249,13 +261,13 @@ document.addEventListener('click', async (e) => {
     renderHistory(historyData, historyFilter)
     return
   }
-  const button = e.target.closest('button[data-game], button[data-alert]')
+  const button = e.target.closest('button[data-game], button[data-alert], button[data-chess]')
   if (!button) return
-  const { game, how, alert: alertId } = button.dataset
-  if (game && !confirm(`${LABEL[how]}?\n\n${EXPLAIN[how]}`)) return
+  const { game, chess, how, alert: alertId } = button.dataset
+  if ((game || chess) && !confirm(`${LABEL[how]}?\n\n${EXPLAIN[how]}`)) return
   button.disabled = true
   try {
-    await call(game ? `/games/${game}/${how}` : `/alerts/${alertId}/resolve`, 'POST')
+    await call(game ? `/games/${game}/${how}` : chess ? `/chess/${chess}/${how}` : `/alerts/${alertId}/resolve`, 'POST')
   } catch (err) {
     $('error').textContent = err.message
   }

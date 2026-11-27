@@ -62,7 +62,7 @@ export const ledgerRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       function labelFor(e: (typeof entries)[number]): string {
-        if (e.reason === 'adjustment' && e.ref_type === 'sng_id' && e.amount_uatom > 0n) return 'Refund'
+        if (e.reason === 'adjustment' && (e.ref_type === 'sng_id' || e.ref_type === 'chess_match_id') && e.amount_uatom > 0n) return 'Refund'
         if (e.reason === 'adjustment' && e.amount_uatom > 0n) return 'Balance credit'
         if (e.reason === 'adjustment' && e.amount_uatom < 0n) return 'Balance deduction'
         return LABELS[e.reason] ?? e.reason

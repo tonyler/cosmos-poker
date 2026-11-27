@@ -117,10 +117,10 @@ export function CardBack({ size = 'sm' }: { size?: CardSize }) {
         position: 'relative',
         overflow: 'hidden',
         background: [
-          'radial-gradient(circle at 50% 50%, rgba(245, 158, 11, 0.26) 0 18%, transparent 19%)',
-          'repeating-linear-gradient(45deg, rgba(252, 211, 77, 0.11) 0 1px, transparent 1px 6px)',
-          'repeating-linear-gradient(-45deg, rgba(167, 139, 250, 0.13) 0 1px, transparent 1px 6px)',
-          'linear-gradient(160deg, #1e1b4b 0%, #141236 52%, #0c0a24 100%)',
+          'radial-gradient(circle at 50% 50%, rgba(229, 185, 76, 0.24) 0 18%, transparent 19%)',
+          'repeating-linear-gradient(45deg, rgba(229, 185, 76, 0.12) 0 1px, transparent 1px 6px)',
+          'repeating-linear-gradient(-45deg, rgba(198, 241, 157, 0.10) 0 1px, transparent 1px 6px)',
+          'linear-gradient(160deg, #173a27 0%, #0f271a 52%, #08170f 100%)',
         ].join(', '),
       }}>
         <div style={{
@@ -130,8 +130,8 @@ export function CardBack({ size = 'sm' }: { size?: CardSize }) {
           width: Math.max(4, Math.round(w * 0.24)),
           height: Math.max(4, Math.round(w * 0.24)),
           transform: 'translate(-50%, -50%) rotate(45deg)',
-          border: '1px solid rgba(252, 211, 77, 0.65)',
-          background: 'rgba(124, 58, 237, 0.45)',
+          border: '1px solid rgba(229, 185, 76, 0.72)',
+          background: 'rgba(29, 99, 68, 0.65)',
         }} />
       </div>
     </div>

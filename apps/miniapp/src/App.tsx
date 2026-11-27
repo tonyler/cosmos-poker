@@ -17,6 +17,10 @@ const Wallet = lazy(() => import('./screens/Wallet.js').then(m => ({ default: m.
 const TableScreen = lazy(() => import('./screens/TableScreen.js').then(m => ({ default: m.TableScreen })))
 const Result = lazy(() => import('./screens/Result.js').then(m => ({ default: m.Result })))
 const HandHistory = lazy(() => import('./screens/HandHistory.js').then(m => ({ default: m.HandHistory })))
+// Chess screens — deferred because three.js is heavy (~500KB)
+const ChessWaiting = lazy(() => import('./screens/ChessWaiting.js').then(m => ({ default: m.ChessWaiting })))
+const ChessScreen = lazy(() => import('./screens/ChessScreen.js').then(m => ({ default: m.ChessScreen })))
+const ChessResult = lazy(() => import('./screens/ChessResult.js').then(m => ({ default: m.ChessResult })))
 
 const IS_DEV = import.meta.env.DEV
 const AUDIO_GESTURES = ['pointerup', 'touchend', 'click', 'keydown'] as const
@@ -52,6 +56,9 @@ export function App() {
     if (!startParam && me.activeGameId) {
       // Already seated: straight to the table.
       setScreen('table', { sngId: me.activeGameId, tableId: me.activeGameId })
+    } else if (!startParam && me.activeChessMatchId) {
+      useStore.getState().setChessMatch(me.activeChessMatchId)
+      setScreen('chess-waiting')
     } else if (!startParam) {
       // Between tournament rounds: back to the tournament I'm still in.
       const games = await api.sngs(token).catch(() => [])
@@ -95,6 +102,12 @@ export function App() {
         const saved = savedSession.get()
         if (saved && (await api.me(saved).then(() => true, () => false))) return await enter(saved, linkedGame.current)
         savedSession.clear()
+        if (document.querySelector('[data-landing]')) {
+          delete document.documentElement.dataset.appActive
+          const rootEl = document.getElementById('root')
+          if (rootEl) rootEl.hidden = true
+          return
+        }
         setNeedsWallet(true)
       } catch (err) {
         setInitError(err instanceof Error ? err.message : 'Failed to initialize')
@@ -202,8 +215,8 @@ export function App() {
             display: 'flex',
             gap: 4,
             padding: '4px 8px',
-            background: 'rgba(124,58,237,0.2)',
-            borderBottom: '1px solid rgba(124,58,237,0.3)',
+            background: 'rgba(143,166,142,0.16)',
+            borderBottom: '1px solid rgba(143,166,142,0.3)',
             flexShrink: 0,
             flexWrap: 'wrap',
           }}
@@ -212,7 +225,7 @@ export function App() {
             style={{
               fontFamily: 'DM Mono, monospace',
               fontSize: 10,
-              color: '#a78bfa',
+              color: '#8fa68e',
               alignSelf: 'center',
               marginRight: 4,
             }}
@@ -249,10 +262,10 @@ export function App() {
               key={label}
               onClick={fn}
               style={{
-                background: 'rgba(124,58,237,0.4)',
-                border: '1px solid rgba(124,58,237,0.5)',
-                color: '#fff',
-                fontFamily: 'Syne, sans-serif',
+                background: 'rgba(143,166,142,0.24)',
+                border: '1px solid rgba(143,166,142,0.45)',
+                color: '#f1f1ef',
+                fontFamily: T.sans,
                 fontSize: 10,
                 fontWeight: 700,
                 padding: '2px 8px',
@@ -276,6 +289,9 @@ export function App() {
           {screen === 'table' && <TableScreen />}
           {screen === 'result' && <Result />}
           {screen === 'hand-history' && <HandHistory />}
+          {screen === 'chess-waiting' && <ChessWaiting />}
+          {screen === 'chess' && <ChessScreen />}
+          {screen === 'chess-result' && <ChessResult />}
         </Suspense>
       </div>
 

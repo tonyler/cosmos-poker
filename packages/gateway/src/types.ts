@@ -1,4 +1,7 @@
 import { z } from 'zod'
+import {
+  ChessMoveMsg, ChessResignMsg, ChessDrawOfferMsg, ChessDrawAcceptMsg, ChessDrawDeclineMsg,
+} from './chess-types.js'
 
 // ── Inbound (client → server) ────────────────────────────────────────────────
 
@@ -17,7 +20,11 @@ const PingMsg = z.object({ type: z.literal('ping') })
 /** "I'm back" after sitting out. */
 const BackMsg = z.object({ type: z.literal('back'), tableId: z.string() })
 
-export const ClientMessage = z.discriminatedUnion('type', [AuthMsg, ActionMsg, ResumeMsg, PingMsg, BackMsg])
+export const ClientMessage = z.discriminatedUnion('type', [
+  AuthMsg, ActionMsg, ResumeMsg, PingMsg, BackMsg,
+  // Chess messages
+  ChessMoveMsg, ChessResignMsg, ChessDrawOfferMsg, ChessDrawAcceptMsg, ChessDrawDeclineMsg,
+])
 export type ClientMessage = z.infer<typeof ClientMessage>
 
 // ── Outbound (server → client) ───────────────────────────────────────────────
@@ -82,6 +89,10 @@ export interface SngService {
   completeRoom(tableId: string): Promise<void>
   failRoom(tableId: string): Promise<void>
 }
+
+// ── Chess match service interface (injected; implementation in @poker/chess-match) ──
+
+export type { ChessMatchService } from '@poker/chess-match'
 
 // ── Logger interface ──────────────────────────────────────────────────────────
 

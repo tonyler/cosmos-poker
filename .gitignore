@@ -16,6 +16,7 @@ www/
 
 # Local tool output and data dumps: never commit
 .playwright-mcp/
+.taste-skill/
 backups/
 *.log
 .agents.json

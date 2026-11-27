@@ -220,7 +220,7 @@ export function Result() {
                     height: 34,
                     borderRadius: '50%',
                     flexShrink: 0,
-                    background: isMe ? 'linear-gradient(135deg, #7c3aed 0%, #4338ca 100%)' : medallionGradient(p.userId),
+                    background: isMe ? 'linear-gradient(135deg, #246b48 0%, #113824 100%)' : medallionGradient(p.userId),
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',

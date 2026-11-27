@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify'
 import * as ledger from '@poker/ledger'
 import { authenticate, authedRateLimitKey } from '../plugins/auth.js'
+import * as chessMatch from '@poker/chess-match'
 import type { Config } from '../config.js'
 
 export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg').Pool }> = async (
@@ -18,7 +19,7 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
     async (request) => {
       const { id, telegramId } = request.user!
 
-      const [user, balance, available, activeGame] = await Promise.all([
+      const [user, balance, available, activeGame, activeChessMatchId] = await Promise.all([
         ledger.getUserById(id),
         ledger.getBalance(id),
         ledger.getAvailableBalance(id),
@@ -32,6 +33,7 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
            ORDER BY r.registered_at DESC LIMIT 1`,
           [id],
         ).then(res => res.rows[0]?.sng_id ?? null),
+        chessMatch.getActiveMatchId(pool, id),
       ])
 
       // user will always exist — the auth middleware verified it
@@ -49,7 +51,8 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
         withdrawalsEnabled: appConfig.WITHDRAWALS_ENABLED,
         depositAddress: appConfig.DEPOSIT_ADDRESS,
         isAdmin: false,
-        activeGameId: activeGame,  // tableId/sngId if user is in a running game, else null
+        activeGameId: activeGame,            // tableId/sngId if user is in a running poker game, else null
+        activeChessMatchId: activeChessMatchId,  // matchId if user is in a running chess match, else null
       }
     },
   )

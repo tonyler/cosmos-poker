@@ -4,7 +4,7 @@ const CHIPS = [
   { top: '#f1f5f9', edge: '#94a3b8', stripe: '#475569' }, // < 25  (ivory)
   { top: '#ef4444', edge: '#991b1b', stripe: '#fee2e2' }, // < 100 (crimson)
   { top: '#10b981', edge: '#065f46', stripe: '#d1fae5' }, // < 500 (emerald)
-  { top: '#8b5cf6', edge: '#4c1d95', stripe: '#ede9fe' }, // < 2500 (violet)
+  { top: '#2b5f8a', edge: '#183a57', stripe: '#dbeafe' }, // < 2500 (royal blue)
   { top: '#f59e0b', edge: '#92400e', stripe: '#fef3c7' }, // 2500+ (gold)
 ] as const
 

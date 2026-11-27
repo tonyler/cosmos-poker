@@ -7,7 +7,6 @@ import { CommunityCards } from '../src/components/table/CommunityCards.js'
 import { Pot } from '../src/components/table/MotionLayer.js'
 import { emptyCue } from '../src/components/table/director.js'
 import { makeGeometry, seatPercents } from '../src/components/table/geometry.js'
-import { getDisplayedPotTotal } from '../src/lib/pot.js'
 import type { ClientView, ClientPlayerView } from '../src/types.js'
 
 // Helper to check no ATOM branding text in rendered output
@@ -196,7 +195,9 @@ describe('Table components - no ATOM branding', () => {
       potTotal: 750,
     })
 
-    expect(getDisplayedPotTotal(view)).toBe(750)
+    const geo = makeGeometry(390, 640, seatPercents(view.players, view.myUserId), view.players.length, view.myUserId)
+    const { getByTestId } = render(<Pot view={view} cue={emptyCue()} geo={geo} />)
+    expect(getByTestId('pot')).toHaveTextContent('750')
   })
 
   it('Seat with stack 1500 does not render ATOM text', () => {

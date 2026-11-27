@@ -34,6 +34,7 @@ function buildGatewayCallback(mgmtUrl: string): OnSngStarted | undefined {
 }
 
 import { withdrawalRoutes } from './routes/withdrawals.js'
+import { chessRoutes } from './routes/chess.js'
 import type { Config } from './config.js'
 
 export interface AppExtras {
@@ -139,6 +140,9 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
     maxPendingPerUser: config.MAX_PENDING_PER_USER,
     enabled: config.WITHDRAWALS_ENABLED,
     maxSolvencyAgeMs: config.SOLVENCY_INTERVAL_MS * 2,
+  })
+  await fastify.register(chessRoutes, {
+    pool: sngPool,
   })
 
   // Public lobbies must never accumulate empty 0/N tables. This also covers

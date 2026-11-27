@@ -33,7 +33,7 @@ export function CommunityCards({ cards, handNumber, revealedHands, winnerIds, de
         return (
           <div key={i} style={{ position: 'relative', width: W, height: H }}>
             {/* An empty place on the felt, not a face-down card */}
-            <div style={{ position: 'absolute', inset: 0, borderRadius: CARD_RADIUS, border: '1px solid rgba(167,139,250,0.16)', background: 'rgba(255,255,255,0.025)' }} />
+            <div style={{ position: 'absolute', inset: 0, borderRadius: CARD_RADIUS, border: '1px solid rgba(229,185,76,0.22)', background: 'rgba(255,255,255,0.03)' }} />
             <AnimatePresence>
               {card && (
                 <motion.div

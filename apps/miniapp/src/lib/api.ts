@@ -22,7 +22,7 @@ const HTTP_FRIENDLY: Record<number, string> = {
   503: 'Service temporarily unavailable. Please try again.',
 }
 
-async function req<T>(path: string, opts: RequestInit & { token?: string } = {}): Promise<T> {
+export async function req<T>(path: string, opts: RequestInit & { token?: string } = {}): Promise<T> {
   const { token, ...fetchOpts } = opts
   const headers: Record<string, string> = {}
   if (fetchOpts.body) headers['Content-Type'] = 'application/json'

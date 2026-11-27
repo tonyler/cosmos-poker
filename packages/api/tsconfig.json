@@ -11,6 +11,8 @@
     "paths": {
       "@poker/ledger": ["../ledger/src/index.ts"],
       "@poker/auth": ["../auth/src/index.ts"],
+      "@poker/chess": ["../chess/src/index.ts"],
+      "@poker/chess-match": ["../chess-match/src/index.ts"],
       "@poker/sng": ["../sng/src/index.ts"],
       "@poker/chain": ["../chain/src/index.ts"]
     }
