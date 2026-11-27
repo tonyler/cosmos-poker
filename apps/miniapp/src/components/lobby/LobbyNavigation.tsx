@@ -25,7 +25,6 @@ export function LobbyNavigation<Tab extends string>({ tabs, tab, onSelect, creat
       justifyContent: 'space-between',
       gap: 10,
       padding: '0 16px 12px',
-      borderBottom: `1px solid ${T.borderRow}`,
       flexShrink: 0,
     }}>
       <div role="tablist" style={{
