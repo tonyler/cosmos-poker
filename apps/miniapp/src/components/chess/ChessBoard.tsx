@@ -173,7 +173,7 @@ export function ChessBoard({ view, flat, onMove, disabled }: {
                     <div style={{
                       width: '30%', height: '30%',
                       borderRadius: '50%',
-                      background: 'rgba(167, 139, 250, 0.68)',
+                      background: isLight ? 'rgba(30, 20, 80, 0.50)' : 'rgba(167, 139, 250, 0.72)',
                       pointerEvents: 'none',
                     }} />
                   )}
@@ -183,7 +183,7 @@ export function ChessBoard({ view, flat, onMove, disabled }: {
                     <div style={{
                       position: 'absolute', inset: '3px',
                       borderRadius: '50%',
-                      border: '3px solid rgba(167, 139, 250, 0.72)',
+                      border: `3px solid ${isLight ? 'rgba(30, 20, 80, 0.55)' : 'rgba(167, 139, 250, 0.80)'}`,
                       pointerEvents: 'none',
                     }} />
                   )}
