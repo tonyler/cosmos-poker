@@ -34,9 +34,21 @@ function MatchRow({ match, mine, busy, onJoin }: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      padding: '12px 14px',
+      padding: '13px 13px 13px 16px',
       gap: 10,
+      position: 'relative',
+      overflow: 'hidden',
+      background: isFree
+        ? `linear-gradient(135deg, rgba(16, 185, 129, 0.07) 0%, ${T.cardBg} 42%)`
+        : `linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0%, ${T.cardBg} 42%)`,
+      borderColor: isFree ? 'rgba(52, 211, 153, 0.16)' : 'rgba(245, 158, 11, 0.18)',
     }}>
+      <div aria-hidden style={{
+        position: 'absolute', left: 0, top: 10, bottom: 10, width: 3,
+        borderRadius: '0 3px 3px 0',
+        background: isFree ? T.textGreen : T.textAmber,
+        boxShadow: isFree ? '0 0 10px rgba(52,211,153,0.45)' : '0 0 10px rgba(245,158,11,0.45)',
+      }} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         <div style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 700, color: T.textPrimary }}>
           {tc} · {isFree ? 'Free' : `${formatAtom(String(entry))} ATOM`}
@@ -178,18 +190,22 @@ export function ChessLobby() {
           {!loading && !loadError && matches.length === 0 && (
             <div style={{
               ...card,
+              marginTop: 12,
+              padding: '32px 20px',
               alignItems: 'center',
               textAlign: 'center',
-              padding: '28px 20px',
-              gap: 8,
-              background: `radial-gradient(ellipse at 50% 0%, rgba(22, 97, 77, 0.18) 0%, ${T.cardBg} 70%)`,
+              gap: 12,
+              background: `radial-gradient(ellipse at 50% 0%, rgba(22, 97, 77, 0.22) 0%, ${T.cardBg} 70%)`,
+              borderColor: 'rgba(245, 158, 11, 0.16)',
             }}>
               <div style={{ fontSize: 28 }} aria-hidden>♟</div>
-              <div style={{ fontFamily: T.syne, fontSize: 17, fontWeight: 700, color: T.textPrimary }}>
-                No open matches
-              </div>
-              <div style={{ fontFamily: T.sans, fontSize: 13, color: T.textMuted }}>
-                Open a free match with a bot or wait for another player to join.
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ fontFamily: T.syne, fontSize: 17, fontWeight: 700, color: T.textPrimary, letterSpacing: '-0.01em' }}>
+                  No open matches
+                </div>
+                <div style={{ fontFamily: T.sans, fontSize: 13, color: T.textMuted, maxWidth: 260, lineHeight: 1.45 }}>
+                  Open a free match with a bot or wait for another player to join.
+                </div>
               </div>
               <Button onClick={toggleCreate} style={{ width: 'auto', minWidth: 164, marginTop: 4, padding: '0 22px' }}>Create a table</Button>
             </div>
