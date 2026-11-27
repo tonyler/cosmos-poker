@@ -1,4 +1,4 @@
-// Shared building blocks — Midnight Felt tactile components.
+// Shared building blocks — Emerald Felt & Gold poker room components.
 import type { CSSProperties, ReactNode } from 'react'
 import { T } from '../../lib/tokens.js'
 import { formatAtom } from '../../lib/atoms.js'
@@ -8,11 +8,11 @@ type Variant = 'primary' | 'secondary' | 'danger'
 
 const VARIANT: Record<Variant, CSSProperties> = {
   primary: {
-    background: `linear-gradient(180deg, #8b5cf6 0%, ${T.purple} 100%)`,
+    background: `linear-gradient(180deg, #c4b5fd 0%, ${T.purple} 100%)`,
     border: 'none',
     borderBottom: `3px solid ${T.purpleEdge}`,
-    boxShadow: `inset 0 1px 0 ${T.highlightEdge}, 0 4px 14px rgba(124, 58, 237, 0.28)`,
-    color: T.textPrimary,
+    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.45), 0 4px 14px rgba(0, 0, 0, 0.32)`,
+    color: '#0a0b1a',
   },
   secondary: {
     background: T.rowBg,
@@ -184,7 +184,7 @@ export function Screen({ title, onBack, right, children }: {
       height: '100%',
       display: 'flex',
       flexDirection: 'column',
-      background: `radial-gradient(ellipse at 50% -10%, rgba(22, 97, 77, 0.34) 0%, ${T.base} 56%)`,
+      background: `radial-gradient(ellipse 90% 44% at 50% -10%, rgba(80, 60, 160, 0.36) 0%, ${T.base} 56%, ${T.roomVoid} 100%)`,
       overflow: 'hidden',
     }}>
       {(title || onBack || right) && (
@@ -228,10 +228,10 @@ export function Screen({ title, onBack, right, children }: {
             <div style={{
               fontFamily: T.syne,
               fontSize: 20,
-              fontWeight: 800,
+              fontWeight: 700,
               color: T.textPrimary,
-              paddingLeft: onBack ? 4 : 4,
-              letterSpacing: '-0.02em',
+              paddingLeft: 4,
+              letterSpacing: '-0.025em',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',

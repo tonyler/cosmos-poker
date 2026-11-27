@@ -6,16 +6,17 @@
   min-height: 44px;
   gap: 9px;
   padding: 0 13px 0 8px;
-  border: 1px solid #716b99;
+  border: 1px solid rgba(229, 185, 76, 0.50);
   border-radius: 12px;
   background:
-    radial-gradient(ellipse at 15% 0%, #62568f 0%, transparent 66%),
-    linear-gradient(115deg, #353151, #24243e 74%);
+    radial-gradient(ellipse at 15% 0%, rgba(229, 185, 76, 0.22) 0%, transparent 66%),
+    linear-gradient(125deg, #1a1b3a, #0d0e24 74%);
   box-shadow:
-    inset 0 1px 0 #e4dcff38,
-    inset 0 -2px 0 #1614259c,
-    0 3px 10px #15112e80;
-  color: #faf8ff;
+    inset 0 1px 0 rgba(255, 245, 224, 0.22),
+    inset 0 -2px 0 rgba(6, 14, 7, 0.65),
+    0 4px 12px rgba(0, 0, 0, 0.45);
+  color: #ffffff;
+  font-family: "Epilogue", system-ui, sans-serif;
   font-size: 14px;
   font-weight: 700;
   white-space: nowrap;
@@ -34,27 +35,27 @@
   flex: none;
   width: 28px;
   height: 28px;
-  border: 1px solid #aaa2cf9c;
+  border: 1px solid rgba(229, 185, 76, 0.55);
   border-radius: 50%;
-  box-shadow: 0 1px 5px #161425a8;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.6);
 }
 
 .atom-deposit__arrow {
   flex: none;
-  color: #cfc6f5;
+  color: #f5d276;
   font-size: 16px;
   line-height: 1;
 }
 
 @media (hover: hover) {
   .atom-deposit:hover:not(:disabled) {
-    border-color: #b0a6dc;
-    box-shadow: inset 0 1px 0 #fff4, 0 3px 14px #7362b34d;
+    border-color: #f5d276;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 4px 16px rgba(229, 185, 76, 0.24);
   }
 }
 
 .atom-deposit:focus-visible {
-  outline: 2px solid #d6cdff;
+  outline: 2px solid #a78bfa;
   outline-offset: 3px;
 }
 

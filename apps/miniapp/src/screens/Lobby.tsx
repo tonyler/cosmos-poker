@@ -5,24 +5,22 @@ import { formatAtom } from '../lib/atoms.js'
 import { AtomLogo } from '../components/ui/AtomLogo.js'
 import { DepositButton } from '../components/ui/DepositButton.js'
 import { Atom, Button, Field, Segmented, card, inputStyle } from '../components/ui/kit.js'
+import { BuyInField, TableCreateForm } from '../components/lobby/TableCreateForm.js'
+import { LobbyNavigation, lobbyContentStyle } from '../components/lobby/LobbyNavigation.js'
+import { ChessLobby } from '../components/chess/ChessLobby.js'
 import type { SngInfo } from '../types.js'
 import { T } from '../lib/tokens.js'
 import { formatStart } from '../lib/format.js'
 
+type LobbyGame = 'poker' | 'chess'
+
 const SEATS = [4, 5, 6].map((n) => ({ value: n, label: String(n) }))
-const BUYIN_PRESETS = [
-  { value: '0', label: 'Free' },
-  { value: '0.01', label: '0.01' },
-  { value: '0.1', label: '0.1' },
-  { value: '1', label: '1 ATOM' },
-]
 type Stakes = 'all' | 'free' | 'atom'
 const STAKES: { value: Stakes; label: string }[] = [
   { value: 'all', label: 'All stakes' },
   { value: 'free', label: 'Free' },
   { value: 'atom', label: 'ATOM' },
 ]
-const isZero = (atom: string) => /^0(?:\.0{1,6})?$/.test(atom.trim())
 const entryCost = (sng: SngInfo) => BigInt(sng.buyIn) + BigInt(sng.fee)
 
 /** Minimalist fanned Ace-King card mark in brushed brass & ivory for the empty lounge card. */
@@ -35,46 +33,11 @@ function CardsEmblem() {
         <path d="M19 22c-2.6 2.8-4.2 4.3-4.2 5.8a2.3 2.3 0 0 0 3.7 1.8c-.2 1-.6 1.7-1.2 2.2h3.4c-.6-.5-1-1.2-1.2-2.2a2.3 2.3 0 0 0 3.7-1.8c0-1.5-1.6-3-4.2-5.8Z" fill="#fcd34d" opacity="0.88" />
       </g>
       <g transform="rotate(9 36 28)">
-        <rect x="26" y="6" width="24" height="33" rx="4.5" fill="rgba(19,17,42,0.92)" stroke="rgba(167,139,250,0.48)" strokeWidth="1.2" />
-        <text x="31" y="17" fill="#f8fafc" fontSize="9" fontWeight="700" fontFamily="DM Mono, monospace">K</text>
-        <path d="M38 22.5 42 27l-4 4.5-4-4.5 4-4.5Z" fill="#34d399" opacity="0.9" />
+        <rect x="26" y="6" width="24" height="33" rx="4.5" fill="#111226" stroke="rgba(167,139,250,0.48)" strokeWidth="1.2" />
+        <text x="31" y="17" fill="#ffffff" fontSize="9" fontWeight="700" fontFamily="JetBrains Mono, monospace">K</text>
+        <path d="M38 22.5 42 27l-4 4.5-4-4.5 4-4.5Z" fill="#a78bfa" opacity="0.92" />
       </g>
     </svg>
-  )
-}
-
-function BuyInPresets({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const trimmed = value.trim()
-  return (
-    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
-      {BUYIN_PRESETS.map((p) => {
-        const active = trimmed === p.value || (p.value === '0' && isZero(trimmed))
-        return (
-          <button
-            key={p.value}
-            type="button"
-            className="tactile-btn"
-            onClick={() => onChange(p.value)}
-            style={{
-              minHeight: 32,
-              padding: '0 10px',
-              borderRadius: 8,
-              border: `1px solid ${active ? (p.value === '0' ? 'rgba(52,211,153,0.45)' : T.borderBrass) : T.border}`,
-              background: active ? (p.value === '0' ? T.bgGreen : T.bgAmber) : T.rowBg,
-              color: active ? (p.value === '0' ? T.textGreen : T.textAmberBright) : T.textMuted,
-              fontFamily: p.value === '0' ? T.sans : T.mono,
-              fontVariantNumeric: 'tabular-nums',
-              fontSize: 12,
-              fontWeight: 700,
-              cursor: 'pointer',
-              WebkitTapHighlightColor: 'transparent',
-            }}
-          >
-            {p.label}
-          </button>
-        )
-      })}
-    </div>
   )
 }
 
@@ -84,31 +47,6 @@ function defaultStart(): string {
   date.setMinutes(Math.ceil(date.getMinutes() / 15) * 15, 0, 0)
   date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
   return date.toISOString().slice(0, 16)
-}
-
-function AtomInput({ value, onChange, ariaLabel }: { value: string; onChange: (v: string) => void; ariaLabel: string }) {
-  return (
-    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-      <input
-        aria-label={ariaLabel}
-        inputMode="decimal"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        style={{ ...inputStyle, paddingRight: 64 }}
-      />
-      <span style={{
-        position: 'absolute',
-        right: 12,
-        fontFamily: T.mono,
-        fontSize: 12,
-        fontWeight: 600,
-        color: T.textAmber,
-        pointerEvents: 'none',
-      }}>
-        ATOM
-      </span>
-    </div>
-  )
 }
 
 /** Compact right-aligned action for single-row lobby tiles. */
@@ -386,69 +324,22 @@ function Empty({ title, subtitle, actionLabel, onAction }: { title: string; subt
   )
 }
 
-function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        minHeight: 44,
-        padding: '0 12px',
-        borderRadius: 12,
-        background: T.rowBg,
-        border: `1px solid ${T.border}`,
-        color: T.textSecondary,
-        fontFamily: T.sans,
-        fontSize: 14,
-        fontWeight: 600,
-        cursor: 'pointer',
-        WebkitTapHighlightColor: 'transparent',
-      }}
-    >
-      <span>{label}</span>
-      <span style={{
-        width: 42,
-        height: 24,
-        borderRadius: 999,
-        padding: 2,
-        background: checked ? T.purple : 'rgba(255,255,255,0.14)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: checked ? 'flex-end' : 'flex-start',
-        transition: 'background 0.15s ease',
-      }}>
-        <span style={{ width: 20, height: 20, borderRadius: '50%', background: T.textPrimary, boxShadow: '0 1px 4px rgba(0,0,0,0.4)' }} />
-      </span>
-    </button>
-  )
-}
-
 function CreateTable({ loading, onCreate }: { loading: boolean; onCreate: (buyInAtom: string, addBots: boolean, maxPlayers: number) => void }) {
   const [buyIn, setBuyIn] = useState('0')
   const [bots, setBots] = useState(true)
   const [players, setPlayers] = useState(6)
-  const free = isZero(buyIn)
   return (
-    <div style={{ ...card, borderColor: 'rgba(245, 158, 11, 0.16)' }}>
-      <div className="create-fields">
-        <Field label="Buy-in">
-          <AtomInput ariaLabel="Buy-in in ATOM" value={buyIn} onChange={setBuyIn} />
-          <BuyInPresets value={buyIn} onChange={setBuyIn} />
-        </Field>
-        <Field label="Players">
-          <Segmented options={SEATS} value={players} onChange={setPlayers} mono />
-        </Field>
-      </div>
-      {free && <Toggle label="Add bots" checked={bots} onChange={setBots} />}
-      <div className="menu-action">
-        <Button disabled={loading} onClick={() => onCreate(buyIn.trim(), free && bots, players)}>Create table</Button>
-      </div>
-    </div>
+    <TableCreateForm
+      buyIn={buyIn}
+      setBuyIn={setBuyIn}
+      bot={{ label: 'Add bots', checked: bots, onChange: setBots }}
+      loading={loading}
+      onCreate={(amount, addBots) => onCreate(amount, addBots, players)}
+    >
+      <Field label="Players">
+        <Segmented options={SEATS} value={players} onChange={setPlayers} mono />
+      </Field>
+    </TableCreateForm>
   )
 }
 
@@ -466,10 +357,7 @@ function CreateTournament({ loading, onCreate }: { loading: boolean; onCreate: (
   return (
     <div style={{ ...card, borderColor: 'rgba(245, 158, 11, 0.16)' }}>
       <div className="create-fields create-fields-tournament">
-        <Field label="Buy-in">
-          <AtomInput ariaLabel="Buy-in in ATOM" value={buyIn} onChange={setBuyIn} />
-          <BuyInPresets value={buyIn} onChange={setBuyIn} />
-        </Field>
+        <BuyInField value={buyIn} onChange={setBuyIn} />
         <Field label="Starts">
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
             <input aria-label="Date" type="date" value={startsAt.slice(0, 10)} onChange={(e) => setStartsAt(e.target.value + 'T' + startsAt.slice(11, 16))} style={inputStyle} />
@@ -492,6 +380,8 @@ export function Lobby() {
   const tab = useStore((s) => s.lobbyTab)
   const setTab = useStore((s) => s.setLobbyTab)
   const showToast = useStore((s) => s.showToast)
+  const lobbyGame = useStore(s => s.lobbyGame)
+  const setLobbyGame = useStore(s => s.setLobbyGame)
 
   const [sngs, setSngs] = useState<SngInfo[] | null>(null)
   const [listFailed, setListFailed] = useState(false)
@@ -593,7 +483,7 @@ export function Lobby() {
             width: 34,
             height: 34,
             borderRadius: 10,
-            background: `linear-gradient(145deg, rgba(245, 158, 11, 0.20) 0%, rgba(19, 17, 42, 0.92) 100%)`,
+            background: `linear-gradient(145deg, rgba(229, 185, 76, 0.22) 0%, rgba(16, 36, 18, 0.94) 100%)`,
             border: `1px solid ${T.borderBrass}`,
             boxShadow: `inset 0 1px 0 ${T.highlightEdge}, 0 4px 12px rgba(0, 0, 0, 0.45)`,
             display: 'flex',
@@ -605,7 +495,7 @@ export function Lobby() {
           </div>
           <div className="lobby-brand-wordmark" style={{
             fontFamily: T.syne,
-            fontWeight: 800,
+            fontWeight: 700,
             whiteSpace: 'nowrap',
           }}>
             <span className="lobby-brand-atom" style={{ color: T.textAmberBright }}>ATOM</span>
@@ -626,7 +516,7 @@ export function Lobby() {
                   display: 'flex',
                   alignItems: 'center',
                   gap: 7,
-                  background: `linear-gradient(180deg, rgba(245, 158, 11, 0.18) 0%, rgba(245, 158, 11, 0.08) 100%)`,
+                  background: `linear-gradient(180deg, rgba(229, 185, 76, 0.18) 0%, rgba(229, 185, 76, 0.08) 100%)`,
                   border: `1px solid ${T.borderBrass}`,
                   boxShadow: `inset 0 1px 0 ${T.highlightEdge}, 0 4px 12px rgba(0, 0, 0, 0.35)`,
                   borderRadius: 999,
@@ -660,7 +550,7 @@ export function Lobby() {
                 justifyContent: 'center',
                 background: me.customPhoto
                   ? 'transparent'
-                  : 'linear-gradient(145deg, rgba(39, 35, 71, 0.9) 0%, rgba(19, 17, 42, 0.95) 100%)',
+                  : 'linear-gradient(145deg, rgba(31, 61, 35, 0.92) 0%, rgba(15, 31, 16, 0.96) 100%)',
                 border: `1px solid ${me.displayName || me.customPhoto ? T.borderBrass : T.border}`,
                 boxShadow: `inset 0 1px 0 ${T.highlightEdge}`,
                 borderRadius: 12,
@@ -686,111 +576,63 @@ export function Lobby() {
         )}
       </div>
 
-      {/* Lounge navigation bar: segmented Games | Tournaments + tactile + New */}
+      {/* Game switcher: Poker | Chess */}
       <div className="lobby-measure" style={{
         display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 10,
-        padding: '0 16px 12px',
+        gap: 0,
+        paddingInline: 16,
+        paddingBottom: 10,
         borderBottom: `1px solid ${T.borderRow}`,
         flexShrink: 0,
       }}>
-        <div role="tablist" style={{
-          display: 'flex',
-          gap: 4,
-          padding: 4,
-          borderRadius: 13,
-          background: T.rowBg,
-          border: `1px solid ${T.border}`,
-        }}>
-          {([
-            { value: 'games', label: 'Games', count: tables.length },
-            { value: 'tournaments', label: 'Tournaments', count: tournaments.length },
-          ] as const).map(({ value, label, count }) => {
-            const on = tab === value
-            return (
-              <button
-                key={value}
-                role="tab"
-                aria-selected={on}
-                onClick={() => setTab(value)}
-                style={{
-                  minHeight: 36,
-                  padding: '0 13px',
-                  borderRadius: 9,
-                  border: on ? `1px solid ${T.borderStrong}` : '1px solid transparent',
-                  background: on ? T.bgPurple : 'transparent',
-                  boxShadow: on ? `inset 0 1px 0 ${T.highlightEdge}` : 'none',
-                  color: on ? T.textPrimary : T.textMuted,
-                  fontFamily: T.sans,
-                  fontSize: 13,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  WebkitTapHighlightColor: 'transparent',
-                }}
-              >
-                <span>{label}</span>
-                {count > 0 && (
-                  <span style={{
-                    fontFamily: T.mono,
-                    fontVariantNumeric: 'tabular-nums',
-                    fontSize: 11,
-                    fontWeight: 600,
-                    padding: '1px 6px',
-                    borderRadius: 999,
-                    background: on ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.06)',
-                    color: on ? T.textPrimary : T.textMuted,
-                  }}>
-                    {count}
-                  </span>
-                )}
-              </button>
-            )
-          })}
-        </div>
-
-        <button
-          className="tactile-btn"
-          role="tab"
-          aria-selected={tab === 'create'}
-          onClick={() => (tab === 'create' ? setTab(createKind === 'tournament' ? 'tournaments' : 'games') : openCreate())}
-          style={{
-            minHeight: 44,
-            padding: '0 16px',
-            borderRadius: 12,
-            border: tab === 'create' ? `1px solid ${T.borderStrong}` : `1px solid ${T.borderBrass}`,
-            borderBottom: tab === 'create' ? `1px solid ${T.borderStrong}` : `3px solid ${T.amberEdge}`,
-            background: tab === 'create'
-              ? T.bgPurple
-              : `linear-gradient(180deg, rgba(245, 158, 11, 0.22) 0%, rgba(245, 158, 11, 0.11) 100%)`,
-            boxShadow: `inset 0 1px 0 ${T.highlightEdge}`,
-            color: tab === 'create' ? T.textPrimary : T.textAmberBright,
-            fontFamily: T.sans,
-            fontSize: 13,
-            fontWeight: 700,
-            cursor: 'pointer',
-            flexShrink: 0,
-            WebkitTapHighlightColor: 'transparent',
-          }}
-        >
-          {tab === 'create' ? 'Close' : '+ New'}
-        </button>
+        {(['poker', 'chess'] as LobbyGame[]).map((game) => {
+          const on = lobbyGame === game
+          return (
+            <button
+              key={game}
+              aria-pressed={on}
+              onClick={() => setLobbyGame(game)}
+              style={{
+                flex: 1,
+                minHeight: 36,
+                borderRadius: 0,
+                border: 'none',
+                borderBottom: on ? `2px solid ${T.textAmberBright}` : `2px solid transparent`,
+                background: 'transparent',
+                color: on ? T.textAmberBright : T.textMuted,
+                fontFamily: T.sans,
+                fontSize: 14,
+                fontWeight: 700,
+                letterSpacing: '0.03em',
+                textTransform: 'uppercase',
+                cursor: 'pointer',
+                WebkitTapHighlightColor: 'transparent',
+                transition: 'color 0.15s, border-color 0.15s',
+              }}
+            >
+              {game}
+            </button>
+          )
+        })}
       </div>
 
+      {/* Chess lobby */}
+      {lobbyGame === 'chess' && <ChessLobby />}
+
+      {lobbyGame === 'poker' && <>
+      <LobbyNavigation
+        tabs={[
+          { value: 'games', label: 'Games', count: tables.length },
+          { value: 'tournaments', label: 'Tournaments', count: tournaments.length },
+        ]}
+        tab={tab}
+        onSelect={setTab}
+        creating={tab === 'create'}
+        onToggleCreate={() => (tab === 'create' ? setTab(createKind === 'tournament' ? 'tournaments' : 'games') : openCreate())}
+      />
+
       {/* Main list / create panel */}
-      <div className="lobby-measure" style={{
-        flex: 1,
-        overflowY: 'auto',
-        padding: '14px 16px',
-        paddingBottom: 'max(24px, calc(env(safe-area-inset-bottom) + 16px))',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 12,
-      }}>
+      <div className="lobby-measure" style={lobbyContentStyle}>
         {tab !== 'create' && (
           <>
             {entries.length > 0 && (
@@ -848,6 +690,7 @@ export function Lobby() {
           </div>
         )}
       </div>
+      </>}
     </div>
   )
 }

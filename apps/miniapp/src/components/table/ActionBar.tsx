@@ -131,8 +131,8 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
             borderLeft: 'none',
             borderRight: 'none',
             borderBottom: `3px solid ${T.purpleEdge}`,
-            background: `linear-gradient(180deg, #8b5cf6 0%, ${T.purple} 100%)`,
-            color: T.textPrimary,
+            background: `linear-gradient(180deg, #c4b5fd 0%, ${T.purple} 100%)`,
+            color: '#0a0b1a',
             fontSize: 14,
             fontFamily: T.sans,
             fontWeight: 700,
@@ -331,10 +331,10 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
                 borderTop: 'none',
                 borderLeft: 'none',
                 borderRight: 'none',
-                borderBottom: `3px solid ${T.purpleEdge}`,
-                background: `linear-gradient(180deg, #8b5cf6 0%, ${T.purple} 100%)`,
-                boxShadow: `inset 0 1px 0 ${T.highlightEdge}, 0 4px 14px rgba(124, 58, 237, 0.32)`,
-                color: T.textPrimary,
+                borderBottom: `3px solid ${T.amberEdge}`,
+                background: `linear-gradient(180deg, #f0c75e 0%, ${T.amber} 100%)`,
+                boxShadow: `inset 0 1px 0 rgba(255,255,255,0.35), 0 4px 14px rgba(0, 0, 0, 0.36)`,
+                color: T.amberText,
                 fontSize: 14,
                 fontFamily: T.sans,
                 fontWeight: 700,
@@ -409,14 +409,14 @@ function actionLabel(action: ActionType, minAmount?: number): string {
 function actionStyle(action: ActionType): { bg: string; edge: string; color: string } {
   switch (action) {
     case 'fold':
-      return { bg: `linear-gradient(180deg, #ef4444 0%, ${T.red} 100%)`, edge: T.redEdge, color: T.textPrimary }
+      return { bg: `linear-gradient(180deg, #c43d38 0%, ${T.red} 100%)`, edge: T.redEdge, color: T.textPrimary }
     case 'check':
     case 'call':
-      return { bg: `linear-gradient(180deg, #10b981 0%, ${T.green} 100%)`, edge: T.greenEdge, color: T.textPrimary }
+      return { bg: `linear-gradient(180deg, #248255 0%, ${T.green} 100%)`, edge: T.greenEdge, color: T.textPrimary }
     case 'bet':
     case 'raise':
-      return { bg: `linear-gradient(180deg, #8b5cf6 0%, ${T.purple} 100%)`, edge: T.purpleEdge, color: T.textPrimary }
+      return { bg: `linear-gradient(180deg, #eec45a 0%, ${T.amber} 100%)`, edge: T.amberEdge, color: T.amberText }
     case 'allin':
-      return { bg: `linear-gradient(180deg, #fbbf24 0%, ${T.amber} 100%)`, edge: T.amberEdge, color: T.amberText }
+      return { bg: `linear-gradient(180deg, #c4b5fd 0%, ${T.purple} 100%)`, edge: T.purpleEdge, color: '#0a0b1a' }
   }
 }
