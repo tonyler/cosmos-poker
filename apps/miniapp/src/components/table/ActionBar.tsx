@@ -375,12 +375,15 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
                 background: st.bg,
                 boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.22), 0 4px 12px rgba(0,0,0,0.35)',
                 color: st.color,
-                fontSize: 14,
+                fontSize: 'var(--action-btn-fs, 14px)',
                 fontFamily: T.sans,
                 fontVariantNumeric: 'tabular-nums',
                 fontWeight: 700,
                 cursor: 'pointer',
                 WebkitTapHighlightColor: 'transparent',
+                overflow: 'hidden',
+                whiteSpace: 'nowrap',
+                textOverflow: 'ellipsis',
               }}
             >
               {label}

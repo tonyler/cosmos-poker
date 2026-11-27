@@ -269,3 +269,10 @@
     display: none;
   }
 }
+
+@media (max-width: 390px) {
+  /* Shrink action button font on very narrow screens so "Call 1,500" fits */
+  [data-testid="action-bar"] {
+    --action-btn-fs: 13px;
+  }
+}

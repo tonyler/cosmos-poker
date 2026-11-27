@@ -63,6 +63,7 @@ export function WaitingRoom() {
   const reduce = useReducedMotion()
 
   const [sng, setSng] = useState<SngInfo | null>(null)
+  const [loadError, setLoadError] = useState(false)
   const [busy, setBusy] = useState(false)
   const requestVersionRef = useRef(0)
 
@@ -71,6 +72,7 @@ export function WaitingRoom() {
     try {
       const data = await api.sng(token, sngId)
       if (requestVersion !== requestVersionRef.current) return
+      setLoadError(false)
       setSng(data)
 
       const tableId = data.startsAt ? data.myTableId : data.status === 'running' && data.myRegistered ? sngId : null
@@ -84,7 +86,7 @@ export function WaitingRoom() {
         setScreen('lobby')
       }
     } catch {
-      // next poll retries
+      if (requestVersion === requestVersionRef.current) setLoadError(true)
     }
   }, [token, sngId, setScreen, showToast])
 
@@ -152,6 +154,17 @@ export function WaitingRoom() {
 
   return (
     <Screen onBack={back} title={title(sng)}>
+      {!sng && loadError && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-start' }}>
+          <span role="status" style={{ color: T.textMuted, fontFamily: T.sans, fontSize: 14 }}>
+            Couldn't load game info.
+          </span>
+          <Button variant="secondary" onClick={() => void fetchSng()} style={{ width: 'auto' }}>Retry</Button>
+        </div>
+      )}
+      {!sng && !loadError && (
+        <span role="status" style={{ color: T.textMuted, fontFamily: T.sans, fontSize: 14 }}>Loading…</span>
+      )}
       {sng && (
         <div className="waiting-details">
           {/* Prize pool hero card for paid games (exact, unanimated ATOM) */}

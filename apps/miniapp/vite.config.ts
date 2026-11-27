@@ -11,4 +11,15 @@ export default defineConfig(({ mode }) => ({
     'import.meta.env.VITE_WS_URL': JSON.stringify('wss://tonyler.is-not-a.dev/poker/ws'),
     'import.meta.env.VITE_API_BASE': JSON.stringify('/poker'),
   } : {},
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          // ponytail: separate vendor chunks → browser caches them independently and parses in parallel
+          'vendor-react': ['react', 'react-dom'],
+          'vendor-motion': ['framer-motion'],
+        },
+      },
+    },
+  },
 }))

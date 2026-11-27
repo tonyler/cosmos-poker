@@ -140,7 +140,22 @@ export interface GameHistoryItem {
   payoutUatom: string | null
 }
 
-export type Screen = 'lobby' | 'waiting' | 'table' | 'result' | 'wallet' | 'settings'
+export type Screen = 'lobby' | 'waiting' | 'table' | 'result' | 'wallet' | 'settings' | 'hand-history'
+
+export interface HandHistoryEvent {
+  seq: number
+  type: string
+  userId?: string
+  payload: Record<string, unknown>
+  at: number
+}
+
+export interface HandHistoryResponse {
+  tableId: string
+  sngId: string
+  placements: { userId: string; place: number }[]
+  events: HandHistoryEvent[]
+}
 export type WsStatus = 'connecting' | 'connected' | 'disconnected' | 'reconnecting'
 
 export interface WsEvent {

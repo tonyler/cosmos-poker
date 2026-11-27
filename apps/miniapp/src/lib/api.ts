@@ -1,4 +1,4 @@
-import type { MeResponse, SngInfo, WithdrawalRow, GameHistoryItem, LedgerEntry } from '../types.js'
+import type { MeResponse, SngInfo, WithdrawalRow, GameHistoryItem, LedgerEntry, HandHistoryResponse } from '../types.js'
 
 const BASE = import.meta.env.VITE_API_BASE ?? ''
 
@@ -27,7 +27,12 @@ async function req<T>(path: string, opts: RequestInit & { token?: string } = {})
   const headers: Record<string, string> = {}
   if (fetchOpts.body) headers['Content-Type'] = 'application/json'
   if (token) headers['Authorization'] = `Bearer ${token}`
-  const res = await fetch(`${BASE}${path}`, { ...fetchOpts, headers })
+  let res: Response
+  try {
+    res = await fetch(`${BASE}${path}`, { ...fetchOpts, headers })
+  } catch {
+    throw new ApiError('No internet connection. Check your network and try again.', 0)
+  }
   if (!res.ok) {
     const body = await res.json().catch(() => null) as { error?: string; code?: string } | null
     throw new ApiError(body?.error || HTTP_FRIENDLY[res.status] || 'Something went wrong. Please try again.', res.status, body?.code)
@@ -102,6 +107,9 @@ export const api = {
 
   gameHistory: (token: string) =>
     req<GameHistoryItem[]>('/api/game-history', { token }),
+
+  handHistory: (token: string, id: string) =>
+    req<HandHistoryResponse>(`/api/sngs/${id}/hand-history`, { token }),
 
   ledger: (token: string) =>
     req<{ entries: LedgerEntry[]; nextCursor: string | null }>('/api/ledger', { token }),

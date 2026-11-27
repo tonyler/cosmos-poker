@@ -35,6 +35,8 @@ export interface SngRouteOpts {
   freePlay?: boolean
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 function atomToUatom(value: unknown): bigint | null {
   if (typeof value !== 'string' || !/^\d+(?:\.\d{1,6})?$/.test(value)) return null
   const [whole, fraction = ''] = value.split('.')
@@ -240,6 +242,7 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { poo
     },
     async (request, reply) => {
       const { id } = request.params as { id: string }
+      if (!UUID.test(id)) return reply.status(404).send({ error: 'Not found' })
       const detail = await sng.getSng(pool, id)
       if (!detail) return reply.status(404).send({ error: 'Not found' })
       const info = toSngInfo(detail, request.user!.id)!
@@ -258,6 +261,7 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { poo
     },
     async (request, reply) => {
       const { id } = request.params as { id: string }
+      if (!UUID.test(id)) return reply.status(404).send({ error: 'Not found' })
       const userId = request.user!.id
       const detail = await sng.getSng(pool, id)
       if (!detail) return reply.status(404).send({ error: 'Not found' })
@@ -301,6 +305,7 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { poo
     },
     async (request, reply) => {
       const { id } = request.params as { id: string }
+      if (!UUID.test(id)) return reply.status(404).send({ error: 'Not found' })
       const userId = request.user!.id
 
       const { rows: [excluded] } = await pool.query<{ self_excluded_until: Date | null }>(
@@ -342,6 +347,7 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { poo
     },
     async (request, reply) => {
       const { id } = request.params as { id: string }
+      if (!UUID.test(id)) return reply.status(404).send({ error: 'Not found' })
       const userId = request.user!.id
       try {
         await sng.unregister(pool, id, userId)

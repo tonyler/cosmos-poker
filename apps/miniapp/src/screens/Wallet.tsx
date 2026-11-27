@@ -418,14 +418,28 @@ function History({ token, recentWithdrawal }: { token: string; recentWithdrawal:
   const [withdrawals, setWithdrawals] = useState<WithdrawalRow[]>([])
   const [games, setGames] = useState<GameHistoryItem[]>([])
   const [deposits, setDeposits] = useState<LedgerEntry[]>([])
+  const [loadError, setLoadError] = useState(false)
+  const loaded = useRef(false)
 
   useEffect(() => {
-    const load = () => {
-      api.withdrawals(token).then(setWithdrawals).catch(() => {})
-      api.gameHistory(token).then(setGames).catch(() => {})
-      api.ledger(token).then(r => setDeposits(r.entries.filter(e => e.type === 'deposit'))).catch(() => {})
+    const load = async () => {
+      const [wRes, gRes, lRes] = await Promise.allSettled([
+        api.withdrawals(token),
+        api.gameHistory(token),
+        api.ledger(token),
+      ])
+      if (wRes.status === 'fulfilled') setWithdrawals(wRes.value)
+      if (gRes.status === 'fulfilled') setGames(gRes.value)
+      if (lRes.status === 'fulfilled') setDeposits(lRes.value.entries.filter(e => e.type === 'deposit'))
+      const anyFulfilled = wRes.status === 'fulfilled' || gRes.status === 'fulfilled' || lRes.status === 'fulfilled'
+      if (anyFulfilled) {
+        loaded.current = true
+        setLoadError(false)
+      } else if (!loaded.current) {
+        setLoadError(true)
+      }
     }
-    load()
+    void load()
     const id = setInterval(load, 5000)
     return () => clearInterval(id)
   }, [token])
@@ -435,6 +449,9 @@ function History({ token, recentWithdrawal }: { token: string; recentWithdrawal:
     : withdrawals
 
   if (visibleWithdrawals.length === 0 && games.length === 0 && deposits.length === 0) {
+    if (loadError) {
+      return <div role="alert" style={{ color: T.textMuted, fontFamily: T.sans, fontSize: 14, textAlign: 'center', paddingTop: 32 }}>Couldn't load history. It will retry automatically.</div>
+    }
     return <div style={{ color: T.textDim, fontFamily: T.sans, fontSize: 14, textAlign: 'center', paddingTop: 32 }}>No history</div>
   }
 

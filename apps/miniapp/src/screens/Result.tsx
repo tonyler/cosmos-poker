@@ -295,6 +295,25 @@ export function Result() {
           <Button onClick={handleBackToLobby} disabled={!settlementComplete}>
             {settlementComplete ? 'Back to lobby' : 'Finalizing…'}
           </Button>
+          {sng?.status === 'finished' && (
+            <button
+              onClick={() => setScreen('hand-history')}
+              style={{
+                background: 'none',
+                border: 'none',
+                cursor: 'pointer',
+                fontFamily: T.sans,
+                fontSize: 13,
+                fontWeight: 600,
+                color: T.textMuted,
+                padding: '4px 8px',
+                textDecoration: 'underline',
+                textUnderlineOffset: 3,
+              }}
+            >
+              View hand history
+            </button>
+          )}
         </div>
       </div>
     </MotionConfig>

@@ -9,6 +9,16 @@ import { T } from '../lib/tokens.js'
 import type { ActionType, ServerMsg, WsEvent } from '../types.js'
 import { ordinal } from '../lib/atoms.js'
 
+const REJECTED_FRIENDLY: Record<string, string> = {
+  not_your_turn: 'Not your turn.',
+  action_not_legal: 'That action isn\'t available right now.',
+  insufficient_chips: 'Not enough chips for that action.',
+  amount_too_low: 'Amount is below the minimum.',
+  amount_too_high: 'Amount exceeds your stack.',
+  hand_not_started: 'The hand hasn\'t started yet.',
+  game_not_running: 'The game is not running.',
+}
+
 const ACTION_VERB: Record<string, string> = {
   fold: 'folds', check: 'checks', call: 'calls',
   bet: 'bets', raise: 'raises', allin: 'goes all-in',
@@ -121,7 +131,8 @@ export function TableScreen() {
       } else if (msg.type === 'rejected') {
         acknowledgeAction()
         pokerSound.play('rejected', 'table')
-        showToast((msg as { reason: string }).reason ?? 'Action rejected')
+        const rawReason = (msg as { reason: string }).reason ?? ''
+        showToast(REJECTED_FRIENDLY[rawReason] ?? (rawReason || 'Action rejected'))
       } else if (msg.type === 'ready') {
         const rm = msg as unknown as { tables: string[]; names?: Record<string, { firstName: string | null; username: string | null; displayName?: string | null; photoUrl?: string | null; customPhoto?: string | null }> }
         if (rm.names) {

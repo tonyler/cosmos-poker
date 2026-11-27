@@ -1,12 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useStore } from './store/index.js'
 import { api } from './lib/api.js'
 import { resolveStartParam, takeLinkedGame } from './lib/startParam.js'
 import { Lobby } from './screens/Lobby.js'
 import { WaitingRoom } from './screens/WaitingRoom.js'
-import { Wallet } from './screens/Wallet.js'
-import { TableScreen } from './screens/TableScreen.js'
-import { Result } from './screens/Result.js'
 import { Toast } from './components/ui/Toast.js'
 import { Connect } from './screens/Connect.js'
 import { ProfileSettings } from './screens/ProfileSettings.js'
@@ -14,6 +11,12 @@ import { savedSession } from './lib/keplr.js'
 import { MOCK_ME, MOCK_VIEW, MOCK_VIEW_SHOWDOWN } from './lib/fixtures.js'
 import { pokerSound } from './lib/sound.js'
 import { T } from './lib/tokens.js'
+
+// ponytail: lazy-loaded so table components, QR code, and animations don't bloat the initial bundle
+const Wallet = lazy(() => import('./screens/Wallet.js').then(m => ({ default: m.Wallet })))
+const TableScreen = lazy(() => import('./screens/TableScreen.js').then(m => ({ default: m.TableScreen })))
+const Result = lazy(() => import('./screens/Result.js').then(m => ({ default: m.Result })))
+const HandHistory = lazy(() => import('./screens/HandHistory.js').then(m => ({ default: m.HandHistory })))
 
 const IS_DEV = import.meta.env.DEV
 const AUDIO_GESTURES = ['pointerup', 'touchend', 'click', 'keydown'] as const
@@ -267,10 +270,13 @@ export function App() {
       <div style={{ flex: 1, overflow: 'hidden' }}>
         {screen === 'lobby' && <Lobby />}
         {screen === 'waiting' && <WaitingRoom />}
-        {screen === 'wallet' && <Wallet />}
-        {screen === 'table' && <TableScreen />}
-        {screen === 'result' && <Result />}
         {screen === 'settings' && <ProfileSettings />}
+        <Suspense fallback={<div style={{ height: '100%', background: T.base }} />}>
+          {screen === 'wallet' && <Wallet />}
+          {screen === 'table' && <TableScreen />}
+          {screen === 'result' && <Result />}
+          {screen === 'hand-history' && <HandHistory />}
+        </Suspense>
       </div>
 
       <Toast />
