@@ -137,7 +137,7 @@ export function ChessLobby() {
   return (
     <>
       <LobbyNavigation
-        tabs={[{ value: 'games', label: 'Games', count: matches.length }]}
+        tabs={[]}
         tab={tab}
         onSelect={setTab}
         creating={tab === 'create'}
