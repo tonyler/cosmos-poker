@@ -60,6 +60,18 @@ html[data-app-active="1"] [data-landing] { display: none !important; }
   .tactile-btn { transition: none; }
   .tactile-btn:active:not(:disabled) { transform: none; }
 }
+/* Universal nav/UI button press — all buttons not already using tactile-btn */
+button:not(.tactile-btn):not(:disabled) {
+  transition: transform 0.09s ease, opacity 0.09s ease;
+}
+button:not(.tactile-btn):active:not(:disabled) {
+  transform: scale(0.94);
+  opacity: 0.78;
+}
+@media (prefers-reduced-motion: reduce) {
+  button:not(.tactile-btn):not(:disabled) { transition: opacity 0.09s ease; }
+  button:not(.tactile-btn):active:not(:disabled) { transform: none; }
+}
 input[type='range'].poker-slider {
   -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 999px;
   background: linear-gradient(90deg, rgba(167, 139, 250, 0.35), rgba(229, 185, 76, 0.55)); outline: none;
