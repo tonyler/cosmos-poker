@@ -24,7 +24,7 @@ export function ChessScreen() {
   const [socketStatus, setSocketStatus] = useState('connecting')
   const [settlementPending, setSettlementPending] = useState(false)
   const [retiring, setRetiring] = useState(false)
-  const [useFlatBoard, setUseFlatBoard] = useState(false)
+  const [useFlatBoard] = useState(true)
   const [players, setPlayers] = useState<{ white: string; black: string }>({ white: 'White', black: 'Black' })
   const socketRef = useRef<SocketManager | null>(null)
 
@@ -158,7 +158,7 @@ export function ChessScreen() {
   const oppColor = myColor === 'white' ? 'black' : 'white'
 
   return (
-    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#1a1206', overflow: 'hidden' }}>
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: T.base, overflow: 'hidden' }}>
       {/* Opponent info + clock */}
       <div style={{
         paddingTop: 'max(8px, env(safe-area-inset-top))',
@@ -181,15 +181,9 @@ export function ChessScreen() {
         </div>
       </div>
 
-      {/* 3D Board */}
+      {/* Board */}
       <div style={{ flex: 1, position: 'relative', minHeight: 0 }}>
         <ChessBoard view={chessView} onMove={handleMove} flat={useFlatBoard} disabled={socketStatus !== 'connected' || settlementPending || retiring} />
-        <button
-          type="button"
-          onClick={() => setUseFlatBoard(flat => !flat)}
-          style={{ position: 'absolute', top: 8, right: 8, background: T.cardBg, color: T.textPrimary,
-            border: `1px solid ${T.border}`, borderRadius: 8, minHeight: 34, padding: '0 10px' }}
-        >{useFlatBoard ? '3D board' : '2D board'}</button>
         <ChessOverlay view={chessView} onDone={handleDone} />
       </div>
 
