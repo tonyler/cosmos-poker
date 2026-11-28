@@ -9,8 +9,8 @@ function chessAvailability(error: unknown): never {
 }
 
 export const chessApi = {
-  listMatches: (token: string) =>
-    req<ChessMatchInfo[]>('/api/chess', { token, cache: 'no-store' }).catch(chessAvailability),
+  listMatches: (token?: string | null) =>
+    req<ChessMatchInfo[]>('/api/chess', { token: token ?? undefined, cache: 'no-store' }).catch(chessAvailability),
 
   results: (token: string) =>
     req<ChessMatchInfo[]>('/api/chess/results', { token, cache: 'no-store' }),

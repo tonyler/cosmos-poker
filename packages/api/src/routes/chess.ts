@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync, FastifyReply } from 'fastify'
 import type { Pool } from 'pg'
-import { authenticate, authedRateLimitKey } from '../plugins/auth.js'
+import { authenticate, optionalAuthenticate, authedRateLimitKey } from '../plugins/auth.js'
 import * as chessMatch from '@poker/chess-match'
 import { ChessMatchError } from '@poker/chess-match'
 
@@ -97,11 +97,11 @@ export const chessRoutes: FastifyPluginAsync<{ pool: Pool }> = async (fastify, {
     },
   )
 
-  // GET /api/chess — list open matches
+  // GET /api/chess — list open matches (auth optional: unauthenticated gets public data)
   fastify.get(
     '/api/chess',
     {
-      preHandler: [authenticate],
+      preHandler: [optionalAuthenticate],
       config: { rateLimit: { max: 60, timeWindow: '1 minute', keyGenerator: authedRateLimitKey } },
     },
     async () => {

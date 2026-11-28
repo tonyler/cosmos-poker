@@ -66,7 +66,7 @@ function MatchRow({ match, mine, busy, onJoin }: {
 }
 
 export function ChessLobby() {
-  const token = useStore((s) => s.token)!
+  const token = useStore((s) => s.token)
   const setScreen = useStore((s) => s.setScreen)
   const setChessMatch = useStore((s) => s.setChessMatch)
   const showToast = useStore((s) => s.showToast)
@@ -107,6 +107,7 @@ export function ChessLobby() {
   }, [tab, token])
 
   const handleCreate = async (amount: string, withBot: boolean) => {
+    if (!token) { setScreen('connect'); return }
     setCreating(true)
     setCreateError(null)
     try {
@@ -124,6 +125,7 @@ export function ChessLobby() {
   }
 
   const handleJoin = async (match: ChessMatchInfo) => {
+    if (!token) { setScreen('connect'); return }
     setJoining(true)
     try {
       const current = match.creatorId === myId ? match : await chessApi.joinMatch(token, match.id)
