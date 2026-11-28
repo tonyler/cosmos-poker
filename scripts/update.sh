@@ -48,17 +48,21 @@ main() {
 
   # stdin from /dev/null: deploy.sh would otherwise read it as a git bundle.
   if bash scripts/deploy.sh "$target" </dev/null; then
+    git checkout -q main 2>/dev/null || true
     say "done: $(git log -1 --format='%h %s')"
     return
   fi
 
   if [ "$previous" = "$target" ]; then
+    git checkout -q main 2>/dev/null || true
     die "the update failed. Nothing was put live before, so there is nothing to go back to: the processes that were running keep running. See the error above."
   fi
   say "the update failed; putting $(git log -1 --format='%h' "$previous") back"
   if bash scripts/deploy.sh "$previous" </dev/null; then
+    git checkout -q main 2>/dev/null || true
     die "rolled back: the site runs the previous version. See the error above."
   fi
+  git checkout -q main 2>/dev/null || true
   die "rolling back failed too: check 'pm2 logs' and run this script again"
 }
 
