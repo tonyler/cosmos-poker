@@ -33,7 +33,7 @@ function CardsEmblem() {
         <path d="M19 22c-2.6 2.8-4.2 4.3-4.2 5.8a2.3 2.3 0 0 0 3.7 1.8c-.2 1-.6 1.7-1.2 2.2h3.4c-.6-.5-1-1.2-1.2-2.2a2.3 2.3 0 0 0 3.7-1.8c0-1.5-1.6-3-4.2-5.8Z" fill="#fcd34d" opacity="0.88" />
       </g>
       <g transform="rotate(9 36 28)">
-        <rect x="26" y="6" width="24" height="33" rx="4.5" fill="#111226" stroke="rgba(167,139,250,0.48)" strokeWidth="1.2" />
+        <rect x="26" y="6" width="24" height="33" rx="4.5" fill="#1a2d1c" stroke="rgba(167,201,87,0.50)" strokeWidth="1.2" />
         <text x="31" y="17" fill="#ffffff" fontSize="9" fontWeight="700" fontFamily="JetBrains Mono, monospace">K</text>
         <path d="M38 22.5 42 27l-4 4.5-4-4.5 4-4.5Z" fill="#a78bfa" opacity="0.92" />
       </g>
@@ -476,7 +476,7 @@ export function Lobby() {
       height: '100%',
       display: 'flex',
       flexDirection: 'column',
-      background: `radial-gradient(ellipse 90% 42% at 50% -10%, rgba(22, 97, 77, 0.42) 0%, transparent 64%), radial-gradient(ellipse 60% 24% at 85% 0%, rgba(245, 158, 11, 0.11) 0%, transparent 70%), linear-gradient(180deg, ${T.base} 0%, ${T.roomVoid} 100%)`,
+      background: `radial-gradient(ellipse 90% 42% at 50% -10%, rgba(56, 102, 65, 0.55) 0%, transparent 64%), radial-gradient(ellipse 60% 24% at 85% 0%, rgba(167, 201, 87, 0.10) 0%, transparent 70%), linear-gradient(180deg, ${T.base} 0%, ${T.roomVoid} 100%)`,
       overflow: 'hidden',
     }}>
       {/* Top bar with brass emblem, safe-area padding & 44px wallet/profile controls */}
@@ -495,8 +495,8 @@ export function Lobby() {
             width: 34,
             height: 34,
             borderRadius: 10,
-            background: `linear-gradient(145deg, rgba(229, 185, 76, 0.22) 0%, rgba(16, 36, 18, 0.94) 100%)`,
-            border: `1px solid ${T.borderBrass}`,
+            background: `linear-gradient(145deg, rgba(167, 201, 87, 0.22) 0%, rgba(14, 26, 15, 0.94) 100%)`,
+            border: `1px solid ${T.borderStrong}`,
             boxShadow: `inset 0 1px 0 ${T.highlightEdge}, 0 4px 12px rgba(0, 0, 0, 0.45)`,
             display: 'flex',
             alignItems: 'center',
@@ -518,12 +518,14 @@ export function Lobby() {
           <button
             onClick={() => setScreen('connect')}
             style={{
-              height: 36,
-              padding: '0 16px',
-              borderRadius: 999,
-              border: `1px solid rgba(167,139,250,0.4)`,
-              background: `linear-gradient(180deg, rgba(167,139,250,0.18) 0%, rgba(167,139,250,0.08) 100%)`,
-              color: T.textPurple,
+              height: 38,
+              padding: '0 18px',
+              borderRadius: 12,
+              border: 'none',
+              borderBottom: `3px solid ${T.purpleEdge}`,
+              background: `linear-gradient(180deg, #c8e070 0%, ${T.purple} 100%)`,
+              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.50), 0 4px 14px rgba(0,0,0,0.28)`,
+              color: '#1a2d1c',
               fontFamily: T.sans,
               fontSize: 13,
               fontWeight: 700,
@@ -630,9 +632,9 @@ export function Lobby() {
                 minHeight: 36,
                 borderRadius: 0,
                 border: 'none',
-                borderBottom: on ? `2px solid ${T.textAmberBright}` : `2px solid transparent`,
+                borderBottom: on ? `2px solid ${T.textGreen}` : `2px solid transparent`,
                 background: 'transparent',
-                color: on ? T.textAmberBright : T.textMuted,
+                color: on ? T.textGreen : T.textMuted,
                 fontFamily: T.sans,
                 fontSize: 14,
                 fontWeight: 700,

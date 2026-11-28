@@ -8,22 +8,25 @@ type Variant = 'primary' | 'secondary' | 'danger'
 
 const VARIANT: Record<Variant, CSSProperties> = {
   primary: {
-    background: `linear-gradient(180deg, #c4b5fd 0%, ${T.purple} 100%)`,
+    background: `linear-gradient(180deg, #c8e070 0%, ${T.purple} 100%)`,
     border: 'none',
     borderBottom: `3px solid ${T.purpleEdge}`,
-    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.45), 0 4px 14px rgba(0, 0, 0, 0.32)`,
-    color: '#0a0b1a',
+    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.50), 0 4px 14px rgba(0, 0, 0, 0.32)`,
+    color: '#1a2d1c',
   },
   secondary: {
-    background: T.rowBg,
-    border: `1px solid ${T.border}`,
-    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.06)`,
-    color: T.textSecondary,
+    background: 'linear-gradient(180deg, rgba(106,153,78,0.28) 0%, rgba(56,102,65,0.18) 100%)',
+    border: 'none',
+    borderBottom: `3px solid rgba(10, 20, 11, 0.85)`,
+    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.14), 0 4px 14px rgba(0, 0, 0, 0.28)`,
+    color: T.textPrimary,
   },
   danger: {
-    background: T.bgRed,
-    border: `1px solid ${T.borderRed}`,
-    color: T.textRed,
+    background: `linear-gradient(180deg, #d45c5e 0%, ${T.red} 100%)`,
+    border: 'none',
+    borderBottom: `3px solid ${T.redEdge}`,
+    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.28), 0 4px 14px rgba(0, 0, 0, 0.28)`,
+    color: '#fff0f0',
   },
 }
 
@@ -184,7 +187,7 @@ export function Screen({ title, onBack, right, children }: {
       height: '100%',
       display: 'flex',
       flexDirection: 'column',
-      background: `radial-gradient(ellipse 90% 44% at 50% -10%, rgba(80, 60, 160, 0.36) 0%, ${T.base} 56%, ${T.roomVoid} 100%)`,
+      background: `radial-gradient(ellipse 90% 44% at 50% -10%, rgba(56, 102, 65, 0.50) 0%, ${T.base} 56%, ${T.roomVoid} 100%)`,
       overflow: 'hidden',
     }}>
       {(title || onBack || right) && (

@@ -32,7 +32,7 @@ export function Connect({ onSignedIn }: { onSignedIn: (token: string) => void })
       justifyContent: 'center',
       gap: 24,
       padding: 24,
-      background: `radial-gradient(ellipse 85% 50% at 50% 34%, rgba(80, 60, 160, 0.36) 0%, ${T.base} 66%)`,
+      background: `radial-gradient(ellipse 85% 50% at 50% 34%, rgba(56, 102, 65, 0.50) 0%, ${T.base} 66%)`,
     }}>
       <div className="connect-panel" style={{
         background: T.cardBg,

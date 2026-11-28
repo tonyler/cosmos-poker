@@ -10,7 +10,7 @@
   border-radius: 12px;
   background:
     radial-gradient(ellipse at 15% 0%, rgba(229, 185, 76, 0.22) 0%, transparent 66%),
-    linear-gradient(125deg, #1a1b3a, #0d0e24 74%);
+    linear-gradient(125deg, #243d26, #0e1a0f 74%);
   box-shadow:
     inset 0 1px 0 rgba(255, 245, 224, 0.22),
     inset 0 -2px 0 rgba(6, 14, 7, 0.65),
@@ -55,7 +55,7 @@
 }
 
 .atom-deposit:focus-visible {
-  outline: 2px solid #a78bfa;
+  outline: 2px solid #a7c957;
   outline-offset: 3px;
 }
 
