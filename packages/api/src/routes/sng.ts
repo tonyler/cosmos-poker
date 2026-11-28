@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify'
 import type { Pool } from 'pg'
-import { authenticate, authedRateLimitKey } from '../plugins/auth.js'
+import { authenticate, optionalAuthenticate, authedRateLimitKey } from '../plugins/auth.js'
 import * as sng from '@poker/sng'
 import { SngError } from '@poker/sng'
 
@@ -44,9 +44,10 @@ function atomToUatom(value: unknown): bigint | null {
   return uatom <= 9_000_000_000_000_000_000n ? uatom : null
 }
 
-function toSngInfo(detail: Awaited<ReturnType<typeof sng.getSng>>, userId: string) {
+function toSngInfo(detail: Awaited<ReturnType<typeof sng.getSng>>, userId: string | null) {
   if (!detail) return null
   const { template, registrations, registrant_count } = detail
+  const myReg = userId ? registrations.find(r => r.user_id === userId && !r.unregistered_at) : undefined
   return {
     id: detail.id,
     buyIn: String(template.buyin_uatom),
@@ -59,9 +60,9 @@ function toSngInfo(detail: Awaited<ReturnType<typeof sng.getSng>>, userId: strin
     registeredCount: registrant_count,
     // DB uses 'registering'; client calls it 'open'
     status: detail.status === 'registering' ? 'open' : detail.status,
-    myRegistered: registrations.some(r => r.user_id === userId && !r.unregistered_at),
-    myFinishPlace: registrations.find(r => r.user_id === userId && !r.unregistered_at)?.finish_place ?? null,
-    myPayoutUatom: String(registrations.find(r => r.user_id === userId && !r.unregistered_at)?.payout_uatom ?? 0n),
+    myRegistered: Boolean(myReg),
+    myFinishPlace: myReg?.finish_place ?? null,
+    myPayoutUatom: String(myReg?.payout_uatom ?? 0n),
     // What settlement recorded for each player, once the game is finished.
     payoutsUatom: detail.status === 'finished'
       ? Object.fromEntries(registrations
@@ -201,18 +202,22 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { poo
     },
   )
 
-  // GET /api/sngs — list open tables
+  // GET /api/sngs — list open tables (auth optional: unauthenticated gets public data)
   fastify.get(
     '/api/sngs',
     {
       config: {
         rateLimit: { max: 60, timeWindow: '1 minute', keyGenerator: authedRateLimitKey },
       },
-      preHandler: [authenticate],
+      preHandler: [optionalAuthenticate],
     },
     async (request) => {
-      const userId = request.user!.id
-      // Tournaments you're in stay on the list until they end.
+      const userId = request.user?.id ?? null
+      const open = await sng.listOpenSngs(pool)
+      if (!userId) {
+        return open.map(s => toSngInfo(s, null))
+      }
+      // Authenticated: also include live tournaments the user is in.
       const { rows: mine } = await pool.query<{ id: string }>(
         `SELECT s.id FROM sngs s JOIN sng_registrations r ON r.sng_id = s.id
          WHERE s.starts_at IS NOT NULL AND s.status IN ('running', 'needs_review')
@@ -226,7 +231,6 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, { poo
         if (!info) return null
         return { ...info, ...(await tournamentProgress(pool, m.id, userId)) }
       }))
-      const open = await sng.listOpenSngs(pool)
       return [...live.filter((x): x is NonNullable<typeof x> => x !== null), ...open.map(s => toSngInfo(s, userId))]
     },
   )

@@ -67,8 +67,8 @@ export const api = {
   me: (token: string) =>
     req<MeResponse>('/api/me', { token, cache: 'no-store' }),
 
-  sngs: (token: string) =>
-    req<SngInfo[]>('/api/sngs', { token }),
+  sngs: (token?: string | null) =>
+    req<SngInfo[]>('/api/sngs', { token: token ?? undefined }),
 
   createSng: (token: string, buyInAtom: string, addBots = false, maxPlayers?: number) =>
     req<SngInfo>('/api/sngs', { method: 'POST', token, body: JSON.stringify({ buyInAtom, addBots, maxPlayers }) }),

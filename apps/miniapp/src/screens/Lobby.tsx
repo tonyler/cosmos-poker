@@ -50,9 +50,16 @@ function defaultStart(): string {
 }
 
 /** Compact right-aligned action for single-row lobby tiles. */
-function RowAction({ sng, balance, loading, onRegister, onOpen }: {
-  sng: SngInfo; balance: string; loading: boolean; onRegister: (id: string) => void; onOpen: (id: string) => void
+function RowAction({ sng, balance, loading, onRegister, onOpen, signedIn }: {
+  sng: SngInfo; balance: string; loading: boolean; onRegister: (id: string) => void; onOpen: (id: string) => void; signedIn: boolean
 }) {
+  if (!signedIn && sng.status === 'open' && sng.registeredCount < sng.maxPlayers) {
+    return (
+      <Button onClick={() => onRegister(sng.id)} style={{ width: 'auto', minWidth: 96, padding: '0 18px' }}>
+        Join
+      </Button>
+    )
+  }
   if (sng.myRegistered) {
     return (
       <Button
@@ -373,7 +380,7 @@ function CreateTournament({ loading, onCreate }: { loading: boolean; onCreate: (
 }
 
 export function Lobby() {
-  const token = useStore((s) => s.token)!
+  const token = useStore((s) => s.token)
   const me = useStore((s) => s.me)
   const setMe = useStore((s) => s.setMe)
   const setScreen = useStore((s) => s.setScreen)
@@ -392,7 +399,7 @@ export function Lobby() {
 
   const refresh = useCallback(async () => {
     const requestVersion = ++requestVersionRef.current
-    api.me(token).then((m) => { if (requestVersion === requestVersionRef.current) setMe(m) }).catch(() => {})
+    if (token) api.me(token).then((m) => { if (requestVersion === requestVersionRef.current) setMe(m) }).catch(() => {})
     try {
       const data = await api.sngs(token)
       if (requestVersion === requestVersionRef.current) {
@@ -424,25 +431,30 @@ export function Lobby() {
     }
   }
 
+  const requireAuth = () => { if (!token) { setScreen('connect'); return false }; return true }
   const open = (sngId: string) => setScreen('waiting', { sngId })
-  const register = (sngId: string) => run(async () => {
+  const register = (sngId: string) => { if (!requireAuth()) return; run(async () => {
     try {
-      await api.register(token, sngId)
+      await api.register(token!, sngId)
     } catch (error) {
       void refresh()
       throw error
     }
     open(sngId)
-  }, 'Registration failed')
-  const cancel = (sngId: string) => run(async () => { await api.cancelSng(token, sngId); await refresh() }, 'Couldn’t cancel')
-  const createTable = (buyInAtom: string, addBots: boolean, maxPlayers: number) =>
-    run(async () => { open((await api.createSng(token, buyInAtom, addBots, maxPlayers)).id) }, 'Couldn’t create table')
-  const createTournament = (buyInAtom: string, startsAt: string) =>
-    run(async () => { open((await api.createTournament(token, buyInAtom, startsAt)).id) }, 'Couldn’t create tournament')
+  }, 'Registration failed') }
+  const cancel = (sngId: string) => { if (!requireAuth()) return; run(async () => { await api.cancelSng(token!, sngId); await refresh() }, "Couldn't cancel") }
+  const createTable = (buyInAtom: string, addBots: boolean, maxPlayers: number) => {
+    if (!requireAuth()) return
+    run(async () => { open((await api.createSng(token!, buyInAtom, addBots, maxPlayers)).id) }, "Couldn't create table")
+  }
+  const createTournament = (buyInAtom: string, startsAt: string) => {
+    if (!requireAuth()) return
+    run(async () => { open((await api.createTournament(token!, buyInAtom, startsAt)).id) }, "Couldn't create tournament")
+  }
 
   const balance = me?.availableBalanceUatom ?? me?.balanceUatom ?? '0'
-  const needsDeposit = BigInt(balance) === 0n
-  const entry = { balance, loading, onRegister: register, onOpen: open }
+  const needsDeposit = me && BigInt(balance) === 0n
+  const entry = { balance, loading, onRegister: register, onOpen: open, signedIn: Boolean(me) }
   const tables = (sngs ?? []).filter((s) => !s.startsAt)
   const tournaments = (sngs ?? []).filter((s) => s.startsAt)
     .sort((a, b) => Number(Boolean(b.myRegistered)) - Number(Boolean(a.myRegistered)))
@@ -502,9 +514,30 @@ export function Lobby() {
             <span className="lobby-brand-poker" style={{ color: T.textPrimary }}>POKER</span>
           </div>
         </div>
+        {!me && (
+          <button
+            onClick={() => setScreen('connect')}
+            style={{
+              height: 36,
+              padding: '0 16px',
+              borderRadius: 999,
+              border: `1px solid rgba(167,139,250,0.4)`,
+              background: `linear-gradient(180deg, rgba(167,139,250,0.18) 0%, rgba(167,139,250,0.08) 100%)`,
+              color: T.textPurple,
+              fontFamily: T.sans,
+              fontSize: 13,
+              fontWeight: 700,
+              cursor: 'pointer',
+              WebkitTapHighlightColor: 'transparent',
+              flexShrink: 0,
+            }}
+          >
+            Connect Wallet
+          </button>
+        )}
         {me && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-            {needsDeposit ? (
+            {needsDeposit === true ? (
               <DepositButton compact onClick={() => setScreen('wallet')}>Balance</DepositButton>
             ) : (
               <button
@@ -642,7 +675,7 @@ export function Lobby() {
             )}
             {listFailed && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <span role="status" style={{ color: T.textMuted }}>Couldn’t load the latest lobby.</span>
+                <span role="status" style={{ color: T.textMuted }}>Couldn't load the latest lobby.</span>
                 <Button variant="secondary" onClick={() => void refresh()} style={{ width: 'auto' }}>Retry</Button>
               </div>
             )}

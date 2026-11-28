@@ -41,6 +41,26 @@ export async function authenticate(request: FastifyRequest, reply: FastifyReply)
   }
 }
 
+/**
+ * Like authenticate but does NOT reject unauthenticated requests.
+ * Sets request.user when a valid token is present; leaves it undefined otherwise.
+ */
+export async function optionalAuthenticate(request: FastifyRequest): Promise<void> {
+  const auth = request.headers.authorization
+  if (!auth?.startsWith('Bearer ')) return
+  const token = auth.slice(7)
+  const session = await resolveSession(token).catch(() => null)
+  if (!session) return
+  const user = await ledger.getUserById(session.userId).catch(() => null)
+  if (!user) return
+  request.sessionToken = token
+  request.user = {
+    id: user.id,
+    telegramId: user.telegram_id === null ? null : Number(user.telegram_id),
+    walletAddress: user.wallet_address,
+  }
+}
+
 /** Rate-limit key generator for authenticated routes: one bucket per session token. */
 export function authedRateLimitKey(request: FastifyRequest): string {
   const auth = request.headers.authorization

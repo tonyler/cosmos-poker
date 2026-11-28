@@ -44,7 +44,6 @@ export function App() {
   const [ready, setReady] = useState(IS_DEV)
   const [initError, setInitError] = useState<string | null>(null)
 
-  const [needsWallet, setNeedsWallet] = useState(false)
   // A shared game link opens that game once the player is signed in.
   const linkedGame = useRef<string | null>(IS_DEV ? null : takeLinkedGame())
 
@@ -102,7 +101,8 @@ export function App() {
         const saved = savedSession.get()
         if (saved && (await api.me(saved).then(() => true, () => false))) return await enter(saved, linkedGame.current)
         savedSession.clear()
-        setNeedsWallet(true)
+        // No session: go straight to lobby so tables are visible before connecting.
+        setReady(true)
       } catch (err) {
         setInitError(err instanceof Error ? err.message : 'Failed to initialize')
       }
@@ -161,15 +161,6 @@ export function App() {
       setScreen('table', { sngId: activeGameId, tableId: activeGameId })
     }
   }, [ready, activeGameId, screen, setScreen])
-
-  if (needsWallet && !ready) {
-    return (
-      <>
-        <Connect onSignedIn={(token) => { void enter(token, linkedGame.current).then(() => setNeedsWallet(false), (err) => setInitError(err instanceof Error ? err.message : 'Failed to sign in')) }} />
-        <Toast />
-      </>
-    )
-  }
 
   if (!ready) {
     return (
@@ -275,6 +266,13 @@ export function App() {
 
       {/* Screen content */}
       <div style={{ flex: 1, overflow: 'hidden' }}>
+        {screen === 'connect' && (
+          <Connect onSignedIn={(tok) => {
+            void enter(tok, linkedGame.current).catch((err) => {
+              setInitError(err instanceof Error ? err.message : 'Failed to sign in')
+            })
+          }} />
+        )}
         {screen === 'lobby' && <Lobby />}
         {screen === 'waiting' && <WaitingRoom />}
         {screen === 'settings' && <ProfileSettings />}
