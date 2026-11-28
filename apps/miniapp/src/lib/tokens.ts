@@ -39,7 +39,8 @@ export const T = {
   textSecondary:   '#c8b8f0',
   textMuted:       '#8870b8',
   textDim:         '#4a3878',
-  textPurple:      '#f0c820',
+  textGold:        '#f0c820', // active states, gold accents
+  textPurple:      '#f0c820', // ponytail: alias kept for existing call sites — same value
   textAmber:       '#ff8040',
   textAmberBright: '#ffaa60',
   textGreen:       '#38e878',

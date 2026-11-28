@@ -79,8 +79,10 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
             flex: 1,
             minHeight: 48,
             borderRadius: 12,
-            border: `1px solid ${T.borderStrong}`,
-            background: T.bgPurple,
+            border: 'none',
+            borderBottom: `3px solid ${T.redEdge}`,
+            background: `linear-gradient(180deg, #c43d38 0%, ${T.red} 100%)`,
+            boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.18), 0 4px 14px rgba(0,0,0,0.40)',
             color: T.textPrimary,
             fontSize: 14,
             fontFamily: T.sans,
@@ -94,7 +96,45 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
     )
   }
 
-  if (myStatus === 'won') return null
+  if (myStatus === 'won') {
+    return (
+      <div data-testid="action-bar" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '10px 12px 12px' }}>
+        <div style={{
+          textAlign: 'center',
+          fontFamily: T.syne,
+          fontSize: 13,
+          fontWeight: 800,
+          color: T.textPurple,
+          letterSpacing: '0.08em',
+          textTransform: 'uppercase',
+        }}>
+          You won 🏆
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            className="tactile-btn"
+            onClick={onExitAfterBust}
+            style={{
+              flex: 1,
+              minHeight: 44,
+              borderRadius: 12,
+              border: 'none',
+              borderBottom: `3px solid ${T.purpleEdge}`,
+              background: `linear-gradient(180deg, #f5d030 0%, ${T.purple} 100%)`,
+              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.35), 0 4px 14px rgba(0,0,0,0.40)',
+              color: '#1a0800',
+              fontSize: 14,
+              fontFamily: T.sans,
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            Back to lobby
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   if (!isConnected) {
     return (
@@ -192,6 +232,22 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
               gap: 8,
             }}
           >
+            {/* Context strip: pot, stack, to-call — the three numbers a raise decision requires */}
+            <div style={{ display: 'flex', gap: 12, justifyContent: 'center', paddingBottom: 2 }}>
+              {[
+                { label: 'Pot', value: pot },
+                { label: 'Stack', value: me?.stack ?? 0 },
+                ...(callAmount > 0 ? [{ label: 'To call', value: callAmount }] : []),
+              ].map(({ label, value }) => (
+                <span key={label} style={{ fontFamily: T.sans, fontSize: 11, color: T.textMuted }}>
+                  {label}{' '}
+                  <span style={{ fontFamily: T.mono, fontVariantNumeric: 'tabular-nums', color: T.textSecondary, fontWeight: 600 }}>
+                    {value.toLocaleString()}
+                  </span>
+                </span>
+              ))}
+            </div>
+
             {/* Deduplicated single-line preset pills */}
             <div style={{ display: 'flex', gap: 6 }}>
               {presets.map(({ label, value }) => {

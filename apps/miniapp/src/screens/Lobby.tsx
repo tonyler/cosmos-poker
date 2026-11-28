@@ -50,8 +50,8 @@ function defaultStart(): string {
 }
 
 /** Compact right-aligned action for single-row lobby tiles. */
-function RowAction({ sng, balance, loading, onRegister, onOpen, signedIn }: {
-  sng: SngInfo; balance: string; loading: boolean; onRegister: (id: string) => void; onOpen: (id: string) => void; signedIn: boolean
+function RowAction({ sng, balance, loading, onRegister, onOpen, signedIn, onDeposit }: {
+  sng: SngInfo; balance: string; loading: boolean; onRegister: (id: string) => void; onOpen: (id: string) => void; signedIn: boolean; onDeposit: () => void
 }) {
   if (!signedIn && sng.status === 'open' && sng.registeredCount < sng.maxPlayers) {
     return (
@@ -81,19 +81,11 @@ function RowAction({ sng, balance, loading, onRegister, onOpen, signedIn }: {
   if (sng.status !== 'open' || sng.registeredCount >= sng.maxPlayers) return null
   const hasFunds = BigInt(balance) >= entryCost(sng)
   if (!hasFunds) {
+    const shortfall = entryCost(sng) - BigInt(balance)
     return (
-      <span style={{
-        fontFamily: T.sans,
-        fontSize: 12,
-        fontWeight: 600,
-        color: T.textDim,
-        padding: '0 10px',
-        minHeight: 44,
-        display: 'inline-flex',
-        alignItems: 'center',
-      }}>
-        Low balance
-      </span>
+      <DepositButton compact onClick={onDeposit}>
+        +{formatAtom(String(shortfall))} ATOM
+      </DepositButton>
     )
   }
   return (
@@ -158,7 +150,7 @@ function SeatBadge({ filled, max, free }: { filled: number; max: number; free: b
   )
 }
 
-function TableCard({ sng, onCancel, isAdmin, ...entry }: Parameters<typeof RowAction>[0] & { onCancel: (id: string) => void; isAdmin: boolean }) {
+function TableCard({ sng, onCancel, isAdmin, ...entry }: Parameters<typeof RowAction>[0] & { onCancel: (id: string) => void; isAdmin: boolean; onDeposit: () => void }) {
   const isFree = entryCost(sng) === 0n
   return (
     <div
@@ -454,7 +446,7 @@ export function Lobby() {
 
   const balance = me?.availableBalanceUatom ?? me?.balanceUatom ?? '0'
   const needsDeposit = me && BigInt(balance) === 0n
-  const entry = { balance, loading, onRegister: register, onOpen: open, signedIn: Boolean(me) }
+  const entry = { balance, loading, onRegister: register, onOpen: open, signedIn: Boolean(me), onDeposit: () => setScreen('wallet') }
   const tables = (sngs ?? []).filter((s) => !s.startsAt)
   const tournaments = (sngs ?? []).filter((s) => s.startsAt)
     .sort((a, b) => Number(Boolean(b.myRegistered)) - Number(Boolean(a.myRegistered)))
@@ -713,6 +705,32 @@ export function Lobby() {
         )}
       </div>
       </>}
+
+      {/* Trust footer — rake, on-chain transparency, withdrawal info */}
+      <div style={{
+        paddingInline: 'clamp(12px, calc(18vw - 48px), 18px)',
+        paddingBottom: 'max(10px, env(safe-area-inset-bottom))',
+        paddingTop: 8,
+        display: 'flex',
+        justifyContent: 'center',
+        gap: 16,
+        flexShrink: 0,
+        borderTop: `1px solid ${T.borderRow}`,
+        flexWrap: 'wrap',
+      }}>
+        {[
+          { label: '5% rake', title: 'House takes 5% of each buy-in as a fee' },
+          { label: 'On-chain · Cosmos Hub', title: 'Funds held in ATOM on the Cosmos Hub blockchain' },
+          { label: 'Non-custodial withdrawals', title: 'Withdraw to your Keplr wallet at any time' },
+        ].map(({ label, title }) => (
+          <span key={label} title={title} style={{
+            fontFamily: T.sans, fontSize: 11, color: T.textDim, cursor: 'default',
+            borderBottom: `1px dotted ${T.textDim}`,
+          }}>
+            {label}
+          </span>
+        ))}
+      </div>
     </div>
   )
 }

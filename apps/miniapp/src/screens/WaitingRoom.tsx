@@ -234,17 +234,24 @@ export function WaitingRoom() {
             {myPrize && <Row label="Your payout"><ExactAtom uatom={myPrize} size={15} free={false} /></Row>}
             <Row label="Buy-in"><ExactAtom uatom={sng.buyIn} size={15} /></Row>
             {feeUatom > 0n && <Row label="Fee"><ExactAtom uatom={sng.fee} size={14} free={false} /></Row>}
-            {sng.status === 'needs_review' && <Row label="Ref" mono>{sng.id.slice(0, 12)}</Row>}
+            {sng.status === 'needs_review' && <Row label="Game ID" mono>{sng.id.slice(0, 12)}</Row>}
             <Row label="Players" mono>{open || !isTournament ? `${sng.registeredCount} / ${sng.maxPlayers}` : sng.registeredCount}</Row>
             {open && (
-              <div style={{ height: 6, borderRadius: 99, overflow: 'hidden', background: T.rowBg }}>
-                <motion.div
-                  initial={reduce ? false : { width: 0 }}
-                  animate={{ width: `${Math.min(100, (sng.registeredCount / Math.max(1, sng.maxPlayers)) * 100)}%` }}
-                  transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 260, damping: 28 }}
-                  style={{ height: '100%', borderRadius: 99, background: `linear-gradient(90deg, ${T.purple}, ${T.amber})` }}
-                />
-              </div>
+              <>
+                <div style={{ height: 6, borderRadius: 99, overflow: 'hidden', background: T.rowBg }}>
+                  <motion.div
+                    initial={reduce ? false : { width: 0 }}
+                    animate={{ width: `${Math.min(100, (sng.registeredCount / Math.max(1, sng.maxPlayers)) * 100)}%` }}
+                    transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 260, damping: 28 }}
+                    style={{ height: '100%', borderRadius: 99, background: `linear-gradient(90deg, ${T.purple}, ${T.amber})` }}
+                  />
+                </div>
+                {sng.myRegistered && sng.registeredCount < sng.maxPlayers && (
+                  <div style={{ fontFamily: T.sans, fontSize: 12, color: T.textMuted, textAlign: 'center', paddingTop: 2 }}>
+                    Game starts automatically when all seats fill.
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
