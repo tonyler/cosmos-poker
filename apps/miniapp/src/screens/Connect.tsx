@@ -3,7 +3,6 @@ import { useStore } from '../store/index.js'
 import { api } from '../lib/api.js'
 import { keplr, signInWithKeplr } from '../lib/keplr.js'
 import { Button } from '../components/ui/kit.js'
-import { CardFace } from '../components/ui/Card.js'
 import { T } from '../lib/tokens.js'
 
 /** The web app's front door (outside Telegram): sign in with Keplr. */
@@ -17,7 +16,7 @@ export function Connect({ onSignedIn }: { onSignedIn: (token: string) => void })
     try {
       onSignedIn(await signInWithKeplr(await api.config()))
     } catch (err) {
-      showToast(err instanceof Error && err.message ? err.message : 'Couldn’t connect')
+      showToast(err instanceof Error && err.message ? err.message : "Couldn't connect")
     } finally {
       setBusy(false)
     }
@@ -39,22 +38,21 @@ export function Connect({ onSignedIn }: { onSignedIn: (token: string) => void })
         border: `1px solid ${T.border}`,
         borderRadius: 20,
         boxShadow: T.shadowCard,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: 16,
+        padding: '28px 24px',
+        width: '100%',
+        maxWidth: 320,
       }}>
-        {/* Fanned Ace-King emblem */}
-        <div aria-hidden style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 4 }}>
-          <div style={{ transform: 'rotate(-9deg) translateX(8px)' }}>
-            <CardFace card="As" size="md" />
-          </div>
-          <div style={{ transform: 'rotate(8deg) translateX(-8px) translateY(3px)' }}>
-            <CardFace card="Kh" size="md" />
-          </div>
-        </div>
+        <img src="/logo.png" alt="ATOM Poker" style={{ width: 96, height: 96, borderRadius: 20 }} />
 
-        <div style={{ fontFamily: T.syne, fontSize: 28, fontWeight: 800, color: T.textPrimary, letterSpacing: '-0.02em' }}>
+        <div style={{ fontFamily: T.syne, fontSize: 28, fontWeight: 800, color: T.textPrimary, letterSpacing: '-0.02em', textAlign: 'center' }}>
           ATOM POKER
         </div>
 
-        <div style={{ width: '100%', maxWidth: 300, display: 'flex' }}>
+        <div style={{ width: '100%' }}>
           {installed
             ? <Button disabled={busy} onClick={connect}>{busy ? 'Connecting…' : 'Connect Keplr'}</Button>
             : <Button onClick={() => window.open('https://www.keplr.app/get', '_blank', 'noopener')}>Get Keplr</Button>}

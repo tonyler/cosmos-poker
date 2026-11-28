@@ -491,20 +491,7 @@ export function Lobby() {
         flexShrink: 0,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <div style={{
-            width: 34,
-            height: 34,
-            borderRadius: 10,
-            background: `linear-gradient(145deg, rgba(167, 201, 87, 0.22) 0%, rgba(14, 26, 15, 0.94) 100%)`,
-            border: `1px solid ${T.borderStrong}`,
-            boxShadow: `inset 0 1px 0 ${T.highlightEdge}, 0 4px 12px rgba(0, 0, 0, 0.45)`,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
-          }}>
-            <AtomLogo size={18} style={{ color: T.textAmberBright }} />
-          </div>
+          <img src="/logo.png" alt="ATOM Poker" style={{ width: 36, height: 36, borderRadius: 8, flexShrink: 0 }} />
           <div className="lobby-brand-wordmark" style={{
             fontFamily: T.syne,
             fontWeight: 700,
