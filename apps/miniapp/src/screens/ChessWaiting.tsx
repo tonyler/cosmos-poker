@@ -84,7 +84,7 @@ export function ChessWaiting() {
       <motion.div
         animate={{ rotate: 360 }}
         transition={{ duration: 2.5, repeat: Infinity, ease: 'linear' }}
-        style={{ fontSize: 44, lineHeight: 1 }}
+        style={{ fontSize: 44, lineHeight: 1, color: T.textPurple }}
         aria-hidden
       >
         ♟

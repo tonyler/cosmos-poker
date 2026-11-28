@@ -202,6 +202,10 @@ export async function transition(
   to: string,
   extra: Record<string, unknown> = {},
 ): Promise<void> {
+  const ALLOWED = new Set(['failure_reason', 'txhash', 'sequence', 'timeout_height'])
+  for (const key of Object.keys(extra)) {
+    if (!ALLOWED.has(key)) throw new Error(`transition: illegal column '${key}'`)
+  }
   const sets = ['status = $3', 'updated_at = now()']
   const params: unknown[] = [id, from, to]
   for (const [key, val] of Object.entries(extra)) {

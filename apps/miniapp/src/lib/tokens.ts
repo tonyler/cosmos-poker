@@ -1,81 +1,83 @@
-// Shared design tokens — Forest Green & Cream Poker Room.
-// Palette: hunter-green #386641 · sage-green #6a994e · yellow-green #a7c957
-//          vanilla-cream #f2e8cf · blushed-brick #bc4749
+// Shared design tokens — Neon Casino.
+// Palette: electric-indigo #1a1438 · bright-gold #f0c820 · vivid-coral #ff7030
+//          lime-emerald #38e878 · bright-white #f8f4ff
+// Vibe: fun, alive, addictive. Rich purple base has COLOR in it — not a void.
+//       Gold = money flash. Coral = excitement. Green = winning.
 export const T = {
-  // Room & elevated surfaces
-  base:          '#1a2d1c',
-  roomVoid:      '#0e1a0f',
-  surface:       '#243d26',
-  surfaceRaised: '#2e5033',
-  modalBg:       'rgba(10, 18, 11, 0.96)',
-  glass:         'rgba(16, 28, 17, 0.88)',
-  cardBg:        'rgba(26, 45, 28, 0.90)',
-  cardBgMuted:   'rgba(26, 45, 28, 0.50)',
-  rowBg:         'rgba(255, 255, 255, 0.045)',
-  pillBg:        'rgba(10, 18, 11, 0.92)',
-  inputBg:       'rgba(10, 18, 11, 0.72)',
+  // Room — rich indigo-purple, like a neon-lit casino floor
+  base:          '#1a1438',
+  roomVoid:      '#100d28',
+  surface:       '#251d4c',
+  surfaceRaised: '#32285e',
+  modalBg:       'rgba(10, 8, 24, 0.97)',
+  glass:         'rgba(16, 12, 36, 0.92)',
+  cardBg:        'rgba(22, 18, 48, 0.95)',
+  cardBgMuted:   'rgba(22, 18, 48, 0.55)',
+  rowBg:         'rgba(255, 240, 160, 0.05)',
+  pillBg:        'rgba(10, 8, 24, 0.95)',
+  inputBg:       'rgba(10, 8, 24, 0.78)',
 
-  // Sculpted 2.5D velvet green poker table felt & dark walnut leather rail
-  feltLight:     '#1e4524',
-  feltMid:       '#143319',
-  feltEdge:      '#091a0a',
-  railOuter:     'linear-gradient(180deg, #36291e 0%, #1f1711 58%, #110c09 100%)',
-  railHighlight: 'rgba(255, 245, 224, 0.12)',
-  feltLine:      'rgba(167, 201, 87, 0.20)',
+  // Poker table — vivid emerald felt pops against the indigo room
+  feltLight:     '#1a5030',
+  feltMid:       '#0e3020',
+  feltEdge:      '#071510',
+  railOuter:     'linear-gradient(180deg, #3a2810 0%, #221808 58%, #100c04 100%)',
+  railHighlight: 'rgba(255, 240, 200, 0.12)',
+  feltLine:      'rgba(240, 200, 32, 0.24)',
 
-  // Borders
-  border:        'rgba(255, 255, 255, 0.10)',
-  borderStrong:  'rgba(167, 201, 87, 0.50)',
-  borderBrass:   'rgba(229, 185, 76, 0.40)',
-  borderAmber:   'rgba(229, 185, 76, 0.40)',
-  borderRed:     'rgba(188, 71, 73, 0.44)',
-  borderRow:     'rgba(255, 255, 255, 0.08)',
-  highlightEdge: 'rgba(255, 255, 255, 0.14)',
+  // Borders — purple-tinted, gold for emphasis
+  border:        'rgba(180, 160, 255, 0.14)',
+  borderStrong:  'rgba(240, 200, 32, 0.60)',
+  borderBrass:   'rgba(240, 180, 48, 0.46)',
+  borderAmber:   'rgba(255, 112, 48, 0.46)',
+  borderRed:     'rgba(255, 80, 80, 0.44)',
+  borderRow:     'rgba(180, 160, 255, 0.09)',
+  highlightEdge: 'rgba(255, 240, 220, 0.18)',
 
-  // Text
-  textPrimary:     '#f2e8cf',
-  textSecondary:   '#c0d49a',
-  textMuted:       '#8aaa70',
-  textDim:         '#4a6a39',
-  textPurple:      '#a7c957',
-  textAmber:       '#e5b94c',
-  textAmberBright: '#f5d276',
-  textGreen:       '#a7c957',
-  textRed:         '#e07878',
+  // Text — bright white hierarchy, legible and vibrant
+  textPrimary:     '#f8f4ff',
+  textSecondary:   '#c8b8f0',
+  textMuted:       '#8870b8',
+  textDim:         '#4a3878',
+  textPurple:      '#f0c820',
+  textAmber:       '#ff8040',
+  textAmberBright: '#ffaa60',
+  textGreen:       '#38e878',
+  textRed:         '#ff5858',
 
-  // Semantic accent tints
-  bgAmber:   'rgba(229, 185, 76, 0.14)',
-  bgPurple:  'rgba(167, 201, 87, 0.16)',
-  bgGreen:   'rgba(167, 201, 87, 0.14)',
-  bgRed:     'rgba(188, 71, 73, 0.20)',
-  bgMuted:   'rgba(255, 255, 255, 0.08)',
+  // Semantic tints
+  bgAmber:   'rgba(255, 112, 48, 0.16)',
+  bgPurple:  'rgba(240, 200, 32, 0.14)',
+  bgGreen:   'rgba(56, 232, 120, 0.13)',
+  bgRed:     'rgba(255, 80, 80, 0.18)',
+  bgMuted:   'rgba(180, 160, 255, 0.08)',
 
   // Seat states
-  seatBg:         'rgba(10, 20, 11, 0.88)',
-  seatMeBg:       'rgba(16, 32, 18, 0.94)',
-  seatActingBg:   'rgba(22, 44, 24, 0.96)',
-  seatWinnerBg:   'rgba(54, 40, 12, 0.95)',
+  seatBg:         'rgba(10, 8, 24, 0.90)',
+  seatMeBg:       'rgba(16, 12, 36, 0.95)',
+  seatActingBg:   'rgba(24, 18, 50, 0.97)',
+  seatWinnerBg:   'rgba(60, 48, 8, 0.96)',
 
-  // Action & brand solids + tactile 3D bottom edges
-  purple:       '#a7c957',
-  purpleEdge:   '#7a9636',
-  green:        '#386641',
-  greenEdge:    '#254530',
-  red:          '#bc4749',
-  redEdge:      '#8c3133',
-  amber:        '#dca732',
-  amberEdge:    '#9c7116',
-  amberText:    '#141005',
+  // Action solids
+  purple:       '#c89010',
+  purpleEdge:   '#7a5608',
+  green:        '#1a9050',
+  greenEdge:    '#0e5830',
+  red:          '#d43838',
+  redEdge:      '#8a2020',
+  amber:        '#e06820',
+  amberEdge:    '#904008',
+  amberText:    '#1a0800',
 
   // Role pucks
   btnBg:     'radial-gradient(circle at 35% 30%, #fffbeb 0%, #f5d276 54%, #c9921c 100%)',
   btnText:   '#1e1402',
-  sbBg:      '#2b5f8a',
-  sbBorder:  '#8ec2eb',
-  sbText:    '#eff6ff',
-  bbBg:      '#b8322d',
-  bbBorder:  '#f59d99',
-  bbText:    '#fff7ed',
+  sbBg:      '#1a3060',
+  sbBorder:  '#60a8e8',
+  sbText:    '#deeeff',
+  bbBg:      '#601818',
+  bbBorder:  '#e06060',
+  bbText:    '#fff0ee',
 
   // Fonts
   syne: "'Epilogue', system-ui, sans-serif",
@@ -83,11 +85,11 @@ export const T = {
   mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
 
   // Shadows
-  shadowPill:   '0 4px 16px rgba(0, 0, 0, 0.52)',
-  shadowCard:   '0 8px 24px rgba(0, 0, 0, 0.44)',
-  shadowModal:  '0 12px 36px rgba(0, 0, 0, 0.68)',
-  shadowTable:  '0 20px 50px rgba(0, 0, 0, 0.80), inset 0 1px 0 rgba(255, 245, 224, 0.14)',
-  shadowFelt:   'inset 0 10px 28px rgba(0, 0, 0, 0.68), inset 0 0 0 1px rgba(167, 201, 87, 0.28)',
-  shadowWinner: '0 0 24px rgba(229, 185, 76, 0.40)',
-  shadowTurn:   '0 0 20px rgba(167, 201, 87, 0.34)',
+  shadowPill:   '0 4px 20px rgba(0, 0, 0, 0.55)',
+  shadowCard:   '0 8px 28px rgba(0, 0, 0, 0.50)',
+  shadowModal:  '0 16px 48px rgba(0, 0, 0, 0.75)',
+  shadowTable:  '0 24px 60px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 240, 200, 0.10)',
+  shadowFelt:   'inset 0 10px 28px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(240, 200, 32, 0.22)',
+  shadowWinner: '0 0 32px rgba(255, 112, 48, 0.60)',
+  shadowTurn:   '0 0 28px rgba(240, 200, 32, 0.65)',
 } as const

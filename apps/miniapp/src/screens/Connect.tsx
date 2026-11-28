@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useStore } from '../store/index.js'
 import { api } from '../lib/api.js'
 import { keplr, signInWithKeplr } from '../lib/keplr.js'
@@ -9,9 +9,17 @@ import { T } from '../lib/tokens.js'
 export function Connect({ onSignedIn }: { onSignedIn: (token: string) => void }) {
   const showToast = useStore((s) => s.showToast)
   const [busy, setBusy] = useState(false)
-  const installed = Boolean(keplr())
+  // window.keplr is injected asynchronously — one deferred check is enough.
+  const [installed, setInstalled] = useState(Boolean(keplr()))
+  useEffect(() => {
+    if (!installed) {
+      const id = setTimeout(() => setInstalled(Boolean(keplr())), 500)
+      return () => clearTimeout(id)
+    }
+  }, [])
 
   const connect = async () => {
+    if (!keplr()) { setInstalled(false); return } // re-check at click time
     setBusy(true)
     try {
       onSignedIn(await signInWithKeplr(await api.config()))
@@ -31,7 +39,7 @@ export function Connect({ onSignedIn }: { onSignedIn: (token: string) => void })
       justifyContent: 'center',
       gap: 24,
       padding: 24,
-      background: `radial-gradient(ellipse 85% 50% at 50% 34%, rgba(56, 102, 65, 0.50) 0%, ${T.base} 66%)`,
+      background: `radial-gradient(ellipse 85% 50% at 50% 34%, rgba(140, 100, 255, 0.22) 0%, ${T.base} 66%)`,
     }}>
       <div className="connect-panel" style={{
         background: T.cardBg,
@@ -46,7 +54,7 @@ export function Connect({ onSignedIn }: { onSignedIn: (token: string) => void })
         width: '100%',
         maxWidth: 320,
       }}>
-        <img src="/logo.png" alt="ATOM Poker" style={{ width: 96, height: 96, borderRadius: 20 }} />
+        <img src="logo.png" alt="ATOM Poker" style={{ width: 96, height: 96, borderRadius: 20 }} />
 
         <div style={{ fontFamily: T.syne, fontSize: 28, fontWeight: 800, color: T.textPrimary, letterSpacing: '-0.02em', textAlign: 'center' }}>
           ATOM POKER

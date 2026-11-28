@@ -10,16 +10,10 @@ export class ApiError extends Error {
 }
 
 const HTTP_FRIENDLY: Record<number, string> = {
-  400: 'Invalid request. Please check your input.',
   401: 'Session expired. Please sign in again.',
   403: 'You don\'t have permission to do that.',
-  404: 'Not found.',
   409: 'This action conflicts with current state. Please refresh and try again.',
-  422: 'Invalid input. Please check your details.',
   429: 'Too many requests. Please wait a moment and try again.',
-  500: 'Something went wrong on our end. Please try again shortly.',
-  502: 'Service temporarily unavailable. Please try again.',
-  503: 'Service temporarily unavailable. Please try again.',
 }
 
 export async function req<T>(path: string, opts: RequestInit & { token?: string } = {}): Promise<T> {

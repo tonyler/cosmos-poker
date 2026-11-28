@@ -33,7 +33,7 @@ function CardsEmblem() {
         <path d="M19 22c-2.6 2.8-4.2 4.3-4.2 5.8a2.3 2.3 0 0 0 3.7 1.8c-.2 1-.6 1.7-1.2 2.2h3.4c-.6-.5-1-1.2-1.2-2.2a2.3 2.3 0 0 0 3.7-1.8c0-1.5-1.6-3-4.2-5.8Z" fill="#fcd34d" opacity="0.88" />
       </g>
       <g transform="rotate(9 36 28)">
-        <rect x="26" y="6" width="24" height="33" rx="4.5" fill="#1a2d1c" stroke="rgba(167,201,87,0.50)" strokeWidth="1.2" />
+        <rect x="26" y="6" width="24" height="33" rx="4.5" fill="#251d4c" stroke="rgba(240,200,32,0.50)" strokeWidth="1.2" />
         <text x="31" y="17" fill="#ffffff" fontSize="9" fontWeight="700" fontFamily="JetBrains Mono, monospace">K</text>
         <path d="M38 22.5 42 27l-4 4.5-4-4.5 4-4.5Z" fill="#a78bfa" opacity="0.92" />
       </g>
@@ -476,7 +476,7 @@ export function Lobby() {
       height: '100%',
       display: 'flex',
       flexDirection: 'column',
-      background: `radial-gradient(ellipse 90% 42% at 50% -10%, rgba(56, 102, 65, 0.55) 0%, transparent 64%), radial-gradient(ellipse 60% 24% at 85% 0%, rgba(167, 201, 87, 0.10) 0%, transparent 70%), linear-gradient(180deg, ${T.base} 0%, ${T.roomVoid} 100%)`,
+      background: `radial-gradient(ellipse 90% 42% at 50% -10%, rgba(140, 100, 255, 0.22) 0%, transparent 58%), radial-gradient(ellipse 55% 24% at 92% 0%, rgba(255, 112, 48, 0.08) 0%, transparent 60%), linear-gradient(180deg, ${T.base} 0%, ${T.roomVoid} 100%)`,
       overflow: 'hidden',
     }}>
       {/* Top bar with brass emblem, safe-area padding & 44px wallet/profile controls */}
@@ -491,7 +491,7 @@ export function Lobby() {
         flexShrink: 0,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <img src="/logo.png" alt="ATOM Poker" style={{ width: 36, height: 36, borderRadius: 8, flexShrink: 0 }} />
+          <img src="logo.png" alt="ATOM Poker" style={{ width: 36, height: 36, borderRadius: 8, flexShrink: 0 }} />
           <div className="lobby-brand-wordmark" style={{
             fontFamily: T.syne,
             fontWeight: 700,
@@ -510,9 +510,9 @@ export function Lobby() {
               borderRadius: 12,
               border: 'none',
               borderBottom: `3px solid ${T.purpleEdge}`,
-              background: `linear-gradient(180deg, #c8e070 0%, ${T.purple} 100%)`,
-              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.50), 0 4px 14px rgba(0,0,0,0.28)`,
-              color: '#1a2d1c',
+              background: `linear-gradient(180deg, #f5d030 0%, ${T.purple} 100%)`,
+              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.44), 0 4px 20px rgba(0,0,0,0.45)`,
+              color: '#1a0800',
               fontFamily: T.sans,
               fontSize: 13,
               fontWeight: 700,
@@ -619,9 +619,9 @@ export function Lobby() {
                 minHeight: 36,
                 borderRadius: 0,
                 border: 'none',
-                borderBottom: on ? `2px solid ${T.textGreen}` : `2px solid transparent`,
+                borderBottom: on ? `2px solid ${T.textPurple}` : `2px solid transparent`,
                 background: 'transparent',
-                color: on ? T.textGreen : T.textMuted,
+                color: on ? T.textPurple : T.textMuted,
                 fontFamily: T.sans,
                 fontSize: 14,
                 fontWeight: 700,

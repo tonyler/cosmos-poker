@@ -35,6 +35,7 @@ if (!DATABASE_URL || !REDIS_URL) {
 
 const WS_PORT = Number(process.env['GATEWAY_WS_PORT'] ?? 4000)
 const MGMT_PORT = Number(process.env['GATEWAY_MGMT_PORT'] ?? 4001)
+const MGMT_SECRET = process.env['GATEWAY_MGMT_SECRET'] ?? ''
 
 const LOG_LEVEL = process.env['LOG_LEVEL'] ?? 'info'
 const MAX_MANAGEMENT_BODY_BYTES = 64 * 1024
@@ -82,6 +83,16 @@ syncing.unref()
 // Only reachable from localhost; NOT exposed to clients.
 
 const mgmt = http.createServer(async (req, res) => {
+  // Verify shared secret when configured
+  if (MGMT_SECRET) {
+    const auth = req.headers['authorization'] ?? ''
+    if (auth !== `Bearer ${MGMT_SECRET}`) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Unauthorized' }))
+      return
+    }
+  }
+
   if (req.method === 'POST' && req.url === '/rooms') {
     try {
       const body = await readBody(req)

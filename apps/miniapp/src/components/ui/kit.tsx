@@ -8,17 +8,17 @@ type Variant = 'primary' | 'secondary' | 'danger'
 
 const VARIANT: Record<Variant, CSSProperties> = {
   primary: {
-    background: `linear-gradient(180deg, #c8e070 0%, ${T.purple} 100%)`,
+    background: `linear-gradient(180deg, #f5d030 0%, ${T.purple} 100%)`,
     border: 'none',
     borderBottom: `3px solid ${T.purpleEdge}`,
-    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.50), 0 4px 14px rgba(0, 0, 0, 0.32)`,
-    color: '#1a2d1c',
+    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.44), 0 4px 20px rgba(0, 0, 0, 0.45)`,
+    color: '#1a0800',
   },
   secondary: {
-    background: 'linear-gradient(180deg, rgba(106,153,78,0.28) 0%, rgba(56,102,65,0.18) 100%)',
+    background: 'linear-gradient(180deg, rgba(180,160,255,0.14) 0%, rgba(180,160,255,0.06) 100%)',
     border: 'none',
-    borderBottom: `3px solid rgba(10, 20, 11, 0.85)`,
-    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.14), 0 4px 14px rgba(0, 0, 0, 0.28)`,
+    borderBottom: `3px solid rgba(10, 8, 24, 0.90)`,
+    boxShadow: `inset 0 1px 0 rgba(255,240,220,0.12), 0 4px 14px rgba(0, 0, 0, 0.38)`,
     color: T.textPrimary,
   },
   danger: {
@@ -187,7 +187,7 @@ export function Screen({ title, onBack, right, children }: {
       height: '100%',
       display: 'flex',
       flexDirection: 'column',
-      background: `radial-gradient(ellipse 90% 44% at 50% -10%, rgba(56, 102, 65, 0.50) 0%, ${T.base} 56%, ${T.roomVoid} 100%)`,
+      background: `radial-gradient(ellipse 90% 44% at 50% -10%, rgba(140, 100, 255, 0.18) 0%, ${T.base} 56%, ${T.roomVoid} 100%)`,
       overflow: 'hidden',
     }}>
       {(title || onBack || right) && (

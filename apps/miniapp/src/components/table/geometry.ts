@@ -55,14 +55,11 @@ export interface Geometry {
 /** Seat boxes never change size; everything that comes and goes has its own place. */
 export const SEAT_BOX = { w: 88, h: 94 }
 export const MY_SEAT_BOX = { w: 124, h: 178 } // holds hero's fanned md hole cards
-/** An opponent's two cards shown at showdown, outside the box (the hand name is the badge). */
-const SHOWN_HAND = { w: 97, h: 64 }
-
 /** Distance from a box's centre to its edge along a unit direction. */
-function toEdge(half: { w: number; h: number }, ux: number, uy: number): number {
-  return Math.min(Math.abs(ux) > 1e-6 ? half.w / Math.abs(ux) : Infinity, Math.abs(uy) > 1e-6 ? half.h / Math.abs(uy) : Infinity)
+function toEdge(box: { w: number; h: number }, ux: number, uy: number): number {
+  const hw = box.w / 2, hh = box.h / 2
+  return Math.min(Math.abs(ux) > 1e-6 ? hw / Math.abs(ux) : Infinity, Math.abs(uy) > 1e-6 ? hh / Math.abs(uy) : Infinity)
 }
-const half = (b: { w: number; h: number }) => ({ w: b.w / 2, h: b.h / 2 })
 
 export function makeGeometry(width: number, height: number, seats: Map<string, Point>, playerCount: number, myUserId: string): Geometry {
   const px = (p: Point): Point => ({ x: (p.x / 100) * width, y: (p.y / 100) * height })
@@ -82,7 +79,7 @@ export function makeGeometry(width: number, height: number, seats: Map<string, P
   // A bet sits on the line from the seat to the board, just past the seat's edge.
   const bet = (userId: string): Point => {
     const { s, ux, uy, len } = toBoard(userId)
-    const box = half(userId === myUserId ? MY_SEAT_BOX : SEAT_BOX)
+    const box = userId === myUserId ? MY_SEAT_BOX : SEAT_BOX
     const d = Math.min(toEdge(box, ux, uy) + 30, len * 0.58)
     return { x: s.x + ux * d, y: s.y + uy * d }
   }
@@ -94,8 +91,8 @@ export function makeGeometry(width: number, height: number, seats: Map<string, P
     const k = Math.hypot(d0.ux * 0.45, d0.uy) || 1
     const ux = (d0.ux * 0.45) / k
     const uy = d0.uy / k
-    // +14 clears the badge on the seat's bottom edge
-    const d = toEdge(half(SEAT_BOX), ux, uy) + toEdge(half(SHOWN_HAND), ux, uy) + 14
+    // +14 clears the badge on the seat's bottom edge; shown hand is 97×64
+    const d = toEdge(SEAT_BOX, ux, uy) + toEdge({ w: 97, h: 64 }, ux, uy) + 14
     return { x: ux * d, y: uy * d }
   }
 

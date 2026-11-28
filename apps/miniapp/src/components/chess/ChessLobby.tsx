@@ -197,10 +197,10 @@ export function ChessLobby() {
               alignItems: 'center',
               textAlign: 'center',
               gap: 12,
-              background: `radial-gradient(ellipse at 50% 0%, rgba(22, 97, 77, 0.22) 0%, ${T.cardBg} 70%)`,
-              borderColor: 'rgba(245, 158, 11, 0.16)',
+              background: `radial-gradient(ellipse at 50% 0%, rgba(140, 100, 255, 0.18) 0%, ${T.cardBg} 70%)`,
+              borderColor: T.borderStrong,
             }}>
-              <div style={{ fontSize: 28 }} aria-hidden>♟</div>
+              <div style={{ fontSize: 28, color: T.textPurple }} aria-hidden>♟</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <div style={{ fontFamily: T.syne, fontSize: 17, fontWeight: 700, color: T.textPrimary, letterSpacing: '-0.01em' }}>
                   No open matches

@@ -18,12 +18,14 @@ import { sngRoutes } from './routes/sng.js'
 import type { OnSngStarted } from './routes/sng.js'
 import * as sng from '@poker/sng'
 
-function buildGatewayCallback(mgmtUrl: string): OnSngStarted | undefined {
+function buildGatewayCallback(mgmtUrl: string, secret?: string): OnSngStarted | undefined {
   if (!mgmtUrl) return undefined
   return async (tableId, sngId, config) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (secret) headers['Authorization'] = `Bearer ${secret}`
     const res = await fetch(`${mgmtUrl}/rooms`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ tableId, sngId, config }),
     })
     if (!res.ok) {
@@ -107,7 +109,7 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
   await fastify.register(adminRoutes, { pool: sngPool, adminToken: config.ADMIN_TOKEN })
   // If no in-process callback supplied (separate-process deploy), call the
   // gateway management HTTP API instead.
-  const onSngStarted = extras?.onSngStarted ?? buildGatewayCallback(config.GATEWAY_MGMT_URL)
+  const onSngStarted = extras?.onSngStarted ?? buildGatewayCallback(config.GATEWAY_MGMT_URL, config.GATEWAY_MGMT_SECRET)
 
   let triggerTournamentTick: (() => void) | undefined
   await fastify.register(sngRoutes, {

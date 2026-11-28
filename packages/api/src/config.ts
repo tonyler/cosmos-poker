@@ -17,6 +17,8 @@ const schema = z.object({
    * pass onSngStarted directly to buildApp().
    */
   GATEWAY_MGMT_URL: z.string().default('http://127.0.0.1:4001'),
+  /** Shared secret for the gateway management API. Must match GATEWAY_MGMT_SECRET on the gateway. */
+  GATEWAY_MGMT_SECRET: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(16).optional()),
   /** Turn timeout forwarded to the table engine (ms). */
   TURN_TIMEOUT_MS: z.coerce.number().int().default(45_000),
   /** Brief server-owned pause after each street is dealt. */
@@ -54,8 +56,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     console.error(result.error.flatten().fieldErrors)
     process.exit(1)
   }
-  if (result.data.NODE_ENV === 'production' && result.data.FREE_PLAY) {
-    console.error('[config] FREE_PLAY is forbidden in production')
+  if (result.data.WITHDRAWALS_ENABLED && result.data.FREE_PLAY) {
+    console.error('[config] FREE_PLAY must be false when WITHDRAWALS_ENABLED is true')
     process.exit(1)
   }
   return result.data

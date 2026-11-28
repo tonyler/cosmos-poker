@@ -13,7 +13,6 @@ export const CARD_DIMS: Record<CardSize, { w: number; h: number }> = {
 
 export const CARD_RADIUS = 7
 
-const RANK: Record<string, string> = { T: '10' }
 export const SUIT_COLOR: Record<string, string> = { s: '#111827', h: '#e11d48', d: '#2563eb', c: '#15803d' }
 
 /** 'Td' → { rank: '10', suit: 'd' } */
@@ -21,7 +20,7 @@ export function cardParts(card: Card): { rank: string; suit: 's' | 'h' | 'd' | '
   const rank = card[0]!
   const suit = card[1]!
   if (!'23456789TJQKA'.includes(rank) || !'shdc'.includes(suit)) throw new Error(`Unknown card: ${card}`)
-  return { rank: RANK[rank] ?? rank, suit: suit as 's' | 'h' | 'd' | 'c' }
+  return { rank: rank === 'T' ? '10' : rank, suit: suit as 's' | 'h' | 'd' | 'c' }
 }
 
 /** Suit marks as vector paths: font glyphs (♥ ♦) can render as emoji on iOS. */

@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import type { ActionType, ClientView, LegalAction, WsStatus } from '../../types.js'
 import { T } from '../../lib/tokens.js'
-import { haptic } from '../../lib/haptics.js'
 
 interface ActionBarProps {
   view: ClientView
@@ -49,7 +48,6 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
   }, [view.actingUserId])
 
   const handleAction = (action: ActionType, amt?: number) => {
-    haptic.impact(action === 'allin' ? 'medium' : 'light')
     setPending(true)
     setExpandedAction(null)
     setRaw(null)
@@ -202,7 +200,7 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
                   <button
                     key={label}
                     type="button"
-                    onClick={() => { haptic.impact('light'); setRaw(null); setAmount(value) }}
+                    onClick={() => { setRaw(null); setAmount(value) }}
                     style={{
                       flex: 1,
                       minHeight: 34,
@@ -412,11 +410,11 @@ function actionStyle(action: ActionType): { bg: string; edge: string; color: str
       return { bg: `linear-gradient(180deg, #c43d38 0%, ${T.red} 100%)`, edge: T.redEdge, color: T.textPrimary }
     case 'check':
     case 'call':
-      return { bg: `linear-gradient(180deg, #248255 0%, ${T.green} 100%)`, edge: T.greenEdge, color: T.textPrimary }
+      return { bg: `linear-gradient(180deg, #30c868 0%, ${T.green} 100%)`, edge: T.greenEdge, color: T.textPrimary }
     case 'bet':
     case 'raise':
-      return { bg: `linear-gradient(180deg, #eec45a 0%, ${T.amber} 100%)`, edge: T.amberEdge, color: T.amberText }
+      return { bg: `linear-gradient(180deg, #ff9848 0%, ${T.amber} 100%)`, edge: T.amberEdge, color: T.amberText }
     case 'allin':
-      return { bg: `linear-gradient(180deg, #c4b5fd 0%, ${T.purple} 100%)`, edge: T.purpleEdge, color: '#0a0b1a' }
+      return { bg: `linear-gradient(180deg, #f5d030 0%, ${T.purple} 100%)`, edge: T.purpleEdge, color: '#1a0800' }
   }
 }
