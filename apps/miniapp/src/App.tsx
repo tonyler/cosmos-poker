@@ -102,12 +102,6 @@ export function App() {
         const saved = savedSession.get()
         if (saved && (await api.me(saved).then(() => true, () => false))) return await enter(saved, linkedGame.current)
         savedSession.clear()
-        if (document.querySelector('[data-landing]')) {
-          delete document.documentElement.dataset.appActive
-          const rootEl = document.getElementById('root')
-          if (rootEl) rootEl.hidden = true
-          return
-        }
         setNeedsWallet(true)
       } catch (err) {
         setInitError(err instanceof Error ? err.message : 'Failed to initialize')
