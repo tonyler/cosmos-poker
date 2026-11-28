@@ -706,31 +706,6 @@ export function Lobby() {
       </div>
       </>}
 
-      {/* Trust footer — rake, on-chain transparency, withdrawal info */}
-      <div style={{
-        paddingInline: 'clamp(12px, calc(18vw - 48px), 18px)',
-        paddingBottom: 'max(10px, env(safe-area-inset-bottom))',
-        paddingTop: 8,
-        display: 'flex',
-        justifyContent: 'center',
-        gap: 16,
-        flexShrink: 0,
-        borderTop: `1px solid ${T.borderRow}`,
-        flexWrap: 'wrap',
-      }}>
-        {[
-          { label: '5% rake', title: 'House takes 5% of each buy-in as a fee' },
-          { label: 'On-chain · Cosmos Hub', title: 'Funds held in ATOM on the Cosmos Hub blockchain' },
-          { label: 'Non-custodial withdrawals', title: 'Withdraw to your Keplr wallet at any time' },
-        ].map(({ label, title }) => (
-          <span key={label} title={title} style={{
-            fontFamily: T.sans, fontSize: 11, color: T.textDim, cursor: 'default',
-            borderBottom: `1px dotted ${T.textDim}`,
-          }}>
-            {label}
-          </span>
-        ))}
-      </div>
     </div>
   )
 }
