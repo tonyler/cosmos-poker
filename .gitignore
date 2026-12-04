@@ -33,3 +33,9 @@ AGENTS.md
 CLAUDE.md
 .claude/
 tasks/
+.agents/
+skills-lock.json
+.impeccable/
+
+# Dev sandbox (not needed for deployment)
+sandbox/
