@@ -212,6 +212,9 @@ export class ChessRoom {
       )
       await this.matchService.recordResult(this.matchId, result, winnerId, reason)
       await this.matchService.completeRoom(this.matchId)
+      // ponytail: settle escrow on-chain if configured; failure logged but doesn't block
+      await this.matchService.settleEscrow?.(this.matchId)
+        .catch(err => this.log.error({ err, matchId: this.matchId }, 'Chess escrow settlement failed — manual review needed'))
       this.broadcastView()
     } catch (err) {
       this.log.error({ err, matchId: this.matchId }, 'Error recording chess match result')

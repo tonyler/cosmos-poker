@@ -142,7 +142,49 @@ const sngService = {
     }
   },
 }
-const chessMatchService = createChessMatchService(pool)
+const baseChessMatchService = createChessMatchService(pool)
+const chessMatchService = {
+  ...baseChessMatchService,
+  settleEscrow: async (matchId: string) => {
+    const { rows: [row] } = await pool.query<{
+      escrow_contract: string | null; escrow_seed: string | null;
+      result: string | null; winner_id: string | null;
+      creator_id: string; joiner_id: string; buyin_uatom: string;
+    }>(
+      `SELECT escrow_contract, escrow_seed, result, winner_id, creator_id, joiner_id, buyin_uatom
+       FROM chess_matches WHERE id = $1`, [matchId],
+    )
+    if (!row?.escrow_contract || !escrow) return
+
+    const buyin = BigInt(row.buyin_uatom)
+    if (buyin === 0n) return
+
+    // Resolve cosmos addresses for both players
+    const { rows: users } = await pool.query<{ id: string; cosmos_address: string | null }>(
+      `SELECT id, cosmos_address FROM users WHERE id = ANY($1)`,
+      [[row.creator_id, row.joiner_id]],
+    )
+    const addrMap = new Map(users.map(u => [u.id, u.cosmos_address]))
+
+    const payouts: { address: string; amount: string }[] = []
+    if (row.result === 'draw') {
+      // Split evenly; odd remainder to creator
+      const half = buyin
+      for (const uid of [row.creator_id, row.joiner_id]) {
+        const addr = addrMap.get(uid)
+        if (addr) payouts.push({ address: addr, amount: String(half) })
+      }
+    } else if (row.winner_id) {
+      const addr = addrMap.get(row.winner_id)
+      if (addr) payouts.push({ address: addr, amount: String(buyin * 2n) })
+    }
+
+    await escrow.settleGame(matchId, payouts, row.escrow_seed ?? '')
+    const { markContractSettled } = await import('@poker/chess-match')
+    await markContractSettled(pool, matchId)
+    log.info({ matchId, payoutCount: payouts.length }, 'Chess escrow game settled on contract')
+  },
+}
 
 const gateway = new Gateway({ pool, redis, sngService, chessMatchService, log, port: WS_PORT })
 await new Promise<void>(res => gateway.wss.once('listening', res))

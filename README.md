@@ -30,9 +30,9 @@ MEOW is a fully self-hostable poker and chess platform that settles games on **C
 ### Features
 
 - **Texas Hold'em Sit & Go** tournaments (2-6 players) with configurable blind structures
-- **Chess** with time controls (5+0, 5+3, 10+0) and bot opponents
-- **On-chain escrow** — buy-ins are held by a CosmWasm smart contract, not the operator
-- **Provably fair** — SHA-256 seed commitment on-chain before cards are dealt, revealed at settlement
+- **Chess** with time controls (5+0, 5+3, 10+0), wager support, and bot opponents
+- **On-chain escrow** — poker and chess buy-ins are held by a CosmWasm smart contract, not the operator
+- **Provably fair** — SHA-256 seed commitment on-chain before games start, revealed at settlement
 - **Self-refund safety** — 4-hour ForceExpire timeout lets players reclaim funds if the server disappears
 - **Free play mode** — zero-buy-in tables with AI bot opponents for practice
 - **Real-time WebSocket** game engine with crash recovery via Redis snapshots
@@ -137,15 +137,17 @@ bash scripts/stop.sh
 
 ## Smart Contract
 
-The escrow contract (`contracts/escrow/`) is a CosmWasm smart contract deployed on Cosmos Hub that holds player buy-ins and enforces fair settlement.
+The escrow contract (`contracts/escrow/`) is a CosmWasm smart contract deployed on Cosmos Hub that holds player buy-ins and enforces fair settlement for both poker and chess.
 
 ### How It Works
 
-1. **Operator creates a game** with a SHA-256 seed commitment (`seed_hash`)
-2. **Players join** by sending exact buy-in amount to the contract
+1. **Operator creates a game** (poker SNG or chess match) with a SHA-256 seed commitment (`seed_hash`)
+2. **Players join** by sending exact buy-in amount to the contract (2 for chess, 2-6 for poker)
 3. **Operator settles** with payout distribution and seed reveal — contract verifies `sha256(seed_reveal) == seed_hash`
 4. **Players claim** their winnings directly from the contract
 5. **Safety timeout** — if the operator disappears, any player can call `ForceExpire` after 4 hours to cancel and self-refund
+
+For chess, the winner takes the full prize pool (2× buy-in), or on draw each player gets their buy-in back. Free matches and bot games remain custodial.
 
 ### Contract Security
 

@@ -148,6 +148,7 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
   })
   await fastify.register(chessRoutes, {
     pool: sngPool,
+    escrow,
   })
 
   // Public lobbies must never accumulate empty 0/N tables. This also covers
