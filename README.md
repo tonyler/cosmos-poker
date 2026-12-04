@@ -20,7 +20,7 @@
 ---
 
 <p align="center">
-  <img src="docs/banner.jpg" alt="MEOW poker table" width="680" />
+  <img src="docs/screenshot.png" alt="MEOW app — game lobby" width="360" />
 </p>
 
 ## What is MEOW?
