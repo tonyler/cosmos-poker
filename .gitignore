@@ -39,3 +39,7 @@ skills-lock.json
 
 # Dev sandbox (not needed for deployment)
 sandbox/
+
+# Server-specific scripts (local ops, not for forks)
+start.sh
+stop.sh
