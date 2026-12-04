@@ -38,6 +38,8 @@ export interface Sng {
   started_at: Date | null
   finished_at: Date | null
   cancelled_at: Date | null
+  escrow_contract: string | null
+  contract_settled: boolean
 }
 
 export interface SngRegistration {

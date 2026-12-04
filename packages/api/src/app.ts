@@ -6,7 +6,8 @@ import pg from 'pg'
 import { Redis } from 'ioredis'
 import * as ledger from '@poker/ledger'
 import { initRedis, closeRedis } from '@poker/auth'
-import { createRpcAdapter } from '@poker/chain'
+import { createRpcAdapter, createEscrowClient } from '@poker/chain'
+import type { EscrowClient } from '@poker/chain'
 import { runSolvencyCheck, startSolvencyCron } from './solvency-cron.js'
 import { defaultChainAlertLimits, startChainAlerts } from './chain-alerts.js'
 import { healthRoutes } from './routes/health.js'
@@ -35,7 +36,6 @@ function buildGatewayCallback(mgmtUrl: string, secret?: string): OnSngStarted | 
   }
 }
 
-import { withdrawalRoutes } from './routes/withdrawals.js'
 import { chessRoutes } from './routes/chess.js'
 import type { Config } from './config.js'
 
@@ -50,6 +50,18 @@ export interface AppExtras {
 
 export async function buildApp(config: Config, extras?: AppExtras): Promise<FastifyInstance> {
   const rpc = config.RPC_URL ? await createRpcAdapter(config.RPC_URL) : undefined
+
+  // On-chain escrow for paid games (requires a CosmWasm chain + deployed contract)
+  let escrow: EscrowClient | undefined
+  if (config.ESCROW_CONTRACT && config.RPC_URL) {
+    escrow = await createEscrowClient({
+      rpcUrl: config.RPC_URL,
+      contractAddress: config.ESCROW_CONTRACT,
+      denom: config.DENOM,
+      mnemonic: process.env['WITHDRAWAL_MNEMONIC'],
+      bech32Prefix: config.BECH32_PREFIX,
+    })
+  }
   const fastify = Fastify({
     // Production sits behind nginx on the same machine: take the client's
     // address from X-Forwarded-For, but only when the proxy is local.
@@ -79,10 +91,22 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
   const sngPool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 10 })
 
   // ── Plugins ──────────────────────────────────────────────────────────────
-  await fastify.register(cors, { origin: config.NODE_ENV !== 'production' })
+  // ponytail: in production restrict CORS to the miniapp origin; dev allows all
+  await fastify.register(cors, {
+    origin: config.NODE_ENV === 'production'
+      ? [/\.telegram\.org$/, /^https:\/\/t\.me$/]
+      : true,
+  })
 
   // Limit routes without a custom policy by client IP.
   await fastify.register(rateLimit, { global: true, max: 300, timeWindow: '1 minute' })
+
+  // Security headers
+  fastify.addHook('onSend', async (_request, reply) => {
+    reply.header('X-Content-Type-Options', 'nosniff')
+    reply.header('X-Frame-Options', 'DENY')
+    reply.header('Referrer-Policy', 'no-referrer')
+  })
 
   // ── Error handler ─────────────────────────────────────────────────────────
   fastify.setErrorHandler(async (error, request, reply) => {
@@ -111,37 +135,16 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
   // gateway management HTTP API instead.
   const onSngStarted = extras?.onSngStarted ?? buildGatewayCallback(config.GATEWAY_MGMT_URL, config.GATEWAY_MGMT_SECRET)
 
-  let triggerTournamentTick: (() => void) | undefined
   await fastify.register(sngRoutes, {
     pool: sngPool,
+    depositAddress: config.DEPOSIT_ADDRESS,
     onSngStarted,
     turnTimeoutMs: extras?.turnTimeoutMs ?? config.TURN_TIMEOUT_MS,
     streetTransitionMs: extras?.streetTransitionMs ?? config.STREET_TRANSITION_MS,
     showdownTransitionMs: extras?.showdownTransitionMs ?? config.SHOWDOWN_TRANSITION_MS,
     publishEvent: config.NODE_ENV !== 'test' ? publishEvent : undefined,
-    onRegisterTick: (trigger) => { triggerTournamentTick = trigger },
     freePlay: config.FREE_PLAY,
-  })
-  // Advance/finalize parent tournaments immediately when a child table finishes
-  // instead of waiting up to 5 seconds for the periodic ticker.
-  let subRedis: Redis | undefined
-  if (config.NODE_ENV !== 'test') {
-    subRedis = new Redis(config.REDIS_URL)
-    subRedis.subscribe('poker:sng:finished').catch((err) => {
-      fastify.log.warn({ err }, 'Failed to subscribe to poker:sng:finished')
-    })
-    subRedis.on('message', (channel) => {
-      if (channel === 'poker:sng:finished') triggerTournamentTick?.()
-    })
-  }
-  await fastify.register(withdrawalRoutes, {
-    pool: sngPool,
-    bech32Prefix: config.BECH32_PREFIX,
-    minWithdrawalUatom: config.MIN_WITHDRAWAL_UATOM,
-    withdrawalFeeUatom: config.WITHDRAWAL_FEE_UATOM,
-    maxPendingPerUser: config.MAX_PENDING_PER_USER,
-    enabled: config.WITHDRAWALS_ENABLED,
-    maxSolvencyAgeMs: config.SOLVENCY_INTERVAL_MS * 2,
+    escrow,
   })
   await fastify.register(chessRoutes, {
     pool: sngPool,
@@ -188,7 +191,6 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
     if (chainAlertTimer) clearInterval(chainAlertTimer)
     await Promise.all([ledger.close(), closeRedis(), sngPool.end()])
     pubRedis.disconnect()
-    subRedis?.disconnect()
   })
 
   return fastify

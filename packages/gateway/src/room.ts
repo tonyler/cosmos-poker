@@ -7,7 +7,7 @@ import type { SngService, Logger } from './types.js'
 
 const SNAPSHOT_INTERVAL_MS = 5_000
 const TICK_INTERVAL_MS = 250
-const DISCONNECT_GRACE_MS = 10_000
+// ponytail: DISCONNECT_GRACE_MS removed — disconnecting no longer extends deadlines
 // Keep recovery state through a prolonged gateway outage. Completed rooms are
 // removed by normal Redis expiry, while active rooms overwrite this key every
 // five seconds.
@@ -23,7 +23,6 @@ export class Room {
   private lastBroadcastSeq: number // how many events have been broadcast so far
   private lastLoggedSeq: number    // how many events have been logged so far
   private lastTurnNotified: { userId: string; handNumber: number } | null = null
-  private disconnectGrace: { userId: string; handNumber: number; deadline: number } | null = null
 
   constructor(
     public readonly tableId: string,
@@ -65,26 +64,15 @@ export class Room {
     return true
   }
 
-  /** Remove a socket. Does NOT fold the player — the tick timer handles it. */
+  /** Remove a socket. Does NOT fold the player — the tick timer handles it.
+   * No deadline extension: disconnecting must never grant extra thinking time. */
   leave(userId: string, ws: WebSocket): void {
     const set = this.sockets.get(userId)
     if (!set) return
     set.delete(ws)
     if (set.size === 0) {
       this.sockets.delete(userId)
-      // A short grace period makes mobile network/background transitions less
-      // punishing while preserving a bounded turn time for the opponent.
       if (this.state.actingUserId === userId && this.state.actingDeadline !== null) {
-        const previousGrace = this.disconnectGrace
-        const alreadyGranted = previousGrace?.userId === userId &&
-          previousGrace.handNumber === this.state.handNumber &&
-          previousGrace.deadline === this.state.actingDeadline
-        if (!alreadyGranted) {
-          const grace = Math.min(DISCONNECT_GRACE_MS, this.state.turnTimeoutMs)
-          const deadline = Math.max(this.state.actingDeadline, Date.now() + grace)
-          this.state = { ...this.state, actingDeadline: deadline }
-          this.disconnectGrace = { userId, handNumber: this.state.handNumber, deadline }
-        }
         this.notifyDisconnectedTurn()
       }
     }
@@ -218,7 +206,12 @@ export class Room {
       // 2. Record results
       await this.sngService.recordResults(this.sngId, this.state.finishPlacements)
 
-      // 2b. Publish finished event for bot
+      // 2b. Auto-payout winners to their deposit addresses (no-op for free games)
+      await this.sngService.triggerAutoPayouts?.(this.sngId).catch(err =>
+        this.log.error({ err, sngId: this.sngId }, 'Auto-payout failed — winners must be paid manually'),
+      )
+
+      // 2c. Publish finished event for bot
       await this.redis.publish('poker:sng:finished', JSON.stringify({
         sngId: this.sngId,
         placements: this.state.finishPlacements,

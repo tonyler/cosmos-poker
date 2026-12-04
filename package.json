@@ -32,5 +32,8 @@
     "typescript": "^5.9.3",
     "vitest": "^2.1.9",
     "ws": "^8.18.0"
+  },
+  "dependencies": {
+    "@cosmjs/cosmwasm-stargate": "^0.32.4"
   }
 }

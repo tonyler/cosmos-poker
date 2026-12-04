@@ -1,4 +1,4 @@
-import type { MeResponse, SngInfo, WithdrawalRow, GameHistoryItem, LedgerEntry, HandHistoryResponse } from '../types.js'
+import type { MeResponse, SngInfo, JoinRequestResponse, GameHistoryItem, HandHistoryResponse } from '../types.js'
 
 const BASE = import.meta.env.VITE_API_BASE ?? ''
 
@@ -65,32 +65,29 @@ export const api = {
     req<SngInfo[]>('/api/sngs', { token: token ?? undefined }),
 
   createSng: (token: string, buyInAtom: string, addBots = false, maxPlayers?: number) =>
-    req<SngInfo>('/api/sngs', { method: 'POST', token, body: JSON.stringify({ buyInAtom, addBots, maxPlayers }) }),
-
-  createTournament: (token: string, buyInAtom: string, startsAt: string) =>
-    req<SngInfo>('/api/sngs', { method: 'POST', token, body: JSON.stringify({ buyInAtom, startsAt }) }),
+    req<SngInfo & { joinRequest?: JoinRequestResponse }>('/api/sngs', { method: 'POST', token, body: JSON.stringify({ buyInAtom, addBots, maxPlayers }) }),
 
   sng: (token: string, id: string) =>
     req<SngInfo>('/api/sngs/' + id, { token }),
 
+  /** For free tables: returns { started }. For paid tables: returns JoinRequestResponse. */
   register: (token: string, id: string) =>
-    req<unknown>(`/api/sngs/${id}/register`, { method: 'POST', token, body: '{}' }),
+    req<{ started?: boolean } | JoinRequestResponse>(`/api/sngs/${id}/register`, { method: 'POST', token, body: '{}' }),
+
+  /** Poll until status = 'confirmed'. */
+  joinStatus: (token: string, sngId: string, code: string) =>
+    req<{ status: 'pending' | 'confirmed' | 'expired'; registered?: boolean; started?: boolean }>(
+      `/api/sngs/${sngId}/join/${code}`, { token },
+    ),
+
+  cancelJoin: (token: string, sngId: string, code: string) =>
+    req<{ ok: boolean }>(`/api/sngs/${sngId}/join/${code}`, { method: 'DELETE', token }),
 
   unregister: (token: string, id: string) =>
     req<{ ok: boolean }>(`/api/sngs/${id}/register`, { method: 'DELETE', token }),
 
   cancelSng: (token: string, id: string) =>
     req<{ ok: boolean }>(`/api/sngs/${id}`, { method: 'DELETE', token }),
-
-  withdrawals: (token: string) =>
-    req<WithdrawalRow[]>('/api/withdrawals', { token }),
-
-  createWithdrawal: (token: string, amountUatom: string, toAddress: string, idempotencyKey: string) =>
-    req<WithdrawalRow>('/api/withdrawals', {
-      method: 'POST',
-      token,
-      body: JSON.stringify({ amountUatom, toAddress, idempotencyKey }),
-    }),
 
   updateProfile: (token: string, opts: { displayName?: string | null; customPhoto?: string | null }) =>
     req<{ displayName: string | null; customPhoto: string | null }>('/api/me', {
@@ -104,7 +101,4 @@ export const api = {
 
   handHistory: (token: string, id: string) =>
     req<HandHistoryResponse>(`/api/sngs/${id}/hand-history`, { token }),
-
-  ledger: (token: string) =>
-    req<{ entries: LedgerEntry[]; nextCursor: string | null }>('/api/ledger', { token }),
 }

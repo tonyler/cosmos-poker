@@ -61,8 +61,9 @@ export async function optionalAuthenticate(request: FastifyRequest): Promise<voi
   }
 }
 
-/** Rate-limit key generator for authenticated routes: one bucket per session token. */
+/** Rate-limit key generator for authenticated routes: one bucket per user or IP.
+ * Uses the validated user ID (set by authenticate), never the raw token. Fake
+ * tokens can't create fresh buckets because unauthenticated requests key on IP. */
 export function authedRateLimitKey(request: FastifyRequest): string {
-  const auth = request.headers.authorization
-  return auth?.startsWith('Bearer ') ? `sess:${auth.slice(7)}` : `ip:${request.ip}`
+  return request.user ? `user:${request.user.id}` : `ip:${request.ip}`
 }

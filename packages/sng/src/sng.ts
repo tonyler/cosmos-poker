@@ -35,6 +35,8 @@ export function rowToSng(row: any): Sng {
     started_at: row.started_at ?? null,
     finished_at: row.finished_at ?? null,
     cancelled_at: row.cancelled_at ?? null,
+    escrow_contract: row.escrow_contract ?? null,
+    contract_settled: Boolean(row.contract_settled),
   }
 }
 
@@ -215,11 +217,9 @@ export async function register(
       throw new SngError('Not open for registration', 'NOT_REGISTERING')
     }
 
-    // One table at a time, and one tournament at a time. A tournament never
-    // blocks a table (it may start days later), nor a table a tournament.
-    // This belongs in the transaction, rather than only in the HTTP route, so
-    // concurrent requests and non-HTTP callers cannot bypass it.
-    const conflict = await activeConflict(client, userId, sng.starts_at ? 'tournament' : 'table', sngId)
+    // One table at a time. This belongs in the transaction so concurrent
+    // requests and non-HTTP callers cannot bypass it.
+    const conflict = await activeConflict(client, userId, sngId)
     if (conflict) throw new SngError(conflict, 'ACTIVE_TABLE')
 
     // 3. Get template
@@ -271,8 +271,7 @@ export async function register(
     )
 
     // 7. Charge every reserved player atomically when the table fills.
-    // A tournament starts at its start time instead (see tournament.ts).
-    if (sng.starts_at == null && Number(count) === template.max_players) {
+    if (Number(count) === template.max_players) {
       await chargeEntries(client, sngId, 'starting', !opts.skipBalanceCheck)
       return { started: true }
     }
@@ -280,28 +279,22 @@ export async function register(
   })
 }
 
-/** Why this player can't join another game of this kind right now, if they can't. */
+/** Why this player can't join another table right now, if they can't. */
 export async function activeConflict(
   db: Pool | PoolClient,
   userId: string,
-  kind: 'table' | 'tournament',
   exceptSngId?: string,
 ): Promise<string | null> {
-  // A tournament you're still in once it runs counts as a table too: its next
-  // round can deal you in at any moment.
-  const { rows } = await db.query<{ tournament: boolean }>(
-    `SELECT s.starts_at IS NOT NULL AS tournament
+  const { rows } = await db.query(
+    `SELECT 1
      FROM sng_registrations r
      JOIN sngs s ON s.id = r.sng_id
      WHERE r.user_id = $1 AND r.sng_id IS DISTINCT FROM $2 AND r.unregistered_at IS NULL
-       AND ((s.starts_at IS NOT NULL) = $3 OR (NOT $3 AND s.status = 'running'))
        AND (s.status IN ('registering', 'starting') OR (s.status = 'running' AND r.finish_place IS NULL))
      LIMIT 1`,
-    [userId, exceptSngId ?? null, kind === 'tournament'],
+    [userId, exceptSngId ?? null],
   )
-  if (rows.length === 0) return null
-  if (kind === 'tournament') return 'You are already in a tournament'
-  return rows[0]!.tournament ? 'You are still in a tournament' : 'You already have an active table'
+  return rows.length > 0 ? 'You already have an active table' : null
 }
 
 /** Leave every game that hasn't started yet (used on self-exclusion). */
@@ -721,8 +714,7 @@ export async function registerRoom(
 export async function tablesToLaunch(pool: Pool): Promise<string[]> {
   const { rows } = await pool.query<{ id: string }>(
     `SELECT s.id FROM sngs s
-     WHERE s.starts_at IS NULL
-       AND s.created_at > now() - interval '1 hour'
+     WHERE s.created_at > now() - interval '1 hour'
        AND (s.status = 'starting'
          OR (s.status = 'running' AND NOT EXISTS (SELECT 1 FROM room_registry rr WHERE rr.sng_id = s.id::text)))
      ORDER BY s.created_at`,
@@ -755,7 +747,7 @@ export async function listOpenSngs(pool: Pool): Promise<SngDetail[]> {
      FROM sngs s
      JOIN sng_templates t ON t.id = s.template_id
      LEFT JOIN sng_registrations r ON r.sng_id = s.id
-     WHERE s.status = 'registering'
+     WHERE s.status = 'registering' AND s.parent_id IS NULL AND s.starts_at IS NULL
      GROUP BY s.id, t.id
      ORDER BY s.created_at DESC`,
   )

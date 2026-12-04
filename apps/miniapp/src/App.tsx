@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import { useStore } from './store/index.js'
 import { api } from './lib/api.js'
 import { resolveStartParam, takeLinkedGame } from './lib/startParam.js'
@@ -24,6 +25,79 @@ const ChessResult = lazy(() => import('./screens/ChessResult.js').then(m => ({ d
 
 const IS_DEV = import.meta.env.DEV
 const AUDIO_GESTURES = ['pointerup', 'touchend', 'click', 'keydown'] as const
+const DISCLAIMER_KEY = 'meow:disclaimer-ack'
+
+const GITHUB_URL = 'https://github.com/tonyler/cosmos-poker'
+const CONTRACT_URL = 'https://www.mintscan.io/cosmos/address/cosmos13uegnca7x98ca40qqq079yaq5acraas8q95hupnnutlmxzdxae6qct8yq0'
+
+function Disclaimer({ onAccept }: { onAccept: () => void }) {
+  const linkStyle = { color: T.textAmberBright, textDecoration: 'underline', textUnderlineOffset: 3 } as const
+  return (
+    <div style={{
+      position: 'fixed', inset: 0, zIndex: 9999,
+      background: 'rgba(0,0,0,0.85)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      padding: 20,
+    }}>
+      <div style={{
+        background: T.glass, border: `1px solid ${T.borderBrass}`, borderRadius: 20,
+        boxShadow: T.shadowModal, maxWidth: 380, width: '100%', padding: '28px 24px 24px',
+        display: 'flex', flexDirection: 'column', gap: 16,
+      }}>
+        <div style={{ fontFamily: T.syne, fontSize: 20, fontWeight: 800, color: T.textPrimary, textAlign: 'center' }}>
+          Welcome to MEOW
+        </div>
+        <div style={{ fontFamily: T.sans, fontSize: 13, color: T.textSecondary, lineHeight: 1.6 }}>
+          MEOW is a <strong style={{ color: T.textPrimary }}>free, non-profit, fully open-source</strong> project.
+          There are no fees, no commissions, and no operator revenue of any kind.
+        </div>
+        <div style={{ fontFamily: T.sans, fontSize: 13, color: T.textSecondary, lineHeight: 1.6 }}>
+          All funds are held and settled by an{' '}
+          <a href={CONTRACT_URL} target="_blank" rel="noopener noreferrer" style={linkStyle}>
+            on-chain CosmWasm smart contract
+          </a>{' '}
+          on the Cosmos Hub. No person or entity has custody of player funds at any point.
+        </div>
+        <div style={{ fontFamily: T.sans, fontSize: 13, color: T.textSecondary, lineHeight: 1.6 }}>
+          The entire source code is public on{' '}
+          <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" style={linkStyle}>
+            GitHub
+          </a>
+          . Anyone can audit, fork, and deploy it on any CosmWasm-compatible chain.
+        </div>
+        <div style={{
+          fontFamily: T.sans, fontSize: 12, color: T.textMuted, lineHeight: 1.5,
+          background: T.rowBg, border: `1px solid ${T.borderRow}`, borderRadius: 10, padding: '10px 12px',
+        }}>
+          This software is provided as-is, with no warranty. By using MEOW you acknowledge
+          that you interact with decentralized smart contracts at your own risk. This is not
+          a commercial platform and is not operated for profit.
+        </div>
+        <button
+          onClick={onAccept}
+          style={{
+            minHeight: 48, borderRadius: 14, border: 'none',
+            borderBottom: `3px solid ${T.amberEdge}`,
+            background: `linear-gradient(180deg, rgba(245, 158, 11, 0.32) 0%, rgba(245, 158, 11, 0.14) 100%)`,
+            boxShadow: `inset 0 1px 0 ${T.highlightEdge}`,
+            color: T.textAmberBright, fontFamily: T.sans, fontSize: 15, fontWeight: 700,
+            cursor: 'pointer', WebkitTapHighlightColor: 'transparent',
+          }}
+        >
+          Understood, don't show again
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// ponytail: minimal screen transition — crossfade + subtle vertical shift
+const screenVariants = {
+  enter: { opacity: 0, y: 12 },
+  center: { opacity: 1, y: 0 },
+  exit: { opacity: 0, y: -8 },
+}
+const screenTransition = { duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }
 
 export function App() {
   useEffect(() => {
@@ -31,6 +105,14 @@ export function App() {
     return () => {
       for (const gesture of AUDIO_GESTURES) window.removeEventListener(gesture, pokerSound.unlock, true)
     }
+  }, [])
+
+  const disclaimerVisible = useStore((s) => s.disclaimerVisible)
+  const hideDisclaimer = useStore((s) => s.hideDisclaimer)
+
+  // Show disclaimer on first visit
+  useEffect(() => {
+    try { if (!localStorage.getItem(DISCLAIMER_KEY)) useStore.getState().showDisclaimer() } catch {}
   }, [])
 
   const screen = useStore((s) => s.screen)
@@ -59,10 +141,7 @@ export function App() {
       useStore.getState().setChessMatch(me.activeChessMatchId)
       setScreen('chess-waiting')
     } else if (!startParam) {
-      // Between tournament rounds: back to the tournament I'm still in.
-      const games = await api.sngs(token).catch(() => [])
-      const live = games.find((g) => g.startsAt && g.status === 'running' && g.myRegistered && g.myFinishPlace == null)
-      if (live) setScreen('waiting', { sngId: live.id })
+      setScreen('lobby')
     } else {
       const sng = await api.sng(token, startParam).catch(() => null)
       const { screen: target, opts, toast } = resolveStartParam(sng)
@@ -109,8 +188,6 @@ export function App() {
     })()
   }, [enter, setToken, setMe])
 
-  const watchingWallet = screen === 'wallet'
-  const balanceRefreshUntil = useStore((s) => s.balanceRefreshUntil)
   useEffect(() => {
     if (IS_DEV || !token) return
     let active = true
@@ -128,11 +205,7 @@ export function App() {
       } finally {
         refreshing = false
       }
-      if (active) {
-        // The chain watcher credits the deposit after its transaction lands.
-        const delay = Date.now() < balanceRefreshUntil ? 1_500 : watchingWallet ? 5_000 : 15_000
-        timer = setTimeout(refresh, delay)
-      }
+      if (active) timer = setTimeout(refresh, 15_000)
     }
     const refreshWhenVisible = () => {
       if (document.visibilityState === 'visible') void refresh()
@@ -144,7 +217,7 @@ export function App() {
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', refreshWhenVisible)
     }
-  }, [token, setMe, watchingWallet, balanceRefreshUntil])
+  }, [token, setMe])
 
   // Seat the player as soon as a table they registered for starts, wherever
   // they wandered off to. Only a change counts: a player who busted and left a
@@ -156,7 +229,7 @@ export function App() {
     const seen = seenGameRef.current
     seenGameRef.current = activeGameId
     if (seen === undefined || !activeGameId || activeGameId === seen) return
-    if (screen === 'lobby' || screen === 'wallet') {
+    if (screen === 'lobby' || screen === 'history') {
       pokerSound.play('ready', 'table')
       setScreen('table', { sngId: activeGameId, tableId: activeGameId })
     }
@@ -170,7 +243,7 @@ export function App() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: T.base,
+          background: 'transparent',
           color: initError ? T.textRed : T.textDim,
           fontFamily: T.sans,
           fontSize: 13,
@@ -189,10 +262,24 @@ export function App() {
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
-        background: T.base,
+        background: [
+          `radial-gradient(ellipse 100% 55% at 50% -5%, rgba(240, 200, 32, 0.18) 0%, transparent 60%)`,
+          `radial-gradient(ellipse 60% 40% at 10% 90%, rgba(140, 100, 255, 0.14) 0%, transparent 55%)`,
+          `radial-gradient(ellipse 60% 40% at 90% 80%, rgba(255, 112, 48, 0.09) 0%, transparent 55%)`,
+          `linear-gradient(180deg, ${T.base} 0%, ${T.roomVoid} 100%)`,
+        ].join(', '),
         overflow: 'hidden',
+        position: 'relative',
       }}
     >
+      {/* Suit watermarks */}
+      <div aria-hidden style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden', zIndex: 0 }}>
+        <span style={{ position: 'absolute', top: '8%', left: '6%', fontSize: 96, opacity: 0.04, color: '#fff', lineHeight: 1 }}>♠</span>
+        <span style={{ position: 'absolute', bottom: '10%', right: '8%', fontSize: 112, opacity: 0.04, color: '#e11d48', lineHeight: 1 }}>♥</span>
+        <span style={{ position: 'absolute', top: '42%', right: '4%', fontSize: 72, opacity: 0.03, color: '#fff', lineHeight: 1 }}>♦</span>
+        <span style={{ position: 'absolute', bottom: '28%', left: '5%', fontSize: 64, opacity: 0.03, color: '#fff', lineHeight: 1 }}>♣</span>
+      </div>
+
       {/* Dev panel */}
       {IS_DEV && (
         <div
@@ -265,29 +352,45 @@ export function App() {
       )}
 
       {/* Screen content */}
-      <div style={{ flex: 1, overflow: 'hidden' }}>
-        {screen === 'connect' && (
-          <Connect onSignedIn={(tok) => {
-            void enter(tok, linkedGame.current).catch((err) => {
-              setInitError(err instanceof Error ? err.message : 'Failed to sign in')
-            })
-          }} />
-        )}
-        {screen === 'lobby' && <Lobby />}
-        {screen === 'waiting' && <WaitingRoom />}
-        {screen === 'settings' && <ProfileSettings />}
-        <Suspense fallback={<div style={{ height: '100%', background: T.base }} />}>
-          {screen === 'wallet' && <Wallet />}
-          {screen === 'table' && <TableScreen />}
-          {screen === 'result' && <Result />}
-          {screen === 'hand-history' && <HandHistory />}
-          {screen === 'chess-waiting' && <ChessWaiting />}
-          {screen === 'chess' && <ChessScreen />}
-          {screen === 'chess-result' && <ChessResult />}
-        </Suspense>
+      <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={screen}
+            variants={screenVariants}
+            initial="enter"
+            animate="center"
+            exit="exit"
+            transition={screenTransition}
+            style={{ height: '100%' }}
+          >
+            {screen === 'connect' && (
+              <Connect onSignedIn={(tok) => {
+                void enter(tok, linkedGame.current).catch((err) => {
+                  setInitError(err instanceof Error ? err.message : 'Failed to sign in')
+                })
+              }} />
+            )}
+            {screen === 'lobby' && <Lobby />}
+            {screen === 'waiting' && <WaitingRoom />}
+            {screen === 'settings' && <ProfileSettings />}
+            <Suspense fallback={<div style={{ height: '100%', background: T.base }} />}>
+              {screen === 'history' && <Wallet />}
+              {screen === 'table' && <TableScreen />}
+              {screen === 'result' && <Result />}
+              {screen === 'hand-history' && <HandHistory />}
+              {screen === 'chess-waiting' && <ChessWaiting />}
+              {screen === 'chess' && <ChessScreen />}
+              {screen === 'chess-result' && <ChessResult />}
+            </Suspense>
+          </motion.div>
+        </AnimatePresence>
       </div>
 
       <Toast />
+      {disclaimerVisible && <Disclaimer onAccept={() => {
+        try { localStorage.setItem(DISCLAIMER_KEY, '1') } catch {}
+        hideDisclaimer()
+      }} />}
     </div>
   )
 }

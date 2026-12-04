@@ -14,7 +14,8 @@
       "@poker/chess-match": ["../chess-match/src/index.ts"],
       "@poker/ledger": ["../ledger/src/index.ts"],
       "@poker/table": ["../table/src/index.ts"],
-      "@poker/sng": ["../sng/src/index.ts"]
+      "@poker/sng": ["../sng/src/index.ts"],
+      "@poker/chain": ["../chain/src/index.ts"]
     }
   },
   "include": ["src"]

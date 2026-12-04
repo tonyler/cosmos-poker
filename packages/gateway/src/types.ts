@@ -88,6 +88,8 @@ export interface SngService {
   cancelSng(sngId: string, reason: string): Promise<void>
   completeRoom(tableId: string): Promise<void>
   failRoom(tableId: string): Promise<void>
+  /** Trigger on-chain payouts to winners. Called after recordResults. No-op for free games. */
+  triggerAutoPayouts?(sngId: string): Promise<void>
 }
 
 // ── Chess match service interface (injected; implementation in @poker/chess-match) ──

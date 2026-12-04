@@ -16,11 +16,13 @@ const schema = z.object({
   WITHDRAWAL_POLL_MS: z.coerce.number().int().positive().default(3_000),
   WITHDRAWAL_POLL_TRIES: z.coerce.number().int().positive().default(20),
   WITHDRAWAL_MNEMONIC: z.string().optional(),
-  CHAIN_ID: z.literal(COSMOS_HUB_CHAIN_ID).default(COSMOS_HUB_CHAIN_ID),
-  BECH32_PREFIX: z.literal(COSMOS_ADDRESS_PREFIX).default(COSMOS_ADDRESS_PREFIX),
-  DENOM: z.literal(ATOM_DENOM).default(ATOM_DENOM),
+  CHAIN_ID: z.string().default(COSMOS_HUB_CHAIN_ID),
+  BECH32_PREFIX: z.string().default(COSMOS_ADDRESS_PREFIX),
+  DENOM: z.string().default(ATOM_DENOM),
   /** Fixed gas limit for a MsgSend withdrawal. Default: 100 000. */
   GAS_LIMIT: z.coerce.number().int().positive().default(100_000),
+  /** CosmWasm escrow contract address. When set, paid games use on-chain escrow. */
+  ESCROW_CONTRACT: z.string().optional(),
 })
 
 export type Config = z.infer<typeof schema>

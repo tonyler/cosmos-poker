@@ -8,20 +8,15 @@ import { computePayoutPreview } from '../lib/payouts.js'
 import { Atom, Button, Screen, card } from '../components/ui/kit.js'
 import type { SngInfo } from '../types.js'
 import { T } from '../lib/tokens.js'
-import { formatStart } from '../lib/format.js'
-
 function title(sng: SngInfo | null): string {
   if (!sng) return ''
   if (sng.status === 'needs_review') return 'Paused for review'
   if (sng.status === 'starting') return 'Starting…'
-  if (!sng.startsAt) return sng.myRegistered ? 'Waiting for players' : 'Sit & Go'
-  if (sng.status === 'open') return `Starts ${formatStart(sng.startsAt)}`
-  if (!sng.myRegistered) return sng.status === 'finished' ? 'Finished' : 'In progress'
+  if (!sng.myRegistered) return sng.status === 'finished' ? 'Finished' : 'Sit & Go'
   const place = sng.myFinishPlace
   if (place === 1 && sng.status === 'finished') return 'You won'
   if (place) return `You finished ${ordinal(place)}`
-  const left = sng.tablesLeft ?? 0
-  return left > 0 ? `Waiting for ${left} ${left === 1 ? 'table' : 'tables'}` : 'Next round soon'
+  return sng.myRegistered ? 'Waiting for players' : 'Sit & Go'
 }
 
 function Row({ label, mono = false, children }: { label: string; mono?: boolean; children: React.ReactNode }) {
@@ -56,9 +51,7 @@ function ExactAtom({ uatom, size = 15, free = true }: { uatom: string; size?: nu
 export function WaitingRoom() {
   const token = useStore((s) => s.token)!
   const sngId = useStore((s) => s.sngId)!
-  const me = useStore((s) => s.me)
   const setScreen = useStore((s) => s.setScreen)
-  const setLobbyTab = useStore((s) => s.setLobbyTab)
   const showToast = useStore((s) => s.showToast)
   const reduce = useReducedMotion()
 
@@ -75,14 +68,12 @@ export function WaitingRoom() {
       setLoadError(false)
       setSng(data)
 
-      const tableId = data.startsAt ? data.myTableId : data.status === 'running' && data.myRegistered ? sngId : null
-      if (tableId) {
+      if (data.status === 'running' && data.myRegistered) {
         pokerSound.play('ready', 'table')
-        setScreen('table', { sngId, tableId })
+        setScreen('table', { sngId, tableId: sngId })
       }
       if (data.status === 'cancelled') {
-        const started = data.startsAt && new Date(data.startsAt).getTime() <= Date.now()
-        showToast(started ? 'Not enough players joined' : 'Cancelled')
+        showToast('Cancelled')
         setScreen('lobby')
       }
     } catch {
@@ -99,11 +90,7 @@ export function WaitingRoom() {
     }
   }, [fetchSng])
 
-  const isTournament = Boolean(sng?.startsAt)
-  const back = () => {
-    if (isTournament) setLobbyTab('tournaments')
-    setScreen('lobby')
-  }
+  const back = () => setScreen('lobby')
 
   const act = async (fn: () => Promise<unknown>, fallback: string, then?: () => void) => {
     setBusy(true)
@@ -125,19 +112,15 @@ export function WaitingRoom() {
   const buyInUatom = sng ? BigInt(sng.buyIn) : 0n
   const feeUatom = sng ? BigInt(sng.fee) : 0n
   const required = buyInUatom + feeUatom
-  const hasFunds = BigInt(me?.availableBalanceUatom ?? me?.balanceUatom ?? '0') >= required
+  const hasFunds = required === 0n  // paid tables require deposit-to-join from Lobby
   const full = sng ? sng.registeredCount >= sng.maxPlayers : false
   const myPrize = sng?.myPayoutUatom && BigInt(sng.myPayoutUatom) > 0n ? sng.myPayoutUatom : null
 
   // Exact prize pool and payout split before registering (DESIGN.md sections 2 & 6.2)
   const recordedPool = sng?.prize_pool_uatom ? BigInt(sng.prize_pool_uatom) : 0n
-  const entrantCountForSplit = sng
-    ? (isTournament ? Math.max(2, sng.registeredCount) : sng.maxPlayers)
-    : 2
+  const entrantCountForSplit = sng?.maxPlayers ?? 2
   const previewPool = sng && buyInUatom > 0n
-    ? (recordedPool > 0n
-        ? recordedPool
-        : buyInUatom * BigInt(isTournament ? Math.max(1, sng.registeredCount) : sng.maxPlayers))
+    ? (recordedPool > 0n ? recordedPool : buyInUatom * BigInt(sng.maxPlayers))
     : 0n
   const payoutLines = previewPool > 0n ? computePayoutPreview(previewPool, entrantCountForSplit) : []
 
@@ -145,7 +128,7 @@ export function WaitingRoom() {
   if (open && !sng.myRegistered && !full) {
     primary = (
       <Button disabled={busy || !hasFunds} onClick={join}>
-        {hasFunds ? (isTournament ? 'Register' : 'Join') : 'Low balance'}
+        {hasFunds ? 'Join' : 'Deposit required'}
       </Button>
     )
   } else if (open && sng.myRegistered) {
@@ -177,7 +160,7 @@ export function WaitingRoom() {
             }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontFamily: T.sans, fontSize: 12, fontWeight: 700, color: T.textAmber, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                  {isTournament && open ? 'Current prize pool' : 'Prize pool'}
+                  Prize pool
                 </span>
                 <ExactAtom uatom={String(previewPool)} size={20} free={false} />
               </div>
@@ -235,7 +218,7 @@ export function WaitingRoom() {
             <Row label="Buy-in"><ExactAtom uatom={sng.buyIn} size={15} /></Row>
             {feeUatom > 0n && <Row label="Fee"><ExactAtom uatom={sng.fee} size={14} free={false} /></Row>}
             {sng.status === 'needs_review' && <Row label="Game ID" mono>{sng.id.slice(0, 12)}</Row>}
-            <Row label="Players" mono>{open || !isTournament ? `${sng.registeredCount} / ${sng.maxPlayers}` : sng.registeredCount}</Row>
+            <Row label="Players" mono>{`${sng.registeredCount} / ${sng.maxPlayers}`}</Row>
             {open && (
               <>
                 <div style={{ height: 6, borderRadius: 99, overflow: 'hidden', background: T.rowBg }}>

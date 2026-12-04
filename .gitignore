@@ -22,3 +22,14 @@ backups/
 .agents.json
 
 debug-reports/
+
+# Contract build artifacts (keep source, not binaries)
+contracts/*/target/
+contracts/*/*.wasm
+contracts/*/artifacts/
+
+# AI/LLM agent config (local dev tooling, not part of the app)
+AGENTS.md
+CLAUDE.md
+.claude/
+tasks/

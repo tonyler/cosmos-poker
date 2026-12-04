@@ -26,6 +26,7 @@ export function ChessScreen() {
   const [retiring, setRetiring] = useState(false)
   const [useFlatBoard] = useState(true)
   const [players, setPlayers] = useState<{ white: string; black: string }>({ white: 'White', black: 'Black' })
+  const [moveHistory, setMoveHistory] = useState<{ uci: string; san: string }[]>([])
   const socketRef = useRef<SocketManager | null>(null)
 
   const goToLobby = useCallback(() => {
@@ -48,6 +49,7 @@ export function ChessScreen() {
         result: v.result, resultReason: v.resultReason ?? (v.result ? v.status : null),
         drawOffer: v.drawOfferedBy,
       })
+      setMoveHistory(v.moves)
       setSettlementPending(false)
       if (previous?.status !== 'finished' && v.result) chessSound.play('game-over')
       else if (previous?.fen && previous.fen !== v.fen) {
@@ -227,6 +229,45 @@ export function ChessScreen() {
         onOfferDraw={handleOfferDraw}
         onRespondDraw={handleRespondDraw}
       />
+
+      {/* Move history */}
+      {moveHistory.length > 0 && <MoveHistoryStrip moves={moveHistory} />}
+    </div>
+  )
+}
+
+function MoveHistoryStrip({ moves }: { moves: { san: string }[] }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    ref.current?.scrollTo({ left: ref.current.scrollWidth, behavior: 'smooth' })
+  }, [moves.length])
+
+  return (
+    <div
+      ref={ref}
+      style={{
+        display: 'flex', overflowX: 'auto', gap: 2, padding: '5px 10px',
+        background: 'rgba(7,8,25,0.85)', borderTop: `1px solid ${T.border}`,
+        flexShrink: 0, scrollbarWidth: 'none', alignItems: 'center', flexWrap: 'nowrap',
+      }}
+    >
+      {moves.map((m, i) => (
+        <span key={i} style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+          {i % 2 === 0 && (
+            <span style={{ fontFamily: T.mono, fontSize: 10, color: T.textMuted, minWidth: 18, textAlign: 'right' }}>
+              {Math.floor(i / 2) + 1}.
+            </span>
+          )}
+          <span style={{
+            fontFamily: T.mono, fontSize: 12, fontWeight: 600,
+            color: i === moves.length - 1 ? T.textPurple : T.textPrimary,
+            padding: '1px 4px', borderRadius: 4,
+            background: i === moves.length - 1 ? 'rgba(167,139,250,0.15)' : 'transparent',
+          }}>
+            {m.san}
+          </span>
+        </span>
+      ))}
     </div>
   )
 }

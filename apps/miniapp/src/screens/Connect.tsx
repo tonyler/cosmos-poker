@@ -81,22 +81,8 @@ export function Connect({ onSignedIn }: { onSignedIn: (token: string) => void })
       padding: '24px 24px 40px',
       position: 'relative',
       overflow: 'hidden',
-      // Casino floor: deep indigo base, gold halo at top, faint card-suit watermark
-      background: [
-        `radial-gradient(ellipse 100% 55% at 50% -5%, rgba(240, 200, 32, 0.18) 0%, transparent 60%)`,
-        `radial-gradient(ellipse 60% 40% at 10% 90%, rgba(140, 100, 255, 0.14) 0%, transparent 55%)`,
-        `radial-gradient(ellipse 60% 40% at 90% 80%, rgba(255, 112, 48, 0.09) 0%, transparent 55%)`,
-        `linear-gradient(180deg, ${T.base} 0%, ${T.roomVoid} 100%)`,
-      ].join(', '),
+      background: 'transparent',
     }}>
-
-      {/* Faint suit watermarks for atmosphere */}
-      <div aria-hidden style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
-        <span style={{ position: 'absolute', top: '8%', left: '6%', fontSize: 96, opacity: 0.04, color: '#fff', lineHeight: 1 }}>♠</span>
-        <span style={{ position: 'absolute', bottom: '10%', right: '8%', fontSize: 112, opacity: 0.04, color: '#e11d48', lineHeight: 1 }}>♥</span>
-        <span style={{ position: 'absolute', top: '42%', right: '4%', fontSize: 72, opacity: 0.03, color: '#fff', lineHeight: 1 }}>♦</span>
-        <span style={{ position: 'absolute', bottom: '28%', left: '5%', fontSize: 64, opacity: 0.03, color: '#fff', lineHeight: 1 }}>♣</span>
-      </div>
 
       <div className="connect-panel" style={{
         position: 'relative',
@@ -122,13 +108,13 @@ export function Connect({ onSignedIn }: { onSignedIn: (token: string) => void })
         {/* Headline */}
         <div style={{ textAlign: 'center' }}>
           <div style={{ fontFamily: T.syne, fontSize: 26, fontWeight: 800, color: T.textPrimary, letterSpacing: '-0.02em', lineHeight: 1.1 }}>
-            ATOM POKER
+            MEOW
           </div>
           <div style={{ marginTop: 7, fontFamily: T.sans, fontSize: 13, fontWeight: 500, color: T.textSecondary, lineHeight: 1.4 }}>
-            Texas Hold'em for real ATOM, on-chain.
+            Massively Entertaining On-chain Wagers
           </div>
           <div style={{ marginTop: 3, fontFamily: T.sans, fontSize: 12, color: T.textMuted }}>
-            Sit &amp; Go tournaments · instant withdrawals
+            Texas Hold'em · Sit &amp; Go · auto-payout
           </div>
         </div>
 

@@ -34,9 +34,12 @@ const schema = z.object({
   SOLVENCY_INTERVAL_MS: z.coerce.number().int().positive().default(300_000),
   /** Alert threshold: drift (uatom) must exceed this before notifier fires. Default: 0 (any drift). */
   SOLVENCY_DRIFT_THRESHOLD: z.coerce.number().int().nonnegative().default(0),
-  CHAIN_ID: z.literal(COSMOS_HUB_CHAIN_ID).default(COSMOS_HUB_CHAIN_ID),
-  BECH32_PREFIX: z.literal(COSMOS_ADDRESS_PREFIX).default(COSMOS_ADDRESS_PREFIX),
-  DENOM: z.literal(ATOM_DENOM).default(ATOM_DENOM),
+  CHAIN_ID: z.string().default(COSMOS_HUB_CHAIN_ID),
+  BECH32_PREFIX: z.string().default(COSMOS_ADDRESS_PREFIX),
+  DENOM: z.string().default(ATOM_DENOM),
+  /** CosmWasm escrow contract address. When set, paid games use on-chain escrow
+   *  instead of memo-based deposits. Deploy on a CosmWasm chain (Neutron, etc.). */
+  ESCROW_CONTRACT: z.string().optional(),
   MIN_WITHDRAWAL_UATOM: z.coerce.number().int().positive().default(20_000),
   WITHDRAWAL_FEE_UATOM: z.coerce.number().int().nonnegative().default(2_500),
   MAX_PENDING_PER_USER: z.coerce.number().int().positive().default(3),
@@ -58,6 +61,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   }
   if (result.data.WITHDRAWALS_ENABLED && result.data.FREE_PLAY) {
     console.error('[config] FREE_PLAY must be false when WITHDRAWALS_ENABLED is true')
+    process.exit(1)
+  }
+  if (result.data.NODE_ENV === 'production' && result.data.FREE_PLAY) {
+    console.error('[config] FREE_PLAY must not be enabled in production')
     process.exit(1)
   }
   return result.data

@@ -20,10 +20,12 @@ import pg from 'pg'
 import { Redis } from 'ioredis'
 import { Gateway } from './index.js'
 import { recoverRooms, syncRooms, syncChessRooms } from './recovery.js'
-import { createSngService } from '@poker/sng'
+import { createSngService, getPayoutAddresses } from '@poker/sng'
 import { createChessMatchService } from '@poker/chess-match'
 import { initRedis } from '@poker/auth'
 import { init as initLedger } from '@poker/ledger'
+import { requestWithdrawal, createEscrowClient } from '@poker/chain'
+import type { EscrowClient } from '@poker/chain'
 
 const DATABASE_URL = process.env['DATABASE_URL']
 const REDIS_URL = process.env['REDIS_URL']
@@ -37,8 +39,15 @@ const WS_PORT = Number(process.env['GATEWAY_WS_PORT'] ?? 4000)
 const MGMT_PORT = Number(process.env['GATEWAY_MGMT_PORT'] ?? 4001)
 const MGMT_SECRET = process.env['GATEWAY_MGMT_SECRET'] ?? ''
 
+const ESCROW_CONTRACT = process.env['ESCROW_CONTRACT'] ?? ''
+const RPC_URL = process.env['RPC_URL'] ?? ''
+const DENOM = process.env['DENOM'] ?? 'uatom'
+const BECH32_PREFIX = process.env['BECH32_PREFIX'] ?? 'cosmos'
+
 const LOG_LEVEL = process.env['LOG_LEVEL'] ?? 'info'
 const MAX_MANAGEMENT_BODY_BYTES = 64 * 1024
+// ponytail: cap individual auto-payouts at 100 ATOM to limit blast radius
+const MAX_AUTO_PAYOUT_UATOM = 100_000_000n
 
 const log = {
   info:  (obj: object, msg?: string) => { if (LOG_LEVEL !== 'silent') console.log('[gateway]', msg ?? '', obj) },
@@ -50,7 +59,89 @@ const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 10 })
 const redis = new Redis(REDIS_URL)
 initRedis(REDIS_URL)
 initLedger({ connectionString: DATABASE_URL })
-const sngService        = createSngService(pool)
+
+// Optional escrow client for on-chain settlement
+let escrow: EscrowClient | undefined
+if (ESCROW_CONTRACT && RPC_URL) {
+  escrow = await createEscrowClient({
+    rpcUrl: RPC_URL,
+    contractAddress: ESCROW_CONTRACT,
+    denom: DENOM,
+    mnemonic: process.env['WITHDRAWAL_MNEMONIC'],
+    bech32Prefix: BECH32_PREFIX,
+  })
+}
+
+const baseSngService = createSngService(pool)
+const sngService = {
+  ...baseSngService,
+  triggerAutoPayouts: async (sngId: string) => {
+    // Load payout amounts from settled registrations
+    const { rows: placements } = await pool.query<{ user_id: string; payout_uatom: string }>(
+      `SELECT user_id, payout_uatom FROM sng_registrations
+       WHERE sng_id = $1 AND unregistered_at IS NULL AND payout_uatom > 0`,
+      [sngId],
+    )
+    if (placements.length === 0) return // free game or already processed
+
+    // Check if this is an escrow game
+    const { rows: [sngRow] } = await pool.query<{ escrow_contract: string | null; escrow_seed: string | null }>(
+      `SELECT escrow_contract, escrow_seed FROM sngs WHERE id = $1`, [sngId],
+    )
+
+    if (sngRow?.escrow_contract && escrow) {
+      // Escrow game: settle on contract — players claim themselves
+      try {
+        // Resolve cosmos addresses for winners
+        const addresses = await getPayoutAddresses(pool, sngId)
+        const escrowPayouts = placements
+          .map(p => {
+            const addr = addresses.get(p.user_id)
+            if (!addr) {
+              log.warn({ sngId, userId: p.user_id }, 'No cosmos address for escrow payout')
+              return null
+            }
+            return { address: addr, amount: p.payout_uatom }
+          })
+          .filter((p): p is { address: string; amount: string } => p !== null)
+
+        await escrow.settleGame(sngId, escrowPayouts, sngRow.escrow_seed ?? '')
+        await pool.query(`UPDATE sngs SET contract_settled = true WHERE id = $1`, [sngId])
+        log.info({ sngId, payoutCount: escrowPayouts.length }, 'Escrow game settled on contract')
+      } catch (err) {
+        log.error({ err, sngId }, 'Escrow settlement failed — manual review needed')
+      }
+      return
+    }
+
+    // Legacy: custodial auto-payout via requestWithdrawal
+    const addresses = await getPayoutAddresses(pool, sngId)
+
+    for (const { user_id: userId, payout_uatom } of placements) {
+      const toAddress = addresses.get(userId)
+      if (!toAddress) {
+        log.warn({ sngId, userId }, 'No sender_address for auto-payout — winner must claim manually')
+        continue
+      }
+      try {
+        const payoutAmount = BigInt(payout_uatom)
+        if (payoutAmount > MAX_AUTO_PAYOUT_UATOM) {
+          log.warn({ sngId, userId, amountUatom: payout_uatom }, 'Auto-payout exceeds cap — manual review needed')
+          continue
+        }
+        await requestWithdrawal(pool, userId, payoutAmount, toAddress, {
+          minWithdrawalUatom: 0,       // bypass minimum for auto-payouts
+          withdrawalFeeUatom: 0,       // platform covers chain gas
+          maxPendingPerUser: 10,
+          bech32Prefix: 'cosmos',
+        })
+        log.info({ sngId, userId, toAddress, amountUatom: payout_uatom }, 'Auto-payout queued')
+      } catch (err) {
+        log.error({ err, sngId, userId }, 'Auto-payout request failed — manual review needed')
+      }
+    }
+  },
+}
 const chessMatchService = createChessMatchService(pool)
 
 const gateway = new Gateway({ pool, redis, sngService, chessMatchService, log, port: WS_PORT })
@@ -96,10 +187,18 @@ const mgmt = http.createServer(async (req, res) => {
   if (req.method === 'POST' && req.url === '/rooms') {
     try {
       const body = await readBody(req)
-      const { tableId, sngId, config } = JSON.parse(body) as {
-        tableId: string
-        sngId: string
-        config: Parameters<Gateway['createRoom']>[2]
+      const parsed = JSON.parse(body) as {
+        tableId?: unknown
+        sngId?: unknown
+        config?: unknown
+      }
+      if (typeof parsed.tableId !== 'string' || typeof parsed.sngId !== 'string' || !parsed.config || typeof parsed.config !== 'object') {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Invalid room config' }))
+        return
+      }
+      const { tableId, sngId, config } = parsed as {
+        tableId: string; sngId: string; config: Parameters<Gateway['createRoom']>[2]
       }
       gateway.createRoom(tableId, sngId, config)
       res.writeHead(201, { 'Content-Type': 'application/json' })

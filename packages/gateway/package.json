@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@poker/auth": "workspace:*",
+    "@poker/chain": "workspace:*",
     "@poker/chess": "workspace:*",
     "@poker/chess-match": "workspace:*",
     "@poker/ledger": "workspace:*",

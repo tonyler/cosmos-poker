@@ -221,7 +221,7 @@ export function TableScreen() {
       // A tournament table hands back to its tournament; a table shows its result.
       let active = true
       api.sng(token, tableId)
-        .then((sng) => { if (active) setScreen(sng.parentId ? 'waiting' : 'result', sng.parentId ? { sngId: sng.parentId } : { tableId }) })
+        .then(() => { if (active) setScreen('result', { tableId }) })
         .catch(() => { if (active) setScreen('result', { tableId }) })
       return () => { active = false }
     }

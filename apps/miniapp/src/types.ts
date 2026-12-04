@@ -78,33 +78,30 @@ export interface SngInfo {
   myPayoutUatom?: string
   /** Each player's recorded payout (uatom), once the game is finished. */
   payoutsUatom?: Record<string, string> | null
-  /** Set for a tournament. */
-  startsAt?: string | null
-  /** Set for a tournament table: its tournament. */
-  parentId?: string | null
-  /** In a tournament: the table this player is at right now. */
-  myTableId?: string | null
-  /** In a tournament: tables still playing this round. */
-  tablesLeft?: number
   payouts?: { place: number; amountUatom: string }[]
+  /** Present when a paid registration needs an on-chain deposit to complete. */
+  joinRequest?: { joinCode: string; amountUatom: string; depositAddress: string; expiresAt: string; memo: string } | null
+}
+
+export interface JoinRequestResponse {
+  pending?: true
+  joinCode: string
+  amountUatom: string
+  depositAddress: string
+  memo: string
+  expiresAt: string
 }
 
 export interface MeResponse {
   id: string
   telegramId: string | null
-  /** Set for a web (Keplr) account: deposits come from it and withdrawals go back to it. */
   walletAddress?: string | null
-  memoCode: string
   firstName: string
   username?: string
   /** User-chosen display name; overrides firstName/username in the UI when set. */
   displayName?: string | null
   /** User-uploaded avatar: data:image/ data-URL or https:// URL. */
   customPhoto?: string | null
-  balanceUatom: string
-  availableBalanceUatom?: string
-  withdrawalsEnabled?: boolean
-  depositAddress: string
   isAdmin: boolean
   activeGameId: string | null
   activeChessMatchId?: string | null
@@ -141,7 +138,7 @@ export interface GameHistoryItem {
   payoutUatom: string | null
 }
 
-export type Screen = 'lobby' | 'connect' | 'waiting' | 'table' | 'result' | 'wallet' | 'settings' | 'hand-history' | 'chess-waiting' | 'chess' | 'chess-result'
+export type Screen = 'lobby' | 'connect' | 'waiting' | 'table' | 'result' | 'history' | 'settings' | 'hand-history' | 'chess-waiting' | 'chess' | 'chess-result'
 
 export interface HandHistoryEvent {
   seq: number

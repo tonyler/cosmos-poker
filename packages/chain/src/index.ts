@@ -21,6 +21,8 @@ export type { WatcherHealth } from './cursor.js'
 export type { Deposit, TxData, WatcherConfig, WithdrawalRow, WithdrawalStatus, BalanceAdapter, Logger } from './types.js'
 export type { SolvencyReport } from './reconcile.js'
 export type { SigningAdapter, SignerData } from './signing.js'
+export { createEscrowClient } from './escrow.js'
+export type { EscrowClient, ExecParams, GameResponse, ClaimableResponse, PayoutEntry } from './escrow.js'
 
 function makeSharedResources(config: ReturnType<typeof loadConfig>) {
   pg.types.setTypeParser(20, BigInt)

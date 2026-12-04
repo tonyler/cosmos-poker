@@ -41,8 +41,8 @@ function Piece({ type, color }: { type: string; color: 'white' | 'black' }) {
 
 // Board palette — midnight indigo theme
 const SQ: Record<string, Record<string, string>> = {
-  light: { none: '#9aabc0', selected: '#5b21b6', lastMove: '#3d4a80', check: '#7f1d1d' },
-  dark:  { none: '#1c2240', selected: '#4c1d95', lastMove: '#252d60', check: '#6b1818' },
+  light: { none: '#9aabc0', selected: '#5b21b6', lastMove: '#8c7a1a', check: '#7f1d1d' },
+  dark:  { none: '#1c2240', selected: '#4c1d95', lastMove: '#4a400a', check: '#6b1818' },
 }
 
 function sqBg(isLight: boolean, selected: boolean, lastMove: boolean, check: boolean): string {

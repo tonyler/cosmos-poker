@@ -3,11 +3,8 @@ import type { MeResponse, ClientView } from '../types.js'
 export const MOCK_ME: MeResponse = {
   id: 'usr_001',
   telegramId: '12345',
-  memoCode: 'LUCKY-STAR-77',
   firstName: 'Dev',
   username: 'devuser',
-  balanceUatom: '50000000',
-  depositAddress: 'cosmos1qyqa2zn5c925p3xpzgel7qnrnvfpglz2m58e7t',
   isAdmin: true,
   activeGameId: null,
 }

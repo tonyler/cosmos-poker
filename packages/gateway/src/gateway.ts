@@ -37,6 +37,8 @@ export class Gateway {
   private readonly socketUsers    = new Map<WebSocket, string>()
   private readonly socketLiveness = new Map<WebSocket, boolean>()
   private readonly livenessTimer: NodeJS.Timeout
+  // ponytail: per-user rate limit shared across all sockets
+  private readonly userRateLimit  = new Map<string, { tokens: number; refilledAt: number }>()
 
   constructor(private readonly deps: GatewayDeps) {
     this.wss = new WebSocketServer({ port: deps.port ?? 0, maxPayload: 64 * 1024 })
@@ -176,17 +178,25 @@ export class Gateway {
       }
     }, AUTH_TIMEOUT_MS)
 
-    let tokens = MESSAGE_BURST
-    let refilledAt = Date.now()
+    // Per-socket rate limit for pre-auth messages; after auth, switches to per-user
+    let socketTokens = MESSAGE_BURST
+    let socketRefilledAt = Date.now()
     ws.on('message', async (raw) => {
       const now = Date.now()
-      tokens = Math.min(MESSAGE_BURST, tokens + ((now - refilledAt) / 1000) * MESSAGES_PER_SECOND)
-      refilledAt = now
-      if (tokens < 1) {
-        ws.close(4008, 'too many messages')
-        return
+      // Use per-user rate limit when authenticated, per-socket otherwise
+      if (userId) {
+        let rl = this.userRateLimit.get(userId)
+        if (!rl) { rl = { tokens: MESSAGE_BURST, refilledAt: now }; this.userRateLimit.set(userId, rl) }
+        rl.tokens = Math.min(MESSAGE_BURST, rl.tokens + ((now - rl.refilledAt) / 1000) * MESSAGES_PER_SECOND)
+        rl.refilledAt = now
+        if (rl.tokens < 1) { ws.close(4008, 'too many messages'); return }
+        rl.tokens -= 1
+      } else {
+        socketTokens = Math.min(MESSAGE_BURST, socketTokens + ((now - socketRefilledAt) / 1000) * MESSAGES_PER_SECOND)
+        socketRefilledAt = now
+        if (socketTokens < 1) { ws.close(4008, 'too many messages'); return }
+        socketTokens -= 1
       }
-      tokens -= 1
 
       let rawObj: unknown
       let parsed: ReturnType<typeof ClientMessage.safeParse>

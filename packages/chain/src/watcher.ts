@@ -103,10 +103,21 @@ async function processDeposit(
   pool: Pool,
   log: Logger,
 ): Promise<void> {
-  // The memo names the account. A deposit from a wallet that signs in to the
-  // web app is that wallet's own, even with no (or a mistyped) memo.
-  const memoCode = deposit.memo.trim().toUpperCase()
-  const user = (memoCode ? await ledger.getUserByMemoCode(memoCode) : null)
+  const rawMemo = deposit.memo.trim().toUpperCase()
+
+  // Join codes use memo "J<6-char-code>" (7 chars). Memo codes are exactly 6
+  // chars, so there is no ambiguity. Try join code path first.
+  if (rawMemo.length === 7 && rawMemo.startsWith('J')) {
+    const joinCode = rawMemo.slice(1) // strip the "J" prefix
+    const handled = await processJoinDeposit(deposit, joinCode, height, pool, log)
+    if (handled) return
+    // If not handled (code not found/expired), fall through to unmatched.
+    await keepUnmatched(deposit, height, pool, log, 'join code not found or expired')
+    return
+  }
+
+  // Standard path: memo is a user's memo_code or deposit is from their wallet.
+  const user = (rawMemo ? await ledger.getUserByMemoCode(rawMemo) : null)
     ?? (deposit.fromAddress ? await ledger.getUserByWalletAddress(deposit.fromAddress) : null)
 
   if (!user) {
@@ -114,12 +125,83 @@ async function processDeposit(
     return
   }
 
+  await creditUser(deposit, user.id, pool, log)
+}
+
+/** Handle a deposit whose memo is "J<joinCode>".
+ * Credits the user's ledger and marks the join request confirmed.
+ * Returns true if the join code was found, false if it should be unmatched. */
+async function processJoinDeposit(
+  deposit: Deposit,
+  joinCode: string,
+  height: number,
+  pool: Pool,
+  log: Logger,
+): Promise<boolean> {
+  // Look up the pending join request directly (no cross-package dep)
+  const { rows: [req] } = await pool.query<{
+    id: string; sng_id: string; user_id: string; amount_uatom: string; status: string
+  }>(
+    `SELECT id, sng_id, user_id, amount_uatom, status
+     FROM join_requests
+     WHERE join_code = $1 AND status = 'pending' AND expires_at > now()`,
+    [joinCode],
+  )
+
+  if (!req) return false
+
+  // Idempotency key for this deposit — same as normal deposits
+  const ikey = depositIdempotencyKey(deposit.txhash, deposit.msgIndex, deposit.subIndex)
+
+  // If amount doesn't match the buy-in exactly, store as unmatched. This
+  // protects against over/underpayment. Admin can review and refund manually.
+  const expectedAmount = BigInt(req.amount_uatom)
+  if (deposit.amount !== expectedAmount) {
+    log.warn(
+      { txhash: deposit.txhash, expected: String(expectedAmount), got: String(deposit.amount), joinCode },
+      'Join deposit amount mismatch — stored as unmatched',
+    )
+    // Still return true so caller doesn't double-store as unmatched
+    await insertUnmatched(pool, deposit, height)
+    await notify({
+      reason: 'join deposit amount mismatch',
+      txhash: deposit.txhash,
+      info: `code=${joinCode} expected=${String(expectedAmount)} got=${String(deposit.amount)}`,
+    })
+    return true
+  }
+
+  // Credit the user's ledger (idempotent)
+  await creditUser(deposit, req.user_id, pool, log)
+
+  // Confirm the join request with sender address (idempotent via UPDATE WHERE status='pending')
+  await pool.query(
+    `UPDATE join_requests
+     SET status = 'confirmed', sender_address = $2, txhash = $3, confirmed_at = now()
+     WHERE join_code = $1 AND status = 'pending'`,
+    [joinCode, deposit.fromAddress, deposit.txhash],
+  )
+
+  log.info(
+    { txhash: deposit.txhash, user: req.user_id, sngId: req.sng_id, joinCode },
+    'Join deposit confirmed',
+  )
+  return true
+}
+
+/** Credit a user's ledger for a deposit. Idempotent via idempotency key. */
+async function creditUser(
+  deposit: Deposit,
+  userId: string,
+  pool: Pool,
+  log: Logger,
+): Promise<void> {
   const houseId = await ledger.getHouseUserId()
   const ikey = depositIdempotencyKey(deposit.txhash, deposit.msgIndex, deposit.subIndex)
 
   await ledger.post([
     {
-      user_id: user.id,
+      user_id: userId,
       amount_uatom: deposit.amount,
       reason: 'deposit',
       ref_type: 'txhash',
@@ -137,7 +219,7 @@ async function processDeposit(
   ])
 
   log.info(
-    { txhash: deposit.txhash, user: user.id, amount: String(deposit.amount) },
+    { txhash: deposit.txhash, user: userId, amount: String(deposit.amount) },
     'Deposit credited',
   )
 }

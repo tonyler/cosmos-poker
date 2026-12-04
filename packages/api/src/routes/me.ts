@@ -19,10 +19,8 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
     async (request) => {
       const { id, telegramId } = request.user!
 
-      const [user, balance, available, activeGame, activeChessMatchId] = await Promise.all([
+      const [user, activeGame, activeChessMatchId] = await Promise.all([
         ledger.getUserById(id),
-        ledger.getBalance(id),
-        ledger.getAvailableBalance(id),
         pool.query<{ sng_id: string }>(
           `SELECT r.sng_id FROM sng_registrations r
            JOIN sngs s ON s.id = r.sng_id
@@ -41,18 +39,13 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
         id,
         telegramId,
         walletAddress: request.user!.walletAddress,
-        memoCode: user!.memo_code,
         firstName: user!.first_name,
         username: user!.username,
         displayName: user!.display_name,
         customPhoto: user!.custom_photo,
-        balanceUatom: String(balance), // bigint → string; JSON-safe
-        availableBalanceUatom: String(available),
-        withdrawalsEnabled: appConfig.WITHDRAWALS_ENABLED,
-        depositAddress: appConfig.DEPOSIT_ADDRESS,
         isAdmin: false,
-        activeGameId: activeGame,            // tableId/sngId if user is in a running poker game, else null
-        activeChessMatchId: activeChessMatchId,  // matchId if user is in a running chess match, else null
+        activeGameId: activeGame,
+        activeChessMatchId: activeChessMatchId,
       }
     },
   )
@@ -91,6 +84,10 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
           const p = body.customPhoto
           if (!p.startsWith('https://') && !p.startsWith('data:image/')) {
             return reply.code(400).send({ error: 'customPhoto must be an https:// URL or a data:image/ data URL' })
+          }
+          // ponytail: block SVG — XSS vector via embedded scripts
+          if (/\.svg/i.test(p) || p.startsWith('data:image/svg')) {
+            return reply.code(400).send({ error: 'SVG images are not allowed' })
           }
           if (p.length > 150_000) return reply.code(400).send({ error: 'customPhoto exceeds 150 KB limit' })
           opts.customPhoto = p

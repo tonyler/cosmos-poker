@@ -22,7 +22,7 @@ export const keplr = (): Keplr | undefined => (window as unknown as { keplr?: Ke
 
 function requireMainnet(config: ChainConfig) {
   if (config.chainId !== COSMOS_HUB_CHAIN_ID || config.bech32Prefix !== 'cosmos' || config.denom !== ATOM_DENOM) {
-    throw new Error('ATOM Poker requires Cosmos Hub mainnet')
+    throw new Error('MEOW requires Cosmos Hub mainnet')
   }
 }
 

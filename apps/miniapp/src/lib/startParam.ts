@@ -14,8 +14,6 @@ export function resolveStartParam(sng: SngInfo | null): RouteDecision {
   if (!sng) {
     return { screen: 'lobby', toast: 'That game has finished' }
   }
-  if (sng.parentId) return { screen: 'waiting', opts: { sngId: sng.parentId } }
-  if (sng.startsAt) return { screen: 'waiting', opts: { sngId: sng.id } }
   if (sng.status === 'open' || sng.status === 'starting') {
     return { screen: 'waiting', opts: { sngId: sng.id } }
   }

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { T } from '../../lib/tokens.js'
 import { Button, Field, Segmented, card } from '../ui/kit.js'
-import { LobbyNavigation, lobbyContentStyle } from '../lobby/LobbyNavigation.js'
+import { lobbyContentStyle } from '../lobby/LobbyNavigation.js'
 import { TableCreateForm } from '../lobby/TableCreateForm.js'
 import { formatAtom } from '../../lib/atoms.js'
 import { chessApi } from '../../lib/chessApi.js'
@@ -79,7 +79,7 @@ export function ChessLobby() {
   const activeMatchId = useStore((s) => s.me?.activeChessMatchId)
   const myId = useStore((s) => s.me?.id)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
+  // ponytail: no loading spinner — show empty state instantly, matches pop in when ready
   const [joining, setJoining] = useState(false)
   const [creating, setCreating] = useState(false)
   const [timeControl, setTimeControl] = useState('5+0')
@@ -97,9 +97,7 @@ export function ChessLobby() {
         }
       } catch (err) {
         if (active) setLoadError(err instanceof Error ? err.message : "Couldn't load chess matches")
-      } finally {
-        if (active) setLoading(false)
-      }
+      } finally { /* noop */ }
     }
     void load()
     const id = setInterval(load, 3000)
@@ -149,16 +147,30 @@ export function ChessLobby() {
   }
 
   return (
-    <>
-      <LobbyNavigation
-        tabs={[]}
-        tab={tab}
-        onSelect={setTab}
-        creating={tab === 'create'}
-        onToggleCreate={toggleCreate}
-      />
-      <div className="lobby-measure" style={lobbyContentStyle}>
-        {tab === 'create' && (
+    <div className="lobby-measure" style={lobbyContentStyle}>
+      {/* Inline toolbar */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10 }}>
+        <button
+          className="tactile-btn"
+          onClick={toggleCreate}
+          style={{
+            minHeight: 38, padding: '0 14px', borderRadius: 10, flexShrink: 0,
+            border: tab === 'create' ? `1px solid ${T.borderStrong}` : `1px solid ${T.borderBrass}`,
+            borderBottom: tab === 'create' ? `1px solid ${T.borderStrong}` : `3px solid ${T.amberEdge}`,
+            background: tab === 'create'
+              ? T.bgPurple
+              : `linear-gradient(180deg, rgba(245, 158, 11, 0.22) 0%, rgba(245, 158, 11, 0.11) 100%)`,
+            boxShadow: `inset 0 1px 0 ${T.highlightEdge}`,
+            color: tab === 'create' ? T.textPrimary : T.textAmberBright,
+            fontFamily: T.sans, fontSize: 13, fontWeight: 700,
+            cursor: 'pointer', WebkitTapHighlightColor: 'transparent',
+          }}
+        >
+          {tab === 'create' ? '← Back' : '+ New'}
+        </button>
+      </div>
+
+      {tab === 'create' && (
           <div className="lobby-create" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <TableCreateForm
               buyIn={buyIn}
@@ -188,8 +200,7 @@ export function ChessLobby() {
           )}
 
           {loadError && <p role="status" style={{ color: T.textMuted }}>{loadError}</p>}
-          {loading && <p role="status" style={{ color: T.textMuted }}>Loading matches…</p>}
-          {!loading && !loadError && matches.length === 0 && (
+          {!loadError && matches.length === 0 && (
             <div style={{
               ...card,
               marginTop: 12,
@@ -219,7 +230,6 @@ export function ChessLobby() {
             }}>Resume match</Button>
           )}
         </>}
-      </div>
-    </>
+    </div>
   )
 }

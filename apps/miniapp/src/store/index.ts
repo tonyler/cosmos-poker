@@ -6,14 +6,13 @@ interface AppStore {
   // Auth (in memory only)
   token: string | null
   me: MeResponse | null
-  balanceRefreshUntil: number
 
   // Navigation
   screen: Screen
   sngId: string | null
   tableId: string | null
   lobbyGame: 'poker' | 'chess'
-  lobbyTab: 'games' | 'tournaments' | 'create'
+  lobbyTab: 'games' | 'create'
 
   // Table state (always REPLACED, never merged)
   view: ClientView | null
@@ -52,14 +51,18 @@ interface AppStore {
   replaceChessView: (view: ChessClientView) => void
   clearChess: () => void
 
+  // Disclaimer
+  disclaimerVisible: boolean
+  showDisclaimer: () => void
+  hideDisclaimer: () => void
+
   // Actions
   setToken: (token: string) => void
   setMe: (me: MeResponse) => void
-  refreshBalanceAfterDeposit: () => void
   updateMe: (patch: Partial<MeResponse>) => void
   setScreen: (screen: Screen, opts?: { sngId?: string; tableId?: string }) => void
   setLobbyGame: (game: 'poker' | 'chess') => void
-  setLobbyTab: (tab: 'games' | 'tournaments' | 'create') => void
+  setLobbyTab: (tab: 'games' | 'create') => void
   clearTable: () => void
   replaceView: (view: ClientView, seq: number) => void
   setWsStatus: (status: WsStatus) => void
@@ -74,7 +77,6 @@ interface AppStore {
 export const useStore = create<AppStore>((set, get) => ({
   token: null,
   me: null,
-  balanceRefreshUntil: 0,
   screen: 'lobby',
   sngId: null,
   tableId: null,
@@ -93,14 +95,16 @@ export const useStore = create<AppStore>((set, get) => ({
   gameLog: [],
   chessMatchId: null,
   chessView: null,
+  disclaimerVisible: false,
+  showDisclaimer: () => set({ disclaimerVisible: true }),
+  hideDisclaimer: () => set({ disclaimerVisible: false }),
 
   setChessMatch: (matchId) => set({ chessMatchId: matchId, chessView: null, lobbyGame: 'chess' }),
   replaceChessView: (view) => set({ chessView: view }),
   clearChess: () => set({ chessMatchId: null, chessView: null }),
 
-  setToken: (token) => set((state) => state.token === token ? state : { token, balanceRefreshUntil: 0 }),
+  setToken: (token) => set((state) => state.token === token ? state : { token }),
   setMe: (me) => set({ me }),
-  refreshBalanceAfterDeposit: () => set({ balanceRefreshUntil: Date.now() + 45_000 }),
   updateMe: (patch) => set((state) => ({ me: state.me ? { ...state.me, ...patch } : state.me })),
 
   setScreen: (screen, opts) =>
