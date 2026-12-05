@@ -76,7 +76,7 @@ export const sessionRoutes: FastifyPluginAsync<{ appConfig: Config }> = async (
         rateLimit: {
           max: 60,
           timeWindow: '1 minute',
-          keyGenerator: (req) => `sess:${req.headers.authorization?.slice(7) ?? req.ip}`,
+          keyGenerator: (req) => `sess:${req.ip}`,
         },
       },
     },

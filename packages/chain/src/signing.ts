@@ -66,7 +66,7 @@ export async function createCosmosSigningAdapter(
   const [account] = await wallet.getAccounts()
   const fromAddress = account.address
 
-  const queryClient = await connectCosmosHub(rpcUrl)
+  const queryClient = await connectCosmosHub(rpcUrl, COSMOS_HUB_CHAIN_ID)
   const signingClient = await SigningStargateClient.connectWithSigner(rpcUrl, wallet)
   const abci = new QueryClient(await connectComet(rpcUrl))
 

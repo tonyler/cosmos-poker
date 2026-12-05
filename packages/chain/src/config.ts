@@ -3,7 +3,7 @@ import { ATOM_DENOM, COSMOS_ADDRESS_PREFIX, COSMOS_HUB_CHAIN_ID } from './networ
 
 const schema = z.object({
   RPC_URL: z.string().url(),
-  DEPOSIT_ADDRESS: z.string().min(1),
+  DEPOSIT_ADDRESS: z.string().regex(/^[a-z]+1[a-z0-9]{38,58}$/, 'Must be a valid bech32 address'),
   DATABASE_URL: z.string().url(),
   REDIS_URL: z.string().url(),
   // About one Cosmos block. Each poll is one getHeight plus one indexed

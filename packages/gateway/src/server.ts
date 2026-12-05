@@ -15,6 +15,7 @@
  *   LOG_LEVEL          – 'silent' | 'info' | 'warn' | 'error' (default 'info')
  */
 
+import { timingSafeEqual } from 'node:crypto'
 import http from 'node:http'
 import pg from 'pg'
 import { Redis } from 'ioredis'
@@ -38,6 +39,10 @@ if (!DATABASE_URL || !REDIS_URL) {
 const WS_PORT = Number(process.env['GATEWAY_WS_PORT'] ?? 4000)
 const MGMT_PORT = Number(process.env['GATEWAY_MGMT_PORT'] ?? 4001)
 const MGMT_SECRET = process.env['GATEWAY_MGMT_SECRET'] ?? ''
+if (!MGMT_SECRET || MGMT_SECRET.trim().length < 16) {
+  console.error('[gateway] GATEWAY_MGMT_SECRET must be set (min 16 chars)')
+  process.exit(1)
+}
 
 const ESCROW_CONTRACT = process.env['ESCROW_CONTRACT'] ?? ''
 const RPC_URL = process.env['RPC_URL'] ?? ''
@@ -216,14 +221,13 @@ syncing.unref()
 // Only reachable from localhost; NOT exposed to clients.
 
 const mgmt = http.createServer(async (req, res) => {
-  // Verify shared secret when configured
-  if (MGMT_SECRET) {
-    const auth = req.headers['authorization'] ?? ''
-    if (auth !== `Bearer ${MGMT_SECRET}`) {
-      res.writeHead(401, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: 'Unauthorized' }))
-      return
-    }
+  // Verify shared secret (always required — startup check guarantees MGMT_SECRET is set)
+  const auth = req.headers['authorization'] ?? ''
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : ''
+  if (!token || token.length !== MGMT_SECRET.length || !timingSafeEqual(Buffer.from(token), Buffer.from(MGMT_SECRET))) {
+    res.writeHead(401, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ error: 'Unauthorized' }))
+    return
   }
 
   if (req.method === 'POST' && req.url === '/rooms') {
@@ -248,7 +252,7 @@ const mgmt = http.createServer(async (req, res) => {
     } catch (err) {
       log.error({ err }, 'mgmt /rooms error')
       res.writeHead(500, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: String(err) }))
+      res.end(JSON.stringify({ error: 'Internal server error' }))
     }
     return
   }

@@ -1,14 +1,14 @@
 import type { Event } from '@cosmjs/stargate'
 import { decodeTxRaw } from '@cosmjs/proto-signing'
 import { MsgSend, MsgMultiSend } from 'cosmjs-types/cosmos/bank/v1beta1/tx.js'
-import { ATOM_DENOM, connectCosmosHub } from './network.js'
+import { ATOM_DENOM, COSMOS_HUB_CHAIN_ID, connectCosmosHub } from './network.js'
 import type { RpcAdapter, BalanceAdapter, Transfer, TxData, TxMessage } from './types.js'
 
 /** Connect to the Cosmos RPC and return a testable adapter. */
 export async function createRpcAdapter(
   rpcUrl: string,
 ): Promise<RpcAdapter & BalanceAdapter> {
-  const client = await connectCosmosHub(rpcUrl)
+  const client = await connectCosmosHub(rpcUrl, COSMOS_HUB_CHAIN_ID)
   return {
     getHeight: () => client.getHeight(),
     getIncomingTxs: async (afterHeight, throughHeight, recipient) => {
@@ -32,7 +32,7 @@ export async function checkTxByHash(
   rpcUrl: string,
   hash: string,
 ): Promise<{ found: boolean; code: number | undefined }> {
-  const client = await connectCosmosHub(rpcUrl)
+  const client = await connectCosmosHub(rpcUrl, COSMOS_HUB_CHAIN_ID)
   try {
     const tx = await client.getTx(hash)
     if (!tx) return { found: false, code: undefined }

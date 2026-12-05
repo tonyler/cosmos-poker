@@ -27,6 +27,7 @@ function requireMainnet(config: ChainConfig) {
 }
 
 /** Where the web app keeps its session between visits (Telegram doesn't need it). */
+// ponytail: token in localStorage is XSS-exfiltrable; httpOnly cookies need API refactor
 const SESSION_KEY = 'atom-poker:session'
 export const savedSession = {
   get: (): string | null => { try { return localStorage.getItem(SESSION_KEY) } catch { return null } },

@@ -31,6 +31,10 @@ export function applyMove(
     return { ok: false, reason: 'Game is already over' }
   }
 
+  if (state.lastMoveAt && now < state.lastMoveAt) {
+    return { ok: false, reason: 'Invalid timestamp' }
+  }
+
   // Reject move if the player's clock has already expired
   const flagChecked = checkFlag(state, now)
   if (flagChecked.status !== 'active') {

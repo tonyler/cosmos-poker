@@ -87,6 +87,22 @@ function getSeatForUser(players: PlayerState[], userId: string): number {
 }
 
 // ---------------------------------------------------------------------------
+// Chip conservation invariant
+// ---------------------------------------------------------------------------
+
+function assertChipConservation(state: TableState): void {
+  // Pots are rebuilt from totalInvested on the fly (buildPots reads but does
+  // not consume totalInvested), so counting both would double-count.  The
+  // invariant is simply: every chip is either in a player's stack or tracked
+  // in their totalInvested for the current hand.  After showdown both
+  // totalInvested and pots are zeroed and chips return to stacks.
+  const total = state.players.reduce((sum, p) => sum + p.stack + p.totalInvested, 0)
+  if (total !== state.initialChipTotal) {
+    throw new Error(`Chip conservation violated: expected ${state.initialChipTotal}, got ${total}`)
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Street transitions
 // ---------------------------------------------------------------------------
 
@@ -147,7 +163,9 @@ function advanceStreet(state: TableState, now: number): TableState {
     }
     case 'river': {
       // Go to showdown
-      return resolveShowdown({ ...state, players, pots, deck, communityCards, events }, now)
+      const showdownResult = resolveShowdown({ ...state, players, pots, deck, communityCards, events }, now)
+      assertChipConservation(showdownResult)
+      return showdownResult
     }
     default:
       return state
@@ -675,6 +693,8 @@ export function createTable(
 
   const actingUserId = preflopQueue[0] ?? null
 
+  const initialChipTotal = config.seats.reduce((sum, s) => sum + s.startingChips, 0)
+
   const initialHand: TableState = {
     sngId: config.sngId,
     handNumber: 1,
@@ -700,6 +720,7 @@ export function createTable(
     actingDeadline: actingUserId ? now + config.turnTimeoutMs : null,
     transition: null,
     events,
+    initialChipTotal,
     finishPlacements: [],
     status: 'running',
   }
@@ -764,7 +785,11 @@ export function markPresent(state: TableState, userId: string): TableState {
 /** A player's own action. Acting also brings a sitting-out player back. */
 export function applyAction(state: TableState, action: PlayerAction, now: number): ActionResult {
   const result = applyTurn(state, action, now)
-  return result.ok ? { ok: true, state: markPresent(result.state, action.userId) } : result
+  if (result.ok) {
+    assertChipConservation(result.state)
+    return { ok: true, state: markPresent(result.state, action.userId) }
+  }
+  return result
 }
 
 function applyTurn(
@@ -994,7 +1019,9 @@ function applyTurn(
   const inHand = players.filter(p => p.status === 'active' || p.status === 'allin')
   if (inHand.length === 1) {
     // Everyone else folded — award pot to last remaining player
-    return { ok: true, state: awardUncontestedPot(newState, now) }
+    const awarded = awardUncontestedPot(newState, now)
+    assertChipConservation(awarded)
+    return { ok: true, state: awarded }
   }
 
   // Check: is the betting round over?
@@ -1049,7 +1076,7 @@ function awardUncontestedPot(state: TableState, now: number): TableState {
   )
 
   // Check for eliminations
-  const busting = players.filter(p => p.stack === 0 && p.status !== 'eliminated' && p.status !== 'folded')
+  const busting = players.filter(p => p.stack === 0 && p.status !== 'eliminated')
   const surviving = players.filter(p => p.stack > 0 && p.status !== 'eliminated')
   let finishPlacements = [...state.finishPlacements]
 
@@ -1156,7 +1183,7 @@ function runOutBoard(state: TableState, now: number): TableState {
   // One street pause per street dealt here (flop, turn, river), so clients
   // can reveal a run-out a street at a time.
   const streetsDealt = ({ 0: 3, 3: 2, 4: 1 } as Record<number, number>)[state.communityCards.length] ?? 0
-  return resolveShowdown({
+  const showdownResult = resolveShowdown({
     ...state,
     players,
     pots,
@@ -1165,6 +1192,8 @@ function runOutBoard(state: TableState, now: number): TableState {
     events,
     street: 'river',
   }, now, streetsDealt * state.streetTransitionMs)
+  assertChipConservation(showdownResult)
+  return showdownResult
 }
 
 // ---------------------------------------------------------------------------
@@ -1295,17 +1324,35 @@ function finishByChips(state: TableState, now: number, winnerId?: string): Table
 // Serialize / Deserialize
 // ---------------------------------------------------------------------------
 
+// SECURITY: Serializes FULL state including shuffle seed and undealt deck.
+// This is for server-side persistence only. Clients receive getViewFor() output
+// which strips all secrets. Never send toJSON() output to a client.
 export function toJSON(state: TableState): string {
   return JSON.stringify(state)
 }
 
 export function fromJSON(json: string): TableState {
   const state = JSON.parse(json) as Partial<TableState>
+
+  if (!Array.isArray(state.players)) throw new Error('Invalid state: players must be an array')
+  for (const p of state.players) {
+    if (typeof p.stack !== 'number' || p.stack < 0 || !Number.isFinite(p.stack)) {
+      throw new Error(`Invalid player stack: ${p.stack}`)
+    }
+  }
+
   // Snapshots from before transition phases are valid and resume immediately.
-  return {
+  const result = {
     ...state,
     streetTransitionMs: state.streetTransitionMs ?? 0,
     showdownTransitionMs: state.showdownTransitionMs ?? 0,
     transition: state.transition ?? null,
   } as TableState
+
+  // Backwards compatibility: old snapshots may lack initialChipTotal.
+  if (!result.initialChipTotal) {
+    result.initialChipTotal = result.players.reduce((sum, p) => sum + p.stack + p.totalInvested, 0)
+  }
+
+  return result
 }

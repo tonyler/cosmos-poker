@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { getAvailableBalance, getHouseUserId, withSerializable } from '@poker/ledger'
 import { createGame } from '@poker/chess'
@@ -245,6 +246,24 @@ export async function joinMatch(
           ],
         )
       }
+      // Balance guard: verify no player went negative after debits
+      const playerIds = [row.creator_id as string, userId]
+      const { rows: overdrawn } = await client.query<{ user_id: string }>(
+        `SELECT user_id FROM (
+          SELECT user_id, SUM(amount_uatom) as balance
+          FROM ledger_entries
+          WHERE user_id = ANY($1)
+          GROUP BY user_id
+          HAVING SUM(amount_uatom) < 0
+        ) neg`,
+        [playerIds],
+      )
+      if (overdrawn.length > 0) {
+        throw new ChessMatchError(
+          `Insufficient balance for players: ${overdrawn.map((r) => r.user_id).join(', ')}`,
+          'INSUFFICIENT_BALANCE',
+        )
+      }
     }
 
     return startMatch(client, matchId, row.creator_id, userId, row.time_control, buyin * 2n)
@@ -274,7 +293,7 @@ async function startMatch(
   prizePool: bigint,
   botUserId?: string,
 ): Promise<JoinStarted> {
-  const joinerIsWhite = Math.random() < 0.5
+  const joinerIsWhite = randomBytes(1)[0]! % 2 === 0
   const whiteUserId = joinerIsWhite ? joinerId : creatorId
   const blackUserId = joinerIsWhite ? creatorId : joinerId
   const config: ChessConfig = {

@@ -14,6 +14,11 @@
 import pg from 'pg'
 import { randomUUID } from 'crypto'
 
+if (process.env['NODE_ENV'] === 'production') {
+  console.error('credit.ts is disabled in production. Use the admin API instead.')
+  process.exit(1)
+}
+
 const [, , telegramIdArg, amountArg] = process.argv
 
 if (!telegramIdArg || !amountArg) {

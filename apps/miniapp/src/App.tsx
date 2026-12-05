@@ -9,7 +9,13 @@ import { Toast } from './components/ui/Toast.js'
 import { Connect } from './screens/Connect.js'
 import { ProfileSettings } from './screens/ProfileSettings.js'
 import { savedSession } from './lib/keplr.js'
-import { MOCK_ME, MOCK_VIEW, MOCK_VIEW_SHOWDOWN } from './lib/fixtures.js'
+// Dev fixtures loaded dynamically so they're tree-shaken from production builds.
+// The promise resolves before first render because the IS_DEV useEffect awaits it.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let MOCK_ME: any, MOCK_VIEW: any, MOCK_VIEW_SHOWDOWN: any
+const fixturesReady = import.meta.env.DEV
+  ? import('./lib/fixtures.js').then((f) => { MOCK_ME = f.MOCK_ME; MOCK_VIEW = f.MOCK_VIEW; MOCK_VIEW_SHOWDOWN = f.MOCK_VIEW_SHOWDOWN })
+  : Promise.resolve()
 import { pokerSound } from './lib/sound.js'
 import { T } from './lib/tokens.js'
 
@@ -168,9 +174,11 @@ export function App() {
   useEffect(() => {
     if (IS_DEV) {
       // Dev mode: use mock token and mock user
-      setToken('dev-token')
-      setMe(MOCK_ME)
-      setReady(true)
+      void fixturesReady.then(() => {
+        setToken('dev-token')
+        setMe(MOCK_ME)
+        setReady(true)
+      })
       return
     }
 

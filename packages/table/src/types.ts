@@ -80,6 +80,8 @@ export interface TableState {
 
   events: GameEvent[]
 
+  initialChipTotal: number
+
   finishPlacements: { userId: string; place: number }[]
   status: 'running' | 'finished'
   /** Since when one player is the only one not sitting out (null otherwise). */

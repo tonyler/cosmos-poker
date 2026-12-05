@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify'
+import { z } from 'zod'
 import * as ledger from '@poker/ledger'
 import { authenticate, authedRateLimitKey } from '../plugins/auth.js'
 import * as chessMatch from '@poker/chess-match'
@@ -50,6 +51,11 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
     },
   )
 
+  const patchMeSchema = z.object({
+    displayName: z.string().nullable().optional(),
+    customPhoto: z.string().nullable().optional(),
+  }).strict()
+
   fastify.patch(
     '/api/me',
     {
@@ -60,7 +66,12 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
     },
     async (request, reply) => {
       const { id } = request.user!
-      const body = request.body as Record<string, unknown>
+      let body: z.infer<typeof patchMeSchema>
+      try {
+        body = patchMeSchema.parse(request.body)
+      } catch {
+        return reply.code(400).send({ error: 'Invalid request body' })
+      }
 
       const opts: { displayName?: string | null; customPhoto?: string | null } = {}
 
@@ -82,12 +93,11 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
           opts.customPhoto = null
         } else if (typeof body.customPhoto === 'string') {
           const p = body.customPhoto
-          if (!p.startsWith('https://') && !p.startsWith('data:image/')) {
-            return reply.code(400).send({ error: 'customPhoto must be an https:// URL or a data:image/ data URL' })
-          }
-          // ponytail: block SVG — XSS vector via embedded scripts
-          if (/\.svg/i.test(p) || p.startsWith('data:image/svg')) {
-            return reply.code(400).send({ error: 'SVG images are not allowed' })
+          // ponytail: no server-side fetch of https URLs — add domain allowlist if that changes (SSRF)
+          const ALLOWED_DATA_PREFIXES = ['data:image/png;', 'data:image/jpeg;', 'data:image/gif;', 'data:image/webp;']
+          const isAllowedDataUrl = ALLOWED_DATA_PREFIXES.some(prefix => p.startsWith(prefix))
+          if (!p.startsWith('https://') && !isAllowedDataUrl) {
+            return reply.code(400).send({ error: 'customPhoto must be https:// or data:image/{png,jpeg,gif,webp}' })
           }
           if (p.length > 150_000) return reply.code(400).send({ error: 'customPhoto exceeds 150 KB limit' })
           opts.customPhoto = p

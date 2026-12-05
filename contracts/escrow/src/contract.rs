@@ -195,7 +195,9 @@ fn exec_settle_game(
     verify_seed(&seed_reveal, &game.seed_hash)?;
 
     // Verify payout sum matches total deposits
-    let total_deposited = game.buy_in * Uint128::from(game.players.len() as u32);
+    let player_count: u32 = game.players.len().try_into()
+        .map_err(|_| ContractError::Std(cosmwasm_std::StdError::generic_err("player count overflow")))?;
+    let total_deposited = game.buy_in * Uint128::from(player_count);
     let payout_sum: Uint128 = payouts.iter().map(|p| p.amount).sum();
     if payout_sum != total_deposited {
         return Err(ContractError::PayoutMismatch {
@@ -217,6 +219,10 @@ fn exec_settle_game(
         }
         seen_addrs.push(addr.clone());
         validated.push((addr, entry.amount));
+    }
+
+    if seen_addrs.len() != game.players.len() {
+        return Err(ContractError::PayoutMissingPlayers);
     }
 
     game.payouts = validated;
@@ -257,12 +263,16 @@ fn exec_cancel_game(
 fn exec_force_expire(
     deps: DepsMut,
     env: Env,
-    _info: MessageInfo,
+    info: MessageInfo,
     game_id: String,
 ) -> Result<Response, ContractError> {
     let mut game = GAMES
         .may_load(deps.storage, &game_id)?
         .ok_or_else(|| ContractError::GameNotFound(game_id.clone()))?;
+
+    if !game.players.contains(&info.sender) {
+        return Err(ContractError::Unauthorized);
+    }
 
     if game.status != GameStatus::Open {
         return Err(ContractError::CannotCancel);

@@ -19,7 +19,7 @@ services:
   redis:
     image: redis:7-alpine
     # Saves to disk, so sessions and live tables survive a restart.
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"]
     volumes:
       - redisdata:/data
     restart: unless-stopped
@@ -28,7 +28,7 @@ services:
       # It must never be reachable from the public network.
       - "127.0.0.1:6380:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
       interval: 5s
       timeout: 5s
       retries: 5

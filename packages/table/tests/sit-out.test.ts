@@ -142,7 +142,8 @@ describe('sitting out', () => {
     it(`wins once everyone else has been away for ${LAST_PLAYER_WINS_AFTER_MS / 60_000} minutes, whatever the chips`, () => {
       // A short stack: whoever ends by chips, p0 would not be first.
       const start = table(4)
-      const short = { ...start, players: start.players.map(p => p.userId === 'p0' ? { ...p, stack: 300 } : p) }
+      const shortPlayers = start.players.map(p => p.userId === 'p0' ? { ...p, stack: 300 } : p)
+      const short = { ...start, players: shortPlayers, initialChipTotal: shortPlayers.reduce((sum, p) => sum + p.stack + p.totalInvested, 0) }
       const { s, now } = run(short, (x) => x.status === 'finished', 60 * 60_000, passive, othersAway)
       expect(s.status).toBe('finished')
       expect(s.finishPlacements.find(p => p.place === 1)!.userId).toBe('p0')

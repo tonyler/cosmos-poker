@@ -47,4 +47,6 @@ pub enum ContractError {
     SeedMismatch,
     #[error("cannot settle within {0} seconds of expiry")]
     TooCloseToExpiry(u64),
+    #[error("All players must appear in payouts")]
+    PayoutMissingPlayers,
 }

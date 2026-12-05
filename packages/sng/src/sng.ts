@@ -336,6 +336,24 @@ export async function chargeEntries(
         [reg.user_id, String(-(buyin + fee)), sngId, `buyin:${sngId}:${reg.user_id}`, houseId, String(fee), `entry_fee:${sngId}:${reg.user_id}`],
       )
     }
+    // Balance guard: verify no player went negative after debits
+    const playerIds = regs.map((r: { user_id: string }) => r.user_id)
+    const { rows: overdrawn } = await client.query<{ user_id: string }>(
+      `SELECT user_id FROM (
+        SELECT user_id, SUM(amount_uatom) as balance
+        FROM ledger_entries
+        WHERE user_id = ANY($1)
+        GROUP BY user_id
+        HAVING SUM(amount_uatom) < 0
+      ) neg`,
+      [playerIds],
+    )
+    if (overdrawn.length > 0) {
+      throw new SngError(
+        `Insufficient balance for players: ${overdrawn.map((r) => r.user_id).join(', ')}`,
+        'INSUFFICIENT_BALANCE',
+      )
+    }
   }
   await client.query(
     `UPDATE sngs SET prize_pool_uatom = $2, status = $3, started_at = now() WHERE id = $1`,
@@ -543,93 +561,85 @@ export async function recordResults(
   sngId: string,
   placements: { userId: string; place: number }[],
 ): Promise<void> {
-  // Load the SNG
-  const { rows: sngRows } = await pool.query(
-    'SELECT * FROM sngs WHERE id = $1',
-    [sngId],
-  )
-  const sng = sngRows[0]
-  if (!sng) throw new SngError('SNG not found', 'NOT_FOUND')
-
-  // Idempotent: already finished. A cancelled game was refunded: its result no longer pays.
-  if (sng.status === 'finished' || sng.status === 'cancelled') return
-
-  // Load template
-  const { rows: templateRows } = await pool.query(
-    'SELECT * FROM sng_templates WHERE id = $1',
-    [sng.template_id],
-  )
-  const template = templateRows[0]
-  const buyin = BigInt(template.buyin_uatom)
-
-  // Load active registrations
-  const { rows: regRows } = await pool.query(
-    `SELECT * FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL`,
-    [sngId],
-  )
-  const registrantUserIds = new Set(regRows.map((r: any) => r.user_id))
-
-  // Validate placements
-  const placementUserIds = new Set(placements.map((p) => p.userId))
-  if (placements.length !== registrantUserIds.size || placementUserIds.size !== placements.length) {
-    throw new SngError('Placements must contain each registered user exactly once', 'INVALID_PLACEMENTS')
-  }
-  for (const uid of registrantUserIds) {
-    if (!placementUserIds.has(uid)) {
-      throw new SngError(`Missing placement for user ${uid}`, 'INVALID_PLACEMENTS')
-    }
-  }
-  for (const uid of placementUserIds) {
-    if (!registrantUserIds.has(uid)) {
-      throw new SngError(`Unknown user in placements: ${uid}`, 'INVALID_PLACEMENTS')
-    }
-  }
-
-  const places = placements.map((p) => p.place).sort((a, b) => a - b)
-  for (let i = 0; i < places.length; i++) {
-    if (places[i] !== i + 1) {
-      throw new SngError('Places must be 1..n with no gaps or duplicates', 'INVALID_PLACEMENTS')
-    }
-  }
-
-  const prizePool = BigInt(sng.prize_pool_uatom)
-
-  // Compute payouts
-  const payouts = new Map<string, bigint>()
-  let totalPayout = 0n
-
-  for (const spec of payoutSplit(placements.length)) {
-    const player = placements.find((p) => p.place === spec.place)
-    if (!player) continue
-    const rawPayout = (prizePool * BigInt(spec.pctBps)) / 10000n
-    payouts.set(player.userId, rawPayout)
-    totalPayout += rawPayout
-  }
-
-  const remainder = prizePool - totalPayout
-  const firstPlace = placements.find((p) => p.place === 1)
-  if (firstPlace && remainder > 0n) {
-    payouts.set(firstPlace.userId, (payouts.get(firstPlace.userId) ?? 0n) + remainder)
-  }
-
-  const finalTotal = [...payouts.values()].reduce((a, b) => a + b, 0n)
-  if (finalTotal !== prizePool) {
-    throw new Error(`Payout sum ${finalTotal} !== prize pool ${prizePool}`)
-  }
-
-  const houseId = await getHouseUserId(pool)
-
-  // Post all payouts in one SERIALIZABLE transaction
   await withSerializable(pool, async (client) => {
-    // Re-check idempotency: if already finished, skip
-    const { rows: [freshSng] } = await client.query(
-      'SELECT status FROM sngs WHERE id = $1 FOR UPDATE',
+    // Lock the SNG row and load it inside the transaction
+    const { rows: [sng] } = await client.query(
+      'SELECT * FROM sngs WHERE id = $1 FOR UPDATE',
       [sngId],
     )
-    if (freshSng.status === 'finished' || freshSng.status === 'cancelled') return
-    if (freshSng.status !== 'running') {
+    if (!sng) throw new SngError('SNG not found', 'NOT_FOUND')
+
+    // Idempotent: already finished. A cancelled game was refunded: its result no longer pays.
+    if (sng.status === 'finished' || sng.status === 'cancelled') return
+
+    if (sng.status !== 'running') {
       throw new SngError('Cannot record results unless SNG is running', 'INVALID_STATUS')
     }
+
+    // Load template inside the transaction
+    const { rows: templateRows } = await client.query(
+      'SELECT * FROM sng_templates WHERE id = $1',
+      [sng.template_id],
+    )
+    const template = templateRows[0]
+    const buyin = BigInt(template.buyin_uatom)
+
+    // Load active registrations inside the transaction
+    const { rows: regRows } = await client.query(
+      `SELECT * FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL`,
+      [sngId],
+    )
+    const registrantUserIds = new Set(regRows.map((r: any) => r.user_id))
+
+    // Validate placements
+    const placementUserIds = new Set(placements.map((p) => p.userId))
+    if (placements.length !== registrantUserIds.size || placementUserIds.size !== placements.length) {
+      throw new SngError('Placements must contain each registered user exactly once', 'INVALID_PLACEMENTS')
+    }
+    for (const uid of registrantUserIds) {
+      if (!placementUserIds.has(uid)) {
+        throw new SngError(`Missing placement for user ${uid}`, 'INVALID_PLACEMENTS')
+      }
+    }
+    for (const uid of placementUserIds) {
+      if (!registrantUserIds.has(uid)) {
+        throw new SngError(`Unknown user in placements: ${uid}`, 'INVALID_PLACEMENTS')
+      }
+    }
+
+    const places = placements.map((p) => p.place).sort((a, b) => a - b)
+    for (let i = 0; i < places.length; i++) {
+      if (places[i] !== i + 1) {
+        throw new SngError('Places must be 1..n with no gaps or duplicates', 'INVALID_PLACEMENTS')
+      }
+    }
+
+    const prizePool = BigInt(sng.prize_pool_uatom)
+
+    // Compute payouts
+    const payouts = new Map<string, bigint>()
+    let totalPayout = 0n
+
+    for (const spec of payoutSplit(placements.length)) {
+      const player = placements.find((p) => p.place === spec.place)
+      if (!player) continue
+      const rawPayout = (prizePool * BigInt(spec.pctBps)) / 10000n
+      payouts.set(player.userId, rawPayout)
+      totalPayout += rawPayout
+    }
+
+    const remainder = prizePool - totalPayout
+    const firstPlace = placements.find((p) => p.place === 1)
+    if (firstPlace && remainder > 0n) {
+      payouts.set(firstPlace.userId, (payouts.get(firstPlace.userId) ?? 0n) + remainder)
+    }
+
+    const finalTotal = [...payouts.values()].reduce((a, b) => a + b, 0n)
+    if (finalTotal !== prizePool) {
+      throw new Error(`Payout sum ${finalTotal} !== prize pool ${prizePool}`)
+    }
+
+    const houseId = await getHouseUserId(client)
 
     // Credit house for the buyin portion of each registrant's payment.
     // During registration, only the fee was credited to house (off-ledger prize pool).

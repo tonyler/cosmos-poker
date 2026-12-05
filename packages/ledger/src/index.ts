@@ -235,6 +235,12 @@ export async function getAvailableBalance(
          JOIN sng_templates t ON t.id = s.template_id
          WHERE r.user_id = $1 AND r.unregistered_at IS NULL
            AND s.status = 'registering'
+       ), 0)::bigint
+       - COALESCE((
+         SELECT SUM(buyin_uatom)
+         FROM chess_matches
+         WHERE (creator_id = $1 OR joiner_id = $1)
+           AND status = 'open'
        ), 0)::bigint AS available`,
     [userId],
   )
