@@ -7,6 +7,7 @@ import { ActionBar } from './ActionBar.js'
 import { BlindIndicator } from './BlindIndicator.js'
 import { SoundSettings } from './SoundSettings.js'
 import { GameLog } from './GameLog.js'
+import { VoteEndModal } from './VoteEndModal.js'
 import { BetSpots, Flights, Pot } from './MotionLayer.js'
 import { buildCue, emptyCue } from './director.js'
 import { boardYPercent, makeGeometry, seatPercents } from './geometry.js'
@@ -25,6 +26,7 @@ interface TableProps {
   onExitAfterBust?: () => void
   onBack?: () => void
   onSoundPreferenceChange: () => void
+  onSendWs?: (msg: Record<string, unknown>) => void
 }
 
 /** Felt size in px, so seats, bets and the pot share one coordinate space. */
@@ -63,14 +65,16 @@ function useFrame(view: ClientView) {
   return frame
 }
 
-export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfterBust, onBack, onSoundPreferenceChange }: TableProps) {
+export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfterBust, onBack, onSoundPreferenceChange, onSendWs }: TableProps) {
   const lastSeq = useStore((s) => s.lastSeq)
   const actionResultVersion = useStore((s) => s.actionResultVersion)
   const showdownActive = useStore((s) => s.showdownActive)
   const clearHandAwardsForHand = useStore((s) => s.clearHandAwardsForHand)
   const handAwardsHandNumber = useStore((s) => s.handAwardsHandNumber)
   const gameLog = useStore((s) => s.gameLog)
+  const voteEnd = useStore((s) => s.voteEnd)
   const [logOpen, setLogOpen] = useState(false)
+  const myPlayer = view.players.find(p => p.userId === view.myUserId)
 
   const [feltRef, size] = useSize<HTMLDivElement>()
   const { cue, busted } = useFrame(view)
@@ -232,6 +236,41 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
             </svg>
           </button>
 
+          {/* End Game vote button — only when player is active and game is running */}
+          {myPlayer && myPlayer.status !== 'eliminated' && view.status === 'running' && onSendWs && (
+            <button
+              data-testid="end-game-button"
+              aria-label="End game"
+              onClick={() => onSendWs({ type: 'vote_end_propose', tableId: view.sngId })}
+              disabled={!!voteEnd || view.actingUserId !== null}
+              className="tactile-btn"
+              style={{
+                position: 'absolute',
+                top: 10,
+                left: 62,
+                zIndex: 20,
+                width: 44,
+                height: 44,
+                borderRadius: 12,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: T.glass,
+                border: `1px solid ${T.border}`,
+                boxShadow: T.shadowPill,
+                cursor: (voteEnd || view.actingUserId !== null) ? 'not-allowed' : 'pointer',
+                color: T.textSecondary,
+                opacity: (voteEnd || view.actingUserId !== null) ? 0.4 : 1,
+                WebkitTapHighlightColor: 'transparent',
+              }}
+            >
+              {/* Door/exit icon */}
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden>
+                <path d="M7 2H4a1 1 0 00-1 1v12a1 1 0 001 1h3M12 13l4-4-4-4M7 9h9" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          )}
+
           <SoundSettings onChange={onSoundPreferenceChange} />
 
           {/* Top-right Blind & level timer */}
@@ -285,6 +324,15 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
           <Flights cue={cue} geo={geo} myUserId={view.myUserId} />
 
           {logOpen && <GameLog entries={gameLog} onClose={() => setLogOpen(false)} />}
+
+          {voteEnd && onSendWs && (
+            <VoteEndModal
+              vote={voteEnd}
+              myUserId={view.myUserId}
+              nameMap={nameMap}
+              onRespond={(accept) => onSendWs({ type: 'vote_end_respond', tableId: view.sngId, accept })}
+            />
+          )}
         </div>
 
         {/* Fixed bottom glass rail with safe-area padding so the table never jumps between turns */}

@@ -20,6 +20,16 @@ export class Room {
   private readonly snapshotTimer: NodeJS.Timeout
   private resultRecorded = false
   private destroyed = false
+  // ponytail: vote state lives in memory only — cleared on rejection, hand start, timeout, or room destroy
+  private voteEnd: {
+    proposer: string
+    votes: Map<string, boolean>
+    chipStacks: { userId: string; chips: number }[]  // snapshot at proposal time — settlement uses these, not live stacks
+    payoutPreview: { userId: string; chips: number; payoutUatom: string }[]
+    timeout: NodeJS.Timeout
+  } | null = null
+  // ponytail: 60s cooldown per room, upgrade to per-user if griefing persists
+  private lastVoteProposalAt = 0
   private lastBroadcastSeq: number // how many events have been broadcast so far
   private lastLoggedSeq: number    // how many events have been logged so far
   private lastTurnNotified: { userId: string; handNumber: number } | null = null
@@ -107,6 +117,145 @@ export class Room {
     return this.state.events.length
   }
 
+  // ── Vote to end ────────────────────────────────────────────────────────────
+
+  private static VOTE_COOLDOWN_MS = 60_000  // 1 min between proposals
+  private static VOTE_TIMEOUT_MS = 30_000   // 30s to vote before auto-cancel
+
+  /** Propose ending the game early. Only between hands (no acting player). */
+  async proposeEnd(userId: string): Promise<{ ok: boolean; reason?: string }> {
+    if (this.destroyed || this.state.status !== 'running') return { ok: false, reason: 'not_running' }
+    if (this.state.actingUserId !== null) return { ok: false, reason: 'mid_hand' }
+    if (this.voteEnd) return { ok: false, reason: 'vote_active' }
+
+    const now = Date.now()
+    if (now - this.lastVoteProposalAt < Room.VOTE_COOLDOWN_MS) return { ok: false, reason: 'vote_cooldown' }
+
+    const activePlayers = this.state.players.filter(p => p.status !== 'eliminated')
+    if (activePlayers.length < 2) return { ok: false, reason: 'too_few_players' }
+    if (!activePlayers.some(p => p.userId === userId)) return { ok: false, reason: 'not_active' }
+
+    // Query prize pool for payout preview
+    const { rows: [sng] } = await this.pool.query(
+      'SELECT prize_pool_uatom FROM sngs WHERE id = $1',
+      [this.sngId],
+    )
+    const prizePool = BigInt(sng?.prize_pool_uatom ?? '0')
+    const chipStacks = activePlayers.map(p => ({ userId: p.userId, chips: p.stack }))
+    const totalChips = chipStacks.reduce((sum, s) => sum + s.chips, 0)
+
+    // Compute preview with remainder assigned to largest stack (matches recordEarlyEnd)
+    const payoutPreview = chipStacks.map(s => ({
+      userId: s.userId,
+      chips: s.chips,
+      payoutUatom: totalChips > 0
+        ? String((prizePool * BigInt(s.chips)) / BigInt(totalChips))
+        : '0',
+    }))
+    let previewTotal = payoutPreview.reduce((s, p) => s + BigInt(p.payoutUatom), 0n)
+    const rem = prizePool - previewTotal
+    if (rem > 0n) {
+      const largest = payoutPreview.reduce((a, b) => b.chips > a.chips ? b : a)
+      largest.payoutUatom = String(BigInt(largest.payoutUatom) + rem)
+    }
+
+    const votes = new Map<string, boolean>()
+    votes.set(userId, true) // proposer auto-accepts
+
+    // ponytail: 30s timeout, auto-cancel if not all voted
+    const timeout = setTimeout(() => this.cancelVote(), Room.VOTE_TIMEOUT_MS)
+
+    this.voteEnd = { proposer: userId, votes, chipStacks, payoutPreview, timeout }
+    this.lastVoteProposalAt = now
+
+    this.broadcast(JSON.stringify({
+      type: 'vote_end_proposed',
+      tableId: this.tableId,
+      proposerId: userId,
+      payoutPreview,
+    }))
+
+    return { ok: true }
+  }
+
+  /** Respond to an active vote. */
+  async respondEnd(userId: string, accept: boolean): Promise<void> {
+    if (!this.voteEnd) return
+    const activePlayers = this.state.players.filter(p => p.status !== 'eliminated')
+    if (!activePlayers.some(p => p.userId === userId)) return
+
+    if (!accept) {
+      this.cancelVote(userId)
+      return
+    }
+
+    this.voteEnd.votes.set(userId, true)
+
+    // Check if all active players voted yes
+    const allVoted = activePlayers.every(p => this.voteEnd!.votes.get(p.userId) === true)
+    if (!allVoted) return // still waiting
+
+    // Unanimous — settle early using chip stacks snapshotted at proposal time
+    const chipStacks = this.voteEnd.chipStacks
+    clearTimeout(this.voteEnd.timeout)
+
+    this.broadcast(JSON.stringify({
+      type: 'vote_end_resolved', tableId: this.tableId, accepted: true,
+    }))
+    this.voteEnd = null
+
+    // Reuse the finish flow: record early end then tear down
+    this.resultRecorded = true
+    this.destroyed = true
+    clearInterval(this.tickTimer)
+    clearInterval(this.snapshotTimer)
+
+    try {
+      await this.persistHistory()
+      await this.sngService.recordEarlyEnd(this.sngId, chipStacks)
+      await this.sngService.triggerAutoPayouts?.(this.sngId).catch(err =>
+        this.log.error({ err, sngId: this.sngId }, 'Auto-payout failed after early end'),
+      )
+
+      // Publish for bots (same channel as normal finish)
+      const sorted = [...chipStacks].sort((a, b) => b.chips - a.chips)
+      const placements: { userId: string; place: number }[] = []
+      let place = 1
+      for (let i = 0; i < sorted.length; i++) {
+        if (i > 0 && sorted[i].chips < sorted[i - 1].chips) place = i + 1
+        placements.push({ userId: sorted[i].userId, place })
+      }
+      await this.redis.publish('poker:sng:finished', JSON.stringify({
+        sngId: this.sngId, placements,
+      })).catch(() => {})
+
+      await this.sngService.completeRoom(this.tableId)
+
+      this.broadcast(JSON.stringify({
+        type: 'finished', tableId: this.tableId, placements,
+      }))
+    } catch (err) {
+      this.log.error({ err, tableId: this.tableId }, 'Error recording early end results')
+      await this.sngService.failRoom(this.tableId).catch(() => {})
+      await notify({ tableId: this.tableId, sngId: this.sngId, reason: 'early end settlement failed' }).catch(() => {})
+      for (const [, wsSet] of this.sockets) {
+        for (const ws of wsSet) if (ws.readyState === ws.OPEN) ws.close(1011, 'settlement requires review')
+      }
+      this.sockets.clear()
+    }
+    this.onDestroy(this.tableId)
+  }
+
+  /** Cancel an active vote (timeout, decline, or hand started). */
+  private cancelVote(declinedBy?: string): void {
+    if (!this.voteEnd) return
+    clearTimeout(this.voteEnd.timeout)
+    this.broadcast(JSON.stringify({
+      type: 'vote_end_resolved', tableId: this.tableId, accepted: false, declinedBy,
+    }))
+    this.voteEnd = null
+  }
+
   // ── Private ────────────────────────────────────────────────────────────────
 
   private tick(): void {
@@ -115,6 +264,8 @@ export class Room {
     // tick() returns the same reference if nothing changed
     if (newState === this.state) return
     this.state = newState
+    // Cancel vote if a hand started (chips are now in motion)
+    if (this.voteEnd && this.state.actingUserId !== null) this.cancelVote()
     void this.saveSnapshot()
     this.broadcastViews()
     void this.syncEliminations()
@@ -319,6 +470,11 @@ export class Room {
     this.destroyed = true
     clearInterval(this.tickTimer)
     clearInterval(this.snapshotTimer)
+    if (this.voteEnd) {
+      clearTimeout(this.voteEnd.timeout)
+      this.broadcast(JSON.stringify({ type: 'vote_end_resolved', tableId: this.tableId, accepted: false }))
+      this.voteEnd = null
+    }
   }
 }
 

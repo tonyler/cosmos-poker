@@ -170,8 +170,11 @@ export type ServerMsg =
   | { type: 'rejected'; reason: string }
   | { type: 'room_unavailable'; tableId: string; reason: 'not_found' | 'not_seated' }
   | { type: 'cancelled'; tableId: string }
+  | { type: 'finished'; tableId: string; placements: { userId: string; place: number }[] }
   | { type: 'chess_state'; matchId: string; seq: number; view: import('./types/chess.js').ChessClientView }
   | { type: 'chess_cancelled'; matchId: string }
+  | { type: 'vote_end_proposed'; tableId: string; proposerId: string; payoutPreview: { userId: string; chips: number; payoutUatom: string }[] }
+  | { type: 'vote_end_resolved'; tableId: string; accepted: boolean; declinedBy?: string }
   | { type: 'pong' }
 
 export type ClientMsg =

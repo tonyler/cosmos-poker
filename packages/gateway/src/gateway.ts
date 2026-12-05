@@ -339,6 +339,24 @@ export class Gateway {
         return
       }
 
+      // ── Vote to end ─────────────────────────────────────────────────────
+      if (msg.type === 'vote_end_propose') {
+        const room = this.rooms.get(msg.tableId)
+        if (!room || !room.isSeated(userId)) return
+        const result = await room.proposeEnd(userId)
+        if (!result.ok) {
+          ws.send(JSON.stringify({ type: 'rejected', reason: result.reason }))
+        }
+        return
+      }
+
+      if (msg.type === 'vote_end_respond') {
+        const room = this.rooms.get(msg.tableId)
+        if (!room || !room.isSeated(userId)) return
+        await room.respondEnd(userId, msg.accept)
+        return
+      }
+
       // ── Resume ───────────────────────────────────────────────────────────
       if (msg.type === 'resume') {
         const room = this.rooms.get(msg.tableId)

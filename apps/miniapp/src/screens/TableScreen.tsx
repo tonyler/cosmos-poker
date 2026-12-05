@@ -81,6 +81,7 @@ export function TableScreen() {
   const addHandAward = useStore((s) => s.addHandAward)
   const setShowdownActive = useStore((s) => s.setShowdownActive)
   const addLogEntry = useStore((s) => s.addLogEntry)
+  const setVoteEnd = useStore((s) => s.setVoteEnd)
   const setNameMapStore = useStore((s) => s.setNameMap)
   const setPhotoMapStore = useStore((s) => s.setPhotoMap)
 
@@ -169,6 +170,16 @@ export function TableScreen() {
             }, 5_000)
           }
         }
+      } else if (msg.type === 'vote_end_proposed' && (msg as any).tableId === tableId) {
+        const vm = msg as Extract<ServerMsg, { type: 'vote_end_proposed' }>
+        setVoteEnd({ proposerId: vm.proposerId, payoutPreview: vm.payoutPreview })
+      } else if (msg.type === 'vote_end_resolved' && (msg as any).tableId === tableId) {
+        const resolved = msg as Extract<ServerMsg, { type: 'vote_end_resolved' }>
+        setVoteEnd(null)
+        if (!resolved.accepted) showToast('Vote to end declined')
+      } else if (msg.type === 'finished' && (msg as any).tableId === tableId) {
+        // Early end or natural finish — navigate to result
+        setScreen('result', { tableId })
       } else if (msg.type === 'cancelled' && msg.tableId === tableId) {
         clearTable()
         showToast('Game cancelled. Buy-ins refunded.')
@@ -179,7 +190,7 @@ export function TableScreen() {
         setScreen('lobby')
       }
     },
-    [replaceView, showToast, acknowledgeAction, addHandAward, setShowdownActive, addLogEntry, setPhotoMapStore, setNameMapStore, clearTable, setScreen, tableId, sound],
+    [replaceView, showToast, acknowledgeAction, addHandAward, setShowdownActive, addLogEntry, setVoteEnd, setPhotoMapStore, setNameMapStore, clearTable, setScreen, tableId, sound],
   )
 
   useEffect(() => {
@@ -244,6 +255,11 @@ export function TableScreen() {
     [tableId, showToast],
   )
 
+  const sendWs = useCallback(
+    (msg: Record<string, unknown>) => { socketRef.current?.send(msg) },
+    [],
+  )
+
   const exitAfterBust = () => {
     clearTable()
     setScreen('lobby')
@@ -261,6 +277,7 @@ export function TableScreen() {
           onSoundPreferenceChange={sound.refreshTurn}
           onExitAfterBust={exitAfterBust}
           onBack={() => { socketRef.current?.send({ type: 'back', tableId }) }}
+          onSendWs={sendWs}
         />
       )}
       {!view && (

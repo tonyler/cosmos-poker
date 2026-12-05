@@ -695,6 +695,127 @@ export async function recordResults(
   })
 }
 
+// ── Early end (vote-to-end) ──────────────────────────────────────────────────
+
+/** Settle an SNG early: split prize pool proportional to chip stacks.
+ *  ponytail: shares the ledger pattern with recordResults but intentionally
+ *  duplicated — the payout logic differs (proportional vs placement-based)
+ *  and merging would add branches for no reuse. */
+export async function recordEarlyEnd(
+  pool: Pool,
+  sngId: string,
+  chipStacks: { userId: string; chips: number }[],
+): Promise<void> {
+  await withSerializable(pool, async (client) => {
+    const { rows: [sng] } = await client.query(
+      'SELECT * FROM sngs WHERE id = $1 FOR UPDATE',
+      [sngId],
+    )
+    if (!sng) throw new SngError('SNG not found', 'NOT_FOUND')
+    if (sng.status === 'finished' || sng.status === 'cancelled') return
+    if (sng.status !== 'running') {
+      throw new SngError('Cannot end early unless SNG is running', 'INVALID_STATUS')
+    }
+
+    // Only active (non-eliminated) registrants participate in early end.
+    // Eliminated players already have finish_place set by markEliminated.
+    const { rows: regRows } = await client.query(
+      `SELECT * FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL AND finish_place IS NULL`,
+      [sngId],
+    )
+    const registrantUserIds = new Set(regRows.map((r: any) => r.user_id))
+
+    // Validate chip stacks match active registrants
+    const stackUserIds = new Set(chipStacks.map((s) => s.userId))
+    if (chipStacks.length !== registrantUserIds.size || stackUserIds.size !== chipStacks.length) {
+      throw new SngError('Chip stacks must contain each registered user exactly once', 'INVALID_PLACEMENTS')
+    }
+    for (const uid of registrantUserIds) {
+      if (!stackUserIds.has(uid)) throw new SngError(`Missing stack for user ${uid}`, 'INVALID_PLACEMENTS')
+    }
+
+    const { rows: templateRows } = await client.query(
+      'SELECT * FROM sng_templates WHERE id = $1', [sng.template_id],
+    )
+    const buyin = BigInt(templateRows[0].buyin_uatom)
+    const prizePool = BigInt(sng.prize_pool_uatom)
+    const totalChips = chipStacks.reduce((sum, s) => sum + s.chips, 0)
+
+    // Compute proportional payouts
+    const payouts = new Map<string, bigint>()
+    let totalPayout = 0n
+    for (const { userId, chips } of chipStacks) {
+      const payout = totalChips > 0
+        ? (prizePool * BigInt(chips)) / BigInt(totalChips)
+        : 0n
+      payouts.set(userId, payout)
+      totalPayout += payout
+    }
+
+    // Remainder to largest stack holder
+    const remainder = prizePool - totalPayout
+    if (remainder > 0n) {
+      const largest = chipStacks.reduce((a, b) => b.chips > a.chips ? b : a)
+      payouts.set(largest.userId, (payouts.get(largest.userId) ?? 0n) + remainder)
+    }
+
+    // Rank by chips descending for finish_place (ties share place)
+    const sorted = [...chipStacks].sort((a, b) => b.chips - a.chips)
+    const placeMap = new Map<string, number>()
+    let place = 1
+    for (let i = 0; i < sorted.length; i++) {
+      if (i > 0 && sorted[i].chips < sorted[i - 1].chips) place = i + 1
+      placeMap.set(sorted[i].userId, place)
+    }
+
+    const houseId = await getHouseUserId(client)
+
+    // Ledger: buyin pool + payouts (same pattern as recordResults)
+    if (prizePool > 0n) {
+      for (const reg of regRows) {
+        await client.query(
+          `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
+           VALUES ($1, $2, 'buyin', 'sng_id', $3, $4)
+           ON CONFLICT (idempotency_key) DO NOTHING`,
+          [houseId, String(buyin), sngId, `buyin_pool:${sngId}:${reg.user_id}`],
+        )
+      }
+      for (const [uid, amount] of payouts) {
+        const idemKey = `payout:${sngId}:${uid}`
+        await client.query(
+          `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
+           VALUES ($1, $2, 'payout', 'sng_id', $3, $4)
+           ON CONFLICT (idempotency_key) DO NOTHING`,
+          [uid, String(amount), sngId, idemKey],
+        )
+        await client.query(
+          `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
+           VALUES ($1, $2, 'payout', 'sng_id', $3, $4)
+           ON CONFLICT (idempotency_key) DO NOTHING`,
+          [houseId, String(-amount), sngId, `payout_house:${sngId}:${uid}`],
+        )
+      }
+    }
+
+    // Update registrations
+    for (const { userId } of chipStacks) {
+      const payout = payouts.get(userId) ?? 0n
+      const fp = placeMap.get(userId) ?? chipStacks.length
+      await client.query(
+        `UPDATE sng_registrations
+         SET finish_place = $3, payout_uatom = $4
+         WHERE sng_id = $1 AND user_id = $2 AND unregistered_at IS NULL`,
+        [sngId, userId, fp, String(payout)],
+      )
+    }
+
+    await client.query(
+      `UPDATE sngs SET status = 'finished', finished_at = now() WHERE id = $1`,
+      [sngId],
+    )
+  })
+}
+
 // ── Room registry lifecycle ───────────────────────────────────────────────────
 
 /** Record that a game's room should run: the gateway starts every recorded

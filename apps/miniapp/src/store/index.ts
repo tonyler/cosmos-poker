@@ -44,6 +44,13 @@ interface AppStore {
   gameLog: string[]
   addLogEntry: (entry: string) => void
 
+  // Vote to end game
+  voteEnd: {
+    proposerId: string
+    payoutPreview: { userId: string; chips: number; payoutUatom: string }[]
+  } | null
+  setVoteEnd: (vote: AppStore['voteEnd']) => void
+
   // Chess
   chessMatchId: string | null
   chessView: ChessClientView | null
@@ -93,6 +100,8 @@ export const useStore = create<AppStore>((set, get) => ({
   nameMap: {},
   photoMap: {},
   gameLog: [],
+  voteEnd: null,
+  setVoteEnd: (vote) => set({ voteEnd: vote }),
   chessMatchId: null,
   chessView: null,
   disclaimerVisible: false,
@@ -128,6 +137,7 @@ export const useStore = create<AppStore>((set, get) => ({
     showdownActive: false,
     gameLog: [],
     toast: null,
+    voteEnd: null,
   }),
 
   // CRITICAL: REPLACE not merge

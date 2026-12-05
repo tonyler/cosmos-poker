@@ -19,9 +19,14 @@ const ResumeMsg = z.object({ type: z.literal('resume'), tableId: z.string() })
 const PingMsg = z.object({ type: z.literal('ping') })
 /** "I'm back" after sitting out. */
 const BackMsg = z.object({ type: z.literal('back'), tableId: z.string() })
+/** Propose ending the game early — split pot by chip stacks. */
+const VoteEndProposeMsg = z.object({ type: z.literal('vote_end_propose'), tableId: z.string() })
+/** Accept or decline an active end-game vote. */
+const VoteEndRespondMsg = z.object({ type: z.literal('vote_end_respond'), tableId: z.string(), accept: z.boolean() })
 
 export const ClientMessage = z.discriminatedUnion('type', [
   AuthMsg, ActionMsg, ResumeMsg, PingMsg, BackMsg,
+  VoteEndProposeMsg, VoteEndRespondMsg,
   // Chess messages
   ChessMoveMsg, ChessResignMsg, ChessDrawOfferMsg, ChessDrawAcceptMsg, ChessDrawDeclineMsg,
 ])
@@ -78,7 +83,24 @@ export interface EventMsg {
   event: unknown        // GameEvent (potentially redacted per-recipient)
 }
 
-export type ServerMessage = StateMsg | RejectedMsg | RoomUnavailableMsg | FinishedMsg | CancelledMsg | ReadyMsg | PongMsg | EventMsg
+/** Broadcast when a player proposes ending the game early. */
+export interface VoteEndProposedMsg {
+  type: 'vote_end_proposed'
+  tableId: string
+  proposerId: string
+  /** Each active player's projected payout if vote passes. */
+  payoutPreview: { userId: string; chips: number; payoutUatom: string }[]
+}
+
+/** Broadcast when the vote resolves (all accept or someone declines). */
+export interface VoteEndResolvedMsg {
+  type: 'vote_end_resolved'
+  tableId: string
+  accepted: boolean
+  declinedBy?: string
+}
+
+export type ServerMessage = StateMsg | RejectedMsg | RoomUnavailableMsg | FinishedMsg | CancelledMsg | ReadyMsg | PongMsg | EventMsg | VoteEndProposedMsg | VoteEndResolvedMsg
 
 // ── SNG service interface (injected; implementation lives in @poker/sng when built) ──
 
@@ -88,6 +110,8 @@ export interface SngService {
   cancelSng(sngId: string, reason: string): Promise<void>
   completeRoom(tableId: string): Promise<void>
   failRoom(tableId: string): Promise<void>
+  /** Settle early: split prize pool proportional to chip stacks. */
+  recordEarlyEnd(sngId: string, chipStacks: { userId: string; chips: number }[]): Promise<void>
   /** Trigger on-chain payouts to winners. Called after recordResults. No-op for free games. */
   triggerAutoPayouts?(sngId: string): Promise<void>
 }
