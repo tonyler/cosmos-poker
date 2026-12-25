@@ -228,9 +228,10 @@ export function FirstPerson(props: FirstPersonProps) {
     const { board } = anchors
     const [from, to] = chin ? [top, top + height] : [top - height, top]
     let covers = x + half > board.left && x - half < board.right && to > board.top && from < board.bottom
-    // A shown hand on a phone stays up by its cat, above the board.
-    if (covers && compact && shown) {
-      top = board.top
+    // A shown hand stays by its cat: a phone's goes up above the board, a desktop's nudges up a little.
+    const lifted = chin ? board.top - height : board.top
+    if (covers && shown && (compact || top - lifted <= 32)) {
+      top = lifted
       covers = false
     }
     return [{ player, acting, shown, winner, side, chin, covers, x, top, half, height }]

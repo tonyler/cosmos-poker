@@ -126,8 +126,11 @@ export function createChessScene(host: HTMLElement, options: { still: boolean; o
   rail(-0.13, 0.03, 0.03, brass)
 
   // ── Board ────────────────────────────────────────────────────────────────
-  const base = mesh(own(new THREE.BoxGeometry(EDGE * 2, TOP, EDGE * 2)), wood)
-  base.position.y = TOP / 2
+  // Its lid stops short of the squares: any closer and the far rank flickers
+  // through to the wood on a small screen.
+  const BASE = TOP - 0.006
+  const base = mesh(own(new THREE.BoxGeometry(EDGE * 2, BASE, EDGE * 2)), wood)
+  base.position.y = BASE / 2
   table.add(base)
   const trim = own(new THREE.BoxGeometry(1, 0.02, 1))
   for (const side of [-1, 1]) {
