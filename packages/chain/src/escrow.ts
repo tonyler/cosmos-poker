@@ -3,7 +3,7 @@
  *
  * Server-side: operator signs CreateGame / SettleGame / CancelGame.
  * Client-side: the API returns execute params for the frontend to sign
- *              JoinGame and Claim via Keplr / Leap / etc.
+ *              JoinGame and Claim via Keplr.
  */
 
 import { SigningCosmWasmClient, CosmWasmClient } from '@cosmjs/cosmwasm-stargate'

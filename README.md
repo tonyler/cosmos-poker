@@ -27,18 +27,18 @@
 
 ## What is MEOW?
 
-MEOW is a non-profit, self-hostable tabletop gaming platform built for **Cosmos Hub** (`cosmoshub-4`). Players connect Keplr or Leap directly in the browser on desktop or mobile, sit at real-time 3D poker and chess tables, and wager real ATOM with **100% pot payout (0% rake)** and gas sponsored through Cosmos `x/feegrant`.
+MEOW is a non-profit, self-hostable tabletop gaming platform built for **Cosmos Hub** (`cosmoshub-4`). Players connect Keplr directly in the browser on desktop or mobile, sit at real-time 3D poker and chess tables, and wager real ATOM with **100% pot payout (0% rake)** and gas sponsored through Cosmos `x/feegrant`.
 
 ### Key Features
 
-- **First-Person 3D Tabletop Graphics:** Custom Three.js and WebGL scenes for the shared lounge, 3D Texas Hold'em tables with animated cat avatars, and a first-person 3D chess board with gold and obsidian pieces.
-- **Texas Hold'em Sit & Go:** 2 to 6 player tournaments with configurable blind structures, provably fair SHA-256 deal commitments, and side-pot conservation.
+- **First-Person 3D Tabletop Graphics:** Custom Three.js and WebGL scenes for the shared lounge, 3D Texas Hold'em tables with animated cat avatars, and a first-person 3D chess board with matte ivory and charcoal pieces.
+- **Texas Hold'em Sit & Go:** 4 to 6 player tables (2 to 6 supported in the engine) with configurable blind structures, provably fair SHA-256 deal commitments, and side-pot conservation.
 - **Chess with Time Controls:** 5+0, 5+3, and 10+0 matches with on-chain ATOM wagers, draw/resign flows, and free bot opponents.
 - **Zero-Rake 2-Wallet Cosmos Escrow:** Player buy-ins sit in a dedicated escrow address (`WALLET_ESCROW_ADDRESS`) completely separate from the gas sponsor wallet (`WALLET_FEE_GRANTER`), keeping `balance === received - paid` verifiable on-chain.
 - **Sponsored Gas (`x/feegrant`):** On-chain `AllowedMsgAllowance` (restricted to `MsgSend`) covers payout and buy-in gas with strict anti-drain caps and reserve fail-closed checks.
 - **Extensible Game Registry:** Built so new tabletop games plug cleanly into the database, API escrow adapter, WebSocket gateway, and miniapp UI. See [`docs/ADDING_A_GAME.md`](docs/ADDING_A_GAME.md).
 - **Formally Verified Accounting:** Independent state-machine invariants verified in Blood ([`docs/qa/blood/`](docs/qa/blood/)) alongside unit, database, escrow, and headless Chromium suites.
-- **Free Play Mode:** Zero-buy-in poker and chess tables with AI bots so anyone can play without connecting a wallet.
+- **Free Play Mode:** Zero-buy-in poker and chess tables with AI bots so anyone can browse the lobby and play with zero ATOM or gas (Keplr sign-in uses a free off-chain signature).
 
 ## Visual Tour
 
@@ -63,7 +63,7 @@ Real-time WebGL poker tables with animated 3D cat characters, 3D chip stacks, ta
 
 ### 3D First-Person Chess
 
-Play across the felt table against a 3D tuxedo cat opponent with carved metallic gold and crimson-rimmed obsidian pieces, highlighted target squares, and live clocks.
+Play across the felt table against a 3D tuxedo cat opponent with matte ivory and charcoal pieces, highlighted target squares, and live clocks.
 
 <p align="center">
   <img src="docs/images/chess-3d-desktop.png" alt="MEOW 3D First-Person Chess board with cat opponent" width="100%" />
@@ -191,7 +191,7 @@ pnpm --filter @poker/miniapp test
 
 | Package | Description |
 |---------|-------------|
-| `apps/miniapp` | React + Vite + Three.js frontend with 3D lounge, 3D poker, 3D chess, and Keplr/Leap wallet integration |
+| `apps/miniapp` | React + Vite + Three.js frontend with 3D lounge, 3D poker, 3D chess, and Keplr wallet integration |
 | `packages/api` | Fastify REST API: auth, game lifecycle, wallet escrow tickets, health, and admin |
 | `packages/gateway` | WebSocket server for real-time poker and chess rooms with Redis crash recovery |
 | `packages/table` | Pure-function Texas Hold'em state machine, side pots, and provably fair deal verifier |
@@ -200,7 +200,7 @@ pnpm --filter @poker/miniapp test
 | `packages/chess-match` | Chess match lifecycle, PGN persistence, and result recording |
 | `packages/chain` | Cosmos Hub wallet escrow, `x/feegrant` sponsorship, tx decoding, and network guards |
 | `packages/ledger` | Double-entry integer microATOM ledger, solvency checks, and escrow game registry |
-| `packages/auth` | Wallet signature challenge auth, Telegram auth, and hashed Redis sessions |
+| `packages/auth` | Keplr wallet signature challenge auth and hashed Redis sessions |
 
 ## Cosmos Hub Escrow
 
