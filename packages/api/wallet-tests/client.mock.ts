@@ -33,15 +33,17 @@ const ticket = {
   expiresAt: '2099-01-01T00:00:00Z',
 }
 const sign = vi.fn()
+const getOfflineSignerAuto = vi.fn()
 const send = vi.fn()
 const fetchMock = vi.fn()
 beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
+  getOfflineSignerAuto.mockResolvedValue({ signDirect: sign })
   vi.stubGlobal('window', {
     keplr: {
       enable: async () => {},
       getKey: async () => ({ bech32Address: 'player' }),
-      getOfflineSignerAuto: async () => ({ signDirect: sign }),
+      getOfflineSignerAuto,
     },
   })
   sign.mockImplementation(async (_address, doc) => ({ signed: doc }))
@@ -156,4 +158,38 @@ it('waits for pending player feegrant to become active before opening Keplr, and
     .rejects.toThrow('Sponsor fee reserve low')
   expect(fetchMock.mock.calls[1][1].method).toBe('DELETE')
   expect(send).not.toHaveBeenCalled()
+})
+it('sets preferNoSetFee and preferNoSetMemo during sponsored signing and restores defaultOptions on success and failure', async () => {
+  const wallet = (window as unknown as { keplr: Record<string, any> }).keplr
+  const initialOptions = { custom: 'keep', sign: { disableBalanceCheck: true, preferNoSetFee: false } }
+  wallet.defaultOptions = initialOptions
+
+  let seenDuringSign: unknown
+  sign.mockImplementationOnce(async (_address, doc) => {
+    seenDuringSign = wallet.defaultOptions
+    return { signed: doc }
+  })
+  const onSigned = vi.fn()
+  await sponsoredBuyIn(config, ticket, 101n, onSigned)
+  expect(onSigned).toHaveBeenCalledTimes(1)
+  expect(getOfflineSignerAuto).toHaveBeenLastCalledWith('cosmoshub-4', {
+    preferNoSetFee: true,
+    preferNoSetMemo: true,
+  })
+  expect(seenDuringSign).toEqual({
+    custom: 'keep',
+    sign: { disableBalanceCheck: true, preferNoSetFee: true, preferNoSetMemo: true },
+  })
+  expect(wallet.defaultOptions).toBe(initialOptions)
+
+  // Also restore (deleting key if originally absent) when signing rejects
+  delete wallet.defaultOptions
+  let seenDuringReject: unknown
+  sign.mockImplementationOnce(async () => {
+    seenDuringReject = wallet.defaultOptions
+    throw new Error('user rejected')
+  })
+  await expect(sponsoredBuyIn(config, ticket, 101n, vi.fn())).rejects.toThrow('user rejected')
+  expect(seenDuringReject).toEqual({ sign: { preferNoSetFee: true, preferNoSetMemo: true } })
+  expect('defaultOptions' in wallet).toBe(false)
 })

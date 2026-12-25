@@ -142,9 +142,14 @@ export async function recoverPayment(
     try {
       await signer.broadcastSync(a.signed_tx)
     } catch (e) {
-      if (!(e instanceof Error) || !/(?:tx already (?:exists in cache|in mempool)|code 19\b)/i.test(e.message)) {
-        throw e
+      if (e instanceof Error && /(?:tx already (?:exists in cache|in mempool)|code 19\b)/i.test(e.message)) {
+        return false
       }
+      if (e instanceof Error && /code 32\b|account sequence mismatch/i.test(e.message)) {
+        const landed = await signer.getTx(hash).catch(() => null)
+        if (landed) return false
+      }
+      throw e
     }
     return false
   }
@@ -156,7 +161,7 @@ export async function recoverPayment(
   return true
 }
 
-export async function sendNextPayment(pool: Pool, signer: SigningAdapter, p: WalletPolicy) {
+export async function sendNextPayment(pool: Pool, signer: SigningAdapter, p: WalletPolicy, minHeight?: number) {
   if (signer.fromAddress !== p.address) throw new Error('Wrong escrow signer')
   const {
     rows: [payment],
@@ -167,9 +172,23 @@ export async function sendNextPayment(pool: Pool, signer: SigningAdapter, p: Wal
      ORDER BY p.id LIMIT 1`,
   )
   if (!payment) return
-  const data = await signer.getAccountInfo()
+  const {
+    rows: [seqRow],
+  } = await pool.query<{ max_seq: string | null }>(
+    `SELECT max(sequence)::text AS max_seq FROM wallet_attempts WHERE status = 'confirmed'`,
+  )
+  const maxConfirmedSeq = seqRow?.max_seq != null ? BigInt(seqRow.max_seq) : null
+  const data = await signer.getAccountInfo(minHeight)
   if (data.chainId !== p.chainId || !Number.isSafeInteger(data.sequence) || !Number.isSafeInteger(data.height)) {
     throw new Error('Unexpected chain or signer data')
+  }
+  if (minHeight !== undefined && data.height < minHeight) {
+    throw new Error(`RPC temporarily unavailable: signer height ${data.height} behind ${minHeight}`)
+  }
+  if (maxConfirmedSeq !== null && BigInt(data.sequence) <= maxConfirmedSeq) {
+    throw new Error(
+      `RPC temporarily unavailable: stale account sequence ${data.sequence} <= last confirmed ${maxConfirmedSeq}`,
+    )
   }
   const timeout = BigInt(data.height) + 30n,
     amount = BigInt(payment.amount)

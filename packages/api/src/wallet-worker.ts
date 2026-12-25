@@ -1,5 +1,6 @@
 import {
   balanced,
+  BroadcastRejectedError,
   ensureEscrowGrant,
   isStrictPlayerSendAllowance,
   walletTotals,
@@ -98,6 +99,17 @@ export interface ProcessFeegrantsResult {
  * - Enforces per-user, per-grantee and global anti-drain rate limits independently of the API.
  * - Fail-closed when sponsor balance is below min reserve.
  */
+export function sanitizeFeegrantError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : 'unknown error'
+  const cleaned = raw
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/:\/\/[^/\s@]+@/g, '://***@')
+    .replace(/\b(?:[a-z]{3,12}\s+){11,}[a-z]{3,12}\b/g, '[redacted]')
+    .trim()
+  const truncated = cleaned.length > 140 ? cleaned.slice(0, 140) + '...' : cleaned
+  return truncated ? `Feegrant broadcast failed: ${truncated}` : 'Feegrant broadcast failed'
+}
+
 export async function processFeegrants(
   pool: Pool,
   policy: WalletPolicy,
@@ -108,7 +120,7 @@ export async function processFeegrants(
     throw new Error('Sponsor signer mismatch')
   }
   const nowSec = opts.nowSec ?? BigInt(Math.floor(Date.now() / 1000))
-  const maxPerTick = opts.maxPerTick ?? 3
+  const maxPerTick = opts.maxPerTick ?? 1
   const gasFee = BigInt(policy.gasFee)
 
   await pool.query(
@@ -241,12 +253,79 @@ export async function processFeegrants(
         [row.ticket, txHash],
       )
       granted++
-    } catch {
-      await failRow('Feegrant broadcast failed')
+    } catch (err) {
+      const safeReason = sanitizeFeegrantError(err)
+      const isTransient =
+        isTransientRpcError(err) ||
+        (err instanceof Error && /(?:code 32\b|account sequence mismatch|stale sponsor sequence)/i.test(err.message))
+      if (isTransient) {
+        console.warn(`[wallet-worker] transient feegrant error for ${row.ticket}: ${safeReason}`)
+        await pool.query(
+          `UPDATE wallet_feegrants SET error=$2, updated_at=now()
+           WHERE ticket=$1 AND status='pending'`,
+          [row.ticket, safeReason],
+        )
+        break
+      }
+      console.error(`[wallet-worker] feegrant failed for ${row.ticket}: ${safeReason}`)
+      await failRow(safeReason)
     }
   }
 
   return { granted, reused, failed, pausedForReserve: false }
+}
+
+const TRANSIENT_ERROR_CODES = new Set([
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'ETIMEDOUT',
+  'EPIPE',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ECONNABORTED',
+  'ESOCKETTIMEDOUT',
+  'ABORT_ERR',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_SOCKET',
+  'UND_ERR_ABORTED',
+])
+
+const TRANSIENT_MESSAGE_RE =
+  /(?:\b(?:fetch failed|failed to fetch|network ?error|socket hang up|econnreset|etimedout|econnrefused|enotfound|eai_again|epipe|timed out|timeout|temporarily unavailable|too many requests|service unavailable|bad gateway|gateway timeout|rate limit(?:ed)?)\b|\b(?:bad status on response|rpc http|http status|status code)\s*:?\s*(?:408|429|500|502|503|504)\b)/i
+
+/**
+ * Strict allowlist for transient RPC/network transport errors.
+ * Fail-closed by default: hard invariants (balance drift, fee grant unavailable,
+ * sequence review, scope/height mismatch, signer mismatch, BroadcastRejectedError,
+ * Postgres errors, or unknown errors) always return false.
+ */
+export function isTransientRpcError(error: unknown, depth = 0): boolean {
+  if (!error || typeof error !== 'object' || depth > 3) return false
+  if (error instanceof BroadcastRejectedError) return false
+  const e = error as {
+    name?: unknown
+    code?: unknown
+    message?: unknown
+    severity?: unknown
+    cause?: unknown
+    errors?: unknown
+  }
+  // Never treat Postgres database errors as transient RPC errors.
+  if (typeof e.severity === 'string' && typeof e.code === 'string' && /^[0-9A-Z]{5}$/.test(e.code)) {
+    return false
+  }
+  if (e.name === 'AbortError' || e.name === 'TimeoutError') return true
+  if (typeof e.code === 'string' && TRANSIENT_ERROR_CODES.has(e.code)) return true
+  if (typeof e.message === 'string' && TRANSIENT_MESSAGE_RE.test(e.message)) return true
+  if (e.cause && isTransientRpcError(e.cause, depth + 1)) return true
+  if (Array.isArray(e.errors) && e.errors.length > 0 && e.errors.every((inner) => isTransientRpcError(inner, depth + 1))) {
+    return true
+  }
+  return false
 }
 
 export async function walletTick(
@@ -298,12 +377,14 @@ export async function walletTick(
       await ensureEscrowGrant(p, feegrant)
     }
     let lastCanAcceptNew = true
+    let reconciled = false
     const reconcile = async () => {
       const totals = await walletTotals(pool)
       const balance = await rpc.getBalanceAt(p.address, final)
       if (!balanced(totals, balance)) throw new Error('Wallet journal and chain differ. Signing paused.')
       const { canAcceptNew } = await evaluateFeeReserve(pool, p, rpc, final)
       lastCanAcceptNew = canAcceptNew
+      reconciled = true
       await pool.query(
         canAcceptNew
           ? 'UPDATE wallet_cursor SET healthy_at=now()'
@@ -313,14 +394,19 @@ export async function walletTick(
         `UPDATE alerts SET resolved_at=now() WHERE reason='wallet_worker_paused' AND resolved_at IS NULL`,
       )
     }
-    if (!(await recoverPayment(pool, signer, p, head, reconcile))) return
+    if (!(await recoverPayment(pool, signer, p, head, reconcile))) {
+      if (feegrant && reconciled && lastCanAcceptNew) {
+        await processFeegrants(pool, p, feegrant, { canAcceptNew: lastCanAcceptNew })
+      }
+      return
+    }
     await reconcile()
-    await sendNextPayment(pool, signer, p)
+    await sendNextPayment(pool, signer, p, final)
     if (feegrant) {
       await processFeegrants(pool, p, feegrant, { canAcceptNew: lastCanAcceptNew })
     }
   } catch (error) {
-    if (acquired) {
+    if (acquired && !isTransientRpcError(error)) {
       await pool.query('UPDATE wallet_cursor SET healthy_at=NULL')
       await pool.query(`INSERT INTO alerts(reason,detail)
         SELECT 'wallet_worker_paused','{}' WHERE NOT EXISTS (

@@ -134,6 +134,7 @@ function makeSngService(): SngService & {
       cancelSngCalls.push(sngId)
     },
     async markEliminated() {},
+    async recordEarlyEnd() {},
     async completeRoom() {},
     async failRoom() {},
   }
@@ -607,6 +608,63 @@ describe('Gateway', () => {
     expect(freshSngService.cancelSngCalls).not.toContain(sngId)
     const { rows: [reg] } = await pool.query(`SELECT status FROM room_registry WHERE table_id = $1`, [tableId])
     expect(reg.status).toBe('running')
+  })
+
+  it('early-end crash recovery: does not write empty hand_histories if recordEarlyEnd fails, writes full placements after success', async () => {
+    // 1) Failure case: recordEarlyEnd throws -> hand_histories MUST remain empty so recovery does not call recordResults([])
+    const failingSngService = makeSngService()
+    failingSngService.recordEarlyEnd = async () => { throw new Error('simulated DB failure') }
+    failingSngService.failRoom = async (tid: string) => {
+      await pool.query(`UPDATE room_registry SET status = 'needs_review' WHERE table_id = $1`, [tid])
+    }
+    const { tableId: failTable, user0: f0, user1: f1 } = await createRoomWithUsers(gateway)
+    const failRoom = gateway.getRoom(failTable)!
+    ;(failRoom as any).sngService = failingSngService
+    ;(failRoom as any).state.actingUserId = null
+
+    expect((await failRoom.proposeEnd(f0.user.id)).ok).toBe(true)
+    await failRoom.respondEnd(f1.user.id, true)
+
+    const { rows: failHist } = await pool.query(`SELECT placements FROM hand_histories WHERE table_id = $1`, [failTable])
+    expect(failHist).toHaveLength(0)
+
+    // Recovery after failed recordEarlyEnd restores from snapshot rather than failing permanently on recordResults([])
+    const freshSng = makeSngService()
+    await recoverRooms(pool, redis, freshSng, silentLogger, gateway)
+    expect(freshSng.recordResultsCalls).toHaveLength(0)
+    expect(gateway.getRoom(failTable)).toBeDefined()
+
+    // 2) Success case: recordEarlyEnd succeeds -> hand_histories is persisted AFTER with complete non-empty placements
+    const { tableId: okTable, user0: o0, user1: o1 } = await createRoomWithUsers(gateway)
+    const okRoom = gateway.getRoom(okTable)!
+    ;(okRoom as any).state.actingUserId = null
+    const order: string[] = []
+    const origRecordEarlyEnd = sngService.recordEarlyEnd.bind(sngService)
+    const origPersist = (okRoom as any).persistHistory.bind(okRoom)
+    ;(okRoom as any).sngService = {
+      ...sngService,
+      recordEarlyEnd: async (id: string, stacks: { userId: string; chips: number }[]) => {
+        order.push('recordEarlyEnd')
+        await origRecordEarlyEnd(id, stacks)
+      },
+      completeRoom: async (tid: string) => {
+        await pool.query(`UPDATE room_registry SET status = 'finished' WHERE table_id = $1`, [tid])
+      },
+    }
+    ;(okRoom as any).persistHistory = async (placements?: { userId: string; place: number }[]) => {
+      order.push('persistHistory')
+      await origPersist(placements)
+    }
+
+    expect((await okRoom.proposeEnd(o0.user.id)).ok).toBe(true)
+    await okRoom.respondEnd(o1.user.id, true)
+
+    expect(order).toEqual(['recordEarlyEnd', 'persistHistory'])
+    const { rows: okHist } = await pool.query(`SELECT placements FROM hand_histories WHERE table_id = $1`, [okTable])
+    expect(okHist).toHaveLength(1)
+    const savedPlacements = okHist[0].placements as { userId: string; place: number }[]
+    expect(savedPlacements).toHaveLength(2)
+    expect(savedPlacements.map((p) => p.userId).sort()).toEqual([o0.user.id, o1.user.id].sort())
   })
 
   it('crash recovery: an unreadable snapshot is flagged for review, not restarted', async () => {

@@ -73,7 +73,12 @@ export async function pausedGame(pool: Pool, id: string): Promise<PausedGame | n
   const tournament = game.starts_at !== null
   const { rows: tables } = await pool.query<PausedTable>(
     `SELECT s.id, rr.status AS room,
-            EXISTS (SELECT 1 FROM hand_histories h WHERE h.table_id = s.id::text) AS finished,
+            EXISTS (
+              SELECT 1 FROM hand_histories h
+              WHERE h.table_id = s.id::text
+                AND jsonb_typeof(h.placements) = 'array'
+                AND jsonb_array_length(h.placements) > 0
+            ) AS finished,
             (SELECT COUNT(*)::int FROM sng_registrations r WHERE r.sng_id = s.id AND r.unregistered_at IS NULL AND r.finish_place IS NOT NULL) AS out,
             (SELECT COUNT(*)::int FROM sng_registrations r WHERE r.sng_id = s.id AND r.unregistered_at IS NULL) AS players
      FROM sngs s LEFT JOIN room_registry rr ON rr.sng_id = s.id::text

@@ -10,11 +10,20 @@ const ATOM_DENOM = 'uatom'
 
 interface KeplrKey { bech32Address: string }
 interface KeplrSignature { pub_key: { type: string; value: string }; signature: string }
+export interface KeplrSignOptions {
+  preferNoSetFee?: boolean
+  preferNoSetMemo?: boolean
+  [key: string]: unknown
+}
 export interface Keplr {
   enable(chainId: string): Promise<void>
   getKey(chainId: string): Promise<KeplrKey>
   signArbitrary(chainId: string, signer: string, data: string): Promise<KeplrSignature>
-  getOfflineSignerAuto(chainId: string): Promise<unknown>
+  getOfflineSignerAuto(chainId: string, signOptions?: KeplrSignOptions): Promise<unknown>
+  defaultOptions?: {
+    sign?: KeplrSignOptions
+    [key: string]: unknown
+  }
 }
 
 export const keplr = (): Keplr | undefined => (window as unknown as { keplr?: Keplr }).keplr
@@ -90,25 +99,43 @@ export async function sponsoredBuyIn(config: ChainConfig, t: WalletTicket, expec
   validateWalletTicket(config,t,expected,(await wallet.getKey(config.chainId)).bech32Address)
   const { SigningStargateClient, assertIsDeliverTxSuccess } = await import('@cosmjs/stargate')
   type Direct = Extract<Parameters<typeof SigningStargateClient.connectWithSigner>[1], { signDirect: unknown }>
-  const signer = await wallet.getOfflineSignerAuto(config.chainId) as Direct
-  if (typeof signer.signDirect !== 'function') throw new Error('Direct wallet signing required')
-  const guarded: Direct = {
-    getAccounts: () => signer.getAccounts(),
-    async signDirect(address, doc) {
-      const body = Uint8Array.from(doc.bodyBytes), auth = Uint8Array.from(doc.authInfoBytes)
-      const result = await signer.signDirect(address, doc)
-      if (address !== t.sender || doc.chainId !== t.chainId || result.signed.chainId !== t.chainId ||
-          !sameBytes(auth,result.signed.authInfoBytes) || !sameBytes(body,result.signed.bodyBytes) ||
-          Date.parse(t.expiresAt) <= Date.now()) throw new Error('Wallet changed the sponsored transfer or ticket expired')
-      onSigned()
-      return result
+  const prevDefaultOptions = wallet.defaultOptions
+  const hadDefaultOptions = Object.prototype.hasOwnProperty.call(wallet, 'defaultOptions')
+  wallet.defaultOptions = {
+    ...prevDefaultOptions,
+    sign: {
+      ...prevDefaultOptions?.sign,
+      preferNoSetFee: true,
+      preferNoSetMemo: true,
     },
   }
-  const client = await SigningStargateClient.connectWithSigner(config.rpcUrl,guarded)
+  let client: Awaited<ReturnType<typeof SigningStargateClient.connectWithSigner>> | undefined
   try {
+    const signer = await wallet.getOfflineSignerAuto(config.chainId, {
+      preferNoSetFee: true,
+      preferNoSetMemo: true,
+    }) as Direct
+    if (typeof signer.signDirect !== 'function') throw new Error('Direct wallet signing required')
+    const guarded: Direct = {
+      getAccounts: () => signer.getAccounts(),
+      async signDirect(address, doc) {
+        const body = Uint8Array.from(doc.bodyBytes), auth = Uint8Array.from(doc.authInfoBytes)
+        const result = await signer.signDirect(address, doc)
+        if (address !== t.sender || doc.chainId !== t.chainId || result.signed.chainId !== t.chainId ||
+            !sameBytes(auth,result.signed.authInfoBytes) || !sameBytes(body,result.signed.bodyBytes) ||
+            Date.parse(t.expiresAt) <= Date.now()) throw new Error('Wallet changed the sponsored transfer or ticket expired')
+        onSigned()
+        return result
+      },
+    }
+    client = await SigningStargateClient.connectWithSigner(config.rpcUrl, guarded)
     if (await client.getChainId() !== COSMOS_HUB_CHAIN_ID) throw new Error('Wrong chain')
     const result = await client.sendTokens(t.sender,t.depositAddress,[{denom:t.denom,amount:t.amountUatom}],
       { gas:t.gas, amount:[{denom:t.denom,amount:t.gasFee}], granter:t.sponsor },t.memo)
     assertIsDeliverTxSuccess(result)
-  } finally { client.disconnect() }
+  } finally {
+    if (hadDefaultOptions) wallet.defaultOptions = prevDefaultOptions
+    else delete wallet.defaultOptions
+    client?.disconnect()
+  }
 }

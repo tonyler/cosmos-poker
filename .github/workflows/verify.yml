@@ -57,5 +57,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r build
       - run: pnpm --filter "./packages/*" --workspace-concurrency=1 test
+      - name: Wallet escrow & feegrant tests
+        run: |
+          node -e "import('pg').then(async ({default:pg})=>{const c=new pg.Client(process.env.TEST_PG_URL);await c.connect();await c.query('DROP DATABASE IF EXISTS wallet_tests WITH (FORCE)');await c.query('CREATE DATABASE wallet_tests');await c.end()})"
+          trap 'node -e "import(\"pg\").then(async ({default:pg})=>{const c=new pg.Client(process.env.TEST_PG_URL);await c.connect();await c.query(\"DROP DATABASE IF EXISTS wallet_tests WITH (FORCE)\");await c.end()})"' EXIT
+          TEST_PG_URL="postgres://postgres@127.0.0.1:5432/wallet_tests" pnpm --filter @poker/api exec vitest run --config vitest.wallet.config.ts
       - run: pnpm test:admin
       - run: pnpm e2e

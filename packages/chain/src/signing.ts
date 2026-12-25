@@ -22,8 +22,8 @@ export interface SignerData {
 export interface SigningAdapter {
   /** The hot-wallet address funds are sent FROM. */
   readonly fromAddress: string
-  /** Fetch current account info and chain height. Call fresh for every withdrawal. */
-  getAccountInfo(): Promise<SignerData>
+  /** Fetch current account info and chain height atomically. Call fresh for every withdrawal. */
+  getAccountInfo(minHeight?: number): Promise<SignerData>
   /**
    * Sign the withdrawal tx and return raw bytes (does NOT broadcast). The tx
    * is invalid in any block after `timeoutHeight`.
@@ -64,7 +64,7 @@ export async function createCosmosSigningAdapter(
   opts: { gasLimit?: number; chainId?: string; bech32Prefix?: string; denom?: string; feeGranter?: string } = {},
 ): Promise<SigningAdapter> {
   const { chainId = COSMOS_HUB_CHAIN_ID, bech32Prefix = COSMOS_ADDRESS_PREFIX, denom = ATOM_DENOM } = opts
-  const gasLimit = String(opts.gasLimit ?? 100_000)
+  const gasLimit = String(opts.gasLimit ?? 200_000)
   const wallet = await DirectSecp256k1HdWallet.fromMnemonic(mnemonic, { prefix: bech32Prefix })
   const [account] = await wallet.getAccounts()
   const fromAddress = account.address
@@ -76,11 +76,18 @@ export async function createCosmosSigningAdapter(
   return {
     fromAddress,
 
-    async getAccountInfo() {
-      const acc = await queryClient.getAccount(fromAddress)
-      if (!acc) throw new Error(`Account ${fromAddress} not found on chain`)
-      const height = await queryClient.getHeight()
-      return { accountNumber: acc.accountNumber, sequence: acc.sequence, chainId, height }
+    async getAccountInfo(minHeight?: number) {
+      // Query account + committed height atomically from the same ABCI response so a
+      // load-balanced RPC cannot mix an older node's sequence with a newer node's height.
+      const request = QueryAccountRequest.encode({ address: fromAddress }).finish()
+      const res = await abci.queryAbci('/cosmos.auth.v1beta1.Query/Account', request)
+      if (minHeight !== undefined && res.height < minHeight) {
+        throw new Error(`RPC temporarily unavailable: account height ${res.height} behind ${minHeight}`)
+      }
+      const { account } = QueryAccountResponse.decode(res.value)
+      if (!account) throw new Error(`Account ${fromAddress} not found on chain`)
+      const acc = accountFromAny(account)
+      return { accountNumber: acc.accountNumber, sequence: acc.sequence, chainId, height: res.height }
     },
 
     async buildTxBytes(to, amountUatom, feeUatom, signerData, timeoutHeight) {

@@ -77,10 +77,16 @@ async function recoverOne(
   )
 
   if (rows.length > 0) {
+    const placements = rows[0]!.placements
+    if (!Array.isArray(placements) || placements.length === 0) {
+      log.error({ tableId, sngId }, 'Recovery: hand history has empty placements; marking needs_review')
+      await markNeedsReview(pool, log, tableId, sngId)
+      return
+    }
     log.info({ tableId, sngId }, 'Recovery: found hand history')
 
     try {
-      await sngService.recordResults(sngId, rows[0]!.placements)
+      await sngService.recordResults(sngId, placements)
       await pool.query(
         `UPDATE room_registry SET status = 'finished', updated_at = now() WHERE table_id = $1`,
         [tableId],
@@ -91,6 +97,21 @@ async function recoverOne(
       // Retried at the next gateway start, rather than every few seconds.
       await markNeedsReview(pool, log, tableId, sngId)
     }
+    return
+  }
+
+  // 1b. If the SNG already settled (e.g. crash between recordEarlyEnd and persistHistory),
+  // close the room_registry entry instead of reopening a finished table from its snapshot.
+  const { rows: [sngRow] } = await pool.query<{ status: string }>(
+    `SELECT status FROM sngs WHERE id::text = $1`,
+    [sngId],
+  ).catch(() => ({ rows: [] as { status: string }[] }))
+  if (sngRow?.status === 'finished' || sngRow?.status === 'cancelled') {
+    await pool.query(
+      `UPDATE room_registry SET status = $2, updated_at = now() WHERE table_id = $1`,
+      [tableId, sngRow.status],
+    )
+    log.info({ tableId, sngId, status: sngRow.status }, 'Recovery: SNG already settled; closed room')
     return
   }
 

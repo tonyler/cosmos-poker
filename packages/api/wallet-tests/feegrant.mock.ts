@@ -22,7 +22,7 @@ import {
   type FeegrantAllowance,
 } from '@poker/chain'
 import { issueTicket, cancelTicket } from '../src/wallet.js'
-import { processFeegrants, walletTick } from '../src/wallet-worker.js'
+import { processFeegrants, sanitizeFeegrantError, walletTick } from '../src/wallet-worker.js'
 import { loadConfig as loadApiConfig } from '../src/config.js'
 import { healthRoutes } from '../src/routes/health.js'
 import { sngRoutes } from '../src/routes/sng.js'
@@ -469,4 +469,195 @@ it('ecosystem.config.cjs isolates WALLET_SIGNER_MNEMONIC and WALLET_SPONSOR_MNEM
     else process.env.WALLET_SPONSOR_MNEMONIC = prevSponsor
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+it('processes pending player feegrants while an in-flight payout is waiting for confirmations, but never when review or low reserve', async () => {
+  const { TxRaw, TxBody, AuthInfo } = types('cosmjs-types/cosmos/tx/v1beta1/tx.js')
+  const { MsgSend } = types('cosmjs-types/cosmos/bank/v1beta1/tx.js')
+  const { txHashFromBytes } = await import('@poker/chain')
+  const { ingestWalletTx } = await import('../src/wallet.js')
+
+  const makeSignedTx = (to: string, amount: bigint, seq: bigint, timeout: bigint) => {
+    const value = MsgSend.encode(
+      MsgSend.fromPartial({
+        fromAddress: policy.address,
+        toAddress: to,
+        amount: [{ denom: policy.denom, amount: String(amount) }],
+      }),
+    ).finish()
+    const bodyBytes = TxBody.encode(
+      TxBody.fromPartial({ timeoutHeight: timeout, messages: [{ typeUrl: MSG_SEND_TYPE_URL, value }] }),
+    ).finish()
+    const authInfoBytes = AuthInfo.encode(
+      AuthInfo.fromPartial({
+        signerInfos: [{ sequence: seq }],
+        fee: {
+          amount: [{ denom: policy.denom, amount: policy.gasFee }],
+          granter: policy.sponsor,
+          gasLimit: BigInt(policy.gas),
+        },
+      }),
+    ).finish()
+    return TxRaw.encode(TxRaw.fromPartial({ bodyBytes, authInfoBytes, signatures: [new Uint8Array([1])] })).finish()
+  }
+
+  // Expire any prior pending tickets/feegrants from earlier tests without violating journal immutability
+  await query("UPDATE wallet_feegrants SET status='expired' WHERE status='pending'")
+  await query("UPDATE wallet_tickets SET status='expired' WHERE status='pending'")
+  await query('UPDATE wallet_cursor SET height=120, healthy_at=now()')
+
+  // Create a funded game and refund it -> creates 1 owed payout for user 4
+  const g1 = await sng.createSngWithBuyIn(pool, 1000n, { walletCreator: ids[4], maxPlayers: 2 })
+  const t1 = await issueTicket(pool, policy, 'poker', g1.id, ids[4])
+  const rxHash = 'A'.repeat(64)
+  await ingestWalletTx(
+    pool,
+    policy,
+    {
+      hash: rxHash,
+      code: 0,
+      memo: t1.memo,
+      height: 120,
+      messages: [
+        {
+          typeUrl: MSG_SEND_TYPE_URL,
+          fromAddress: addr(4),
+          toAddress: policy.address,
+          amount: [{ amount: '1000', denom: 'uatom' }],
+        },
+      ],
+      transfers: [{ sender: addr(4), recipient: policy.address, amount: '1000uatom' }],
+    },
+    125,
+  )
+  await sng.unregister(pool, g1.id, ids[4])
+  const { rows: [payment] } = await query('SELECT id FROM wallet_payments WHERE ticket=$1', [t1.memo])
+
+  // Put that payout in 'signed' state, included at height 124 while head=125 (needs 3 confirmations -> 'waiting')
+  const signedBytes = makeSignedTx(addr(4), 1000n, 7n, 160n)
+  const attemptHash = txHashFromBytes(signedBytes)
+  await query(
+    `INSERT INTO wallet_attempts(hash,payment_id,signed_tx,sequence,timeout_height,status)
+     VALUES ($1,$2,$3,7,160,'signed')`,
+    [attemptHash, payment.id, Buffer.from(signedBytes)],
+  )
+
+  // Queue a second player's pending buy-in ticket & feegrant while payout #1 is 'waiting'
+  const g2 = await sng.createSngWithBuyIn(pool, 1000n, { walletCreator: ids[5], maxPlayers: 2 })
+  const t2 = await issueTicket(pool, policy, 'poker', g2.id, ids[5])
+
+  const escrowGrant = buildAllowedSendAllowance(policy)
+  const grants: string[] = []
+  let sponsorBalance = 500_000n
+  const adapter: FeegrantAdapter = {
+    granterAddress: policy.sponsor,
+    getBalance: async () => sponsorBalance,
+    getAllowance: async (grantee) => (grantee === policy.address ? escrowGrant : null),
+    grantSendAllowance: async (params) => {
+      grants.push(params.grantee)
+      return { txHash: 'F'.repeat(64) }
+    },
+    revokeAllowance: async () => ({ txHash: 'E'.repeat(64) }),
+  }
+
+  const broadcastSync = vi.fn()
+  const mockSigner = {
+    fromAddress: policy.address,
+    getAccountInfo: async () => ({ chainId: policy.chainId, height: 125, sequence: 8, accountNumber: 1 }),
+    buildTxBytes: vi.fn(),
+    broadcastSync,
+    getTx: async (h: string) => (h === attemptHash ? { code: 0, height: 124 } : null),
+    getSequenceAt: async () => 7,
+  }
+  const { walletTotals } = await import('@poker/chain')
+  const totals = await walletTotals(pool)
+  const mockRpc = {
+    getHeight: async () => 125,
+    getIncomingTxs: async () => [],
+    getBalanceAt: async () => totals.received - totals.paid,
+    sponsorReady: async () => true,
+    sponsorBudget: async () => ({ ready: true, availableFee: sponsorBalance }),
+  }
+
+  // Tick while payout #1 is 'waiting': reconcile runs via beforeReplay, sendNextPayment is skipped,
+  // AND processFeegrants STILL runs to activate player 5's feegrant!
+  await walletTick(pool, policy, mockRpc, mockSigner, adapter)
+  expect(broadcastSync).not.toHaveBeenCalled()
+  expect(grants).toEqual([addr(5)])
+  const { rows: [fg2] } = await query('SELECT status FROM wallet_feegrants WHERE ticket=$1', [t2.memo])
+  expect(fg2.status).toBe('active')
+
+  // Now verify fail-closed: when reserve is low (canAcceptNew=false) while payout is waiting, do NOT grant player 3
+  const g3 = await sng.createSngWithBuyIn(pool, 1000n, { walletCreator: ids[3], maxPlayers: 2 })
+  const t3 = await issueTicket(pool, policy, 'poker', g3.id, ids[3])
+  sponsorBalance = 10_000n // below minReserve ((obligations + 4) * 5000)
+  await walletTick(pool, policy, mockRpc, mockSigner, adapter)
+  expect(grants).toEqual([addr(5)])
+  const { rows: [fg3] } = await query('SELECT status FROM wallet_feegrants WHERE ticket=$1', [t3.memo])
+  expect(fg3.status).toBe('pending')
+
+  // Also verify fail-closed: when an attempt is in 'review' (reconcile NOT called), do NOT grant even with full reserve
+  sponsorBalance = 500_000n
+  await query("UPDATE wallet_attempts SET status='review' WHERE hash=$1", [attemptHash])
+  await walletTick(pool, policy, mockRpc, mockSigner, adapter)
+  expect(grants).toEqual([addr(5)])
+  const { rows: [fg3AfterReview] } = await query('SELECT status FROM wallet_feegrants WHERE ticket=$1', [t3.memo])
+  expect(fg3AfterReview.status).toBe('pending')
+})
+
+it('retries transient feegrant RPC/sequence errors, serializes maxPerTick=1 by default, and sanitizes permanent errors', async () => {
+  const sanitized = sanitizeFeegrantError(
+    new Error('rpc https://user:secret@rpc.example.com: alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima'),
+  )
+  expect(sanitized).toBe('Feegrant broadcast failed: rpc https://***@rpc.example.com: [redacted]')
+  expect(sanitized).not.toContain('secret')
+  expect(sanitized).not.toContain('alpha')
+
+  // Expire prior pending grants/tickets so we have a clean pending queue
+  await query("UPDATE wallet_feegrants SET status='expired' WHERE status='pending'")
+  await query("UPDATE wallet_tickets SET status='expired' WHERE status='pending'")
+  await query('UPDATE wallet_cursor SET height=120, healthy_at=now()')
+
+  // Create two fresh users so per-user rate limits do not interfere
+  const uA = (await query('INSERT INTO users(wallet_address,memo_code) VALUES ($1,$2) RETURNING id', [addr(61), 'FGUSR61'])).rows[0].id
+  const uB = (await query('INSERT INTO users(wallet_address,memo_code) VALUES ($1,$2) RETURNING id', [addr(62), 'FGUSR62'])).rows[0].id
+  const gA = await sng.createSngWithBuyIn(pool, 1000n, { walletCreator: uA, maxPlayers: 2 })
+  const gB = await sng.createSngWithBuyIn(pool, 1000n, { walletCreator: uB, maxPlayers: 2 })
+  const tA = await issueTicket(pool, policy, 'poker', gA.id, uA)
+  const tB = await issueTicket(pool, policy, 'poker', gB.id, uB)
+
+  const grantFn = vi.fn()
+  const adapter: FeegrantAdapter = {
+    granterAddress: policy.sponsor,
+    getBalance: async () => 500_000n,
+    getAllowance: async () => null,
+    grantSendAllowance: grantFn,
+    revokeAllowance: async () => ({ txHash: 'E'.repeat(64) }),
+  }
+
+  // 1) Transient RPC error (503 / code 32) keeps status='pending' with sanitized error for retry on next tick
+  grantFn.mockRejectedValueOnce(new Error('Bad status on response: 503'))
+  const rTransient = await processFeegrants(pool, policy, adapter)
+  expect(rTransient).toEqual({ granted: 0, reused: 0, failed: 0, pausedForReserve: false })
+  const { rows: [fgATransient] } = await query('SELECT status, error FROM wallet_feegrants WHERE ticket=$1', [tA.memo])
+  expect(fgATransient.status).toBe('pending')
+  expect(fgATransient.error).toMatch(/503/)
+
+  // 2) Next tick retries tA and succeeds — and default maxPerTick=1 leaves tB pending for the following tick (no multi-grant sequence race)
+  grantFn.mockResolvedValueOnce({ txHash: '1'.repeat(64) })
+  const rTick1 = await processFeegrants(pool, policy, adapter)
+  expect(rTick1).toEqual({ granted: 1, reused: 0, failed: 0, pausedForReserve: false })
+  const { rows: [fgADone] } = await query('SELECT status, error FROM wallet_feegrants WHERE ticket=$1', [tA.memo])
+  expect(fgADone).toEqual({ status: 'active', error: null })
+  const { rows: [fgBStillPending] } = await query('SELECT status FROM wallet_feegrants WHERE ticket=$1', [tB.memo])
+  expect(fgBStillPending.status).toBe('pending')
+
+  // 3) Permanent error on tB marks status='failed' with sanitized error message (credentials redacted)
+  grantFn.mockRejectedValueOnce(new Error('out of gas at https://op:topsecret@node.invalid'))
+  const rPerm = await processFeegrants(pool, policy, adapter)
+  expect(rPerm).toEqual({ granted: 0, reused: 0, failed: 1, pausedForReserve: false })
+  const { rows: [fgBFailed] } = await query('SELECT status, error FROM wallet_feegrants WHERE ticket=$1', [tB.memo])
+  expect(fgBFailed.status).toBe('failed')
+  expect(fgBFailed.error).toContain('out of gas')
+  expect(fgBFailed.error).not.toContain('topsecret')
 })

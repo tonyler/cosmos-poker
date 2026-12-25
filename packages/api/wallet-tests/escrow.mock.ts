@@ -9,7 +9,7 @@ import { balanced, inspectReceipt, walletTotals, walletPolicy, type TxData } fro
 import { checkPot } from '@poker/ledger'
 import { paymentOutcome, recoverPayment, sendNextPayment } from '../../chain/src/wallet-payments.js'
 import { expireWalletGames, ingestWalletTx, issueTicket, walletReady } from '../src/wallet.js'
-import { walletTick } from '../src/wallet-worker.js'
+import { isTransientRpcError, walletTick } from '../src/wallet-worker.js'
 import { walletRoutes } from '../src/routes/wallet.js'
 import Fastify from 'fastify'
 import { sngRoutes } from '../src/routes/sng.js'
@@ -161,6 +161,8 @@ afterAll(async () => {
 })
 
 it('defaults to closed, rejects fee wallets shared with principal, stale workers and configuration drift', async () => {
+  expect(p.gas).toBe('200000')
+  expect(p.grantGas).toBe('250000')
   expect(walletPolicy({}, net)).toBeUndefined()
   expect(walletPolicy({ ...env, WALLET_ESCROW_ENABLED: 'false' }, net)).toBeUndefined()
   expect(() => walletPolicy({ ...env, WALLET_FEE_GRANTER: p.address }, net)).toThrow()
@@ -432,7 +434,7 @@ it('confirms all remaining prizes and refunds exactly once, leaving only quarant
   const sent = vi.fn()
   const mockSigner = {
     ...signer,
-    getAccountInfo: async () => ({ chainId: p.chainId, height: 120, accountNumber: 1, sequence }),
+    getAccountInfo: async () => ({ chainId: p.chainId, height: 123, accountNumber: 1, sequence }),
     buildTxBytes: async (to: string, amount: bigint, _fee: bigint, data: any, timeout: bigint) =>
       bytes(to, amount, p.sponsor, BigInt(data.sequence), timeout),
     broadcastSync: sent,
@@ -520,7 +522,7 @@ it('enforces fee reserve before new buy-ins, warns early, keeps draining owed pa
   const sent = vi.fn()
   const mockSigner = {
     ...signer,
-    getAccountInfo: async () => ({ chainId: p.chainId, height: 130, accountNumber: 1, sequence }),
+    getAccountInfo: async () => ({ chainId: p.chainId, height: 135, accountNumber: 1, sequence }),
     buildTxBytes: async (to: string, amount: bigint, _fee: bigint, data: any, timeout: bigint) =>
       bytes(to, amount, p.sponsor, BigInt(data.sequence), timeout),
     broadcastSync: sent,
@@ -574,4 +576,147 @@ it('enforces fee reserve before new buy-ins, warns early, keeps draining owed pa
   expect(await walletReady(pool, reservePolicy)).toBe(true)
   expect(await openAlerts('wallet_fee_low')).toHaveLength(0)
   expect(await openAlerts('wallet_fee_reserve_low')).toHaveLength(0)
+})
+
+it('preserves healthy_at across transient RPC errors until 45s TTL while keeping immediate fail-closed on hard invariants', async () => {
+  const { BroadcastRejectedError } = await import('@poker/chain')
+  const netErr = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('reset'), { code: 'ECONNRESET' }) })
+  expect(isTransientRpcError(netErr)).toBe(true)
+  expect(isTransientRpcError(new Error('Bad status on response: 503'))).toBe(true)
+  expect(isTransientRpcError(new Error('RPC HTTP 429: Too Many Requests'))).toBe(true)
+  expect(isTransientRpcError(Object.assign(new Error('aborted'), { name: 'TimeoutError' }))).toBe(true)
+  // Hard invariants and unknown/DB/mempool errors must remain fail-closed
+  expect(isTransientRpcError(new Error('Wallet journal and chain differ. Signing paused.'))).toBe(false)
+  expect(isTransientRpcError(new Error('Wallet fee grant unavailable'))).toBe(false)
+  expect(isTransientRpcError(new Error('Wallet sequence changed, payment needs review'))).toBe(false)
+  expect(isTransientRpcError(new Error('Wallet scope or chain height mismatch'))).toBe(false)
+  expect(isTransientRpcError(new Error('Escrow signer mismatch'))).toBe(false)
+  expect(isTransientRpcError(new BroadcastRejectedError('Mempool rejected (code 32): account sequence mismatch'))).toBe(false)
+  expect(isTransientRpcError(Object.assign(new Error('timeout'), { severity: 'ERROR', code: '57014' }))).toBe(false)
+
+  const openPaused = async () =>
+    (await query("SELECT id FROM alerts WHERE reason='wallet_worker_paused' AND resolved_at IS NULL")).rows
+
+  const totals = await walletTotals(pool)
+  const balance = totals.received - totals.paid
+  const okRpc = {
+    ...rpc,
+    getHeight: async () => 140,
+    getBalanceAt: async () => balance,
+  }
+  await walletTick(pool, p, okRpc, signer)
+  expect(await walletReady(pool, p)).toBe(true)
+  expect(await openPaused()).toHaveLength(0)
+
+  // Transient RPC errors (503 / ECONNRESET) throw, do NOT wipe healthy_at or raise wallet_worker_paused
+  await expect(
+    walletTick(pool, p, { ...okRpc, getHeight: async () => { throw new Error('Bad status on response: 503') } }, signer),
+  ).rejects.toThrow('503')
+  expect(await walletReady(pool, p)).toBe(true)
+  expect(await openPaused()).toHaveLength(0)
+
+  await expect(
+    walletTick(pool, p, { ...okRpc, getBalanceAt: async () => { throw netErr } }, signer),
+  ).rejects.toThrow('fetch failed')
+  expect(await walletReady(pool, p)).toBe(true)
+  expect(await openPaused()).toHaveLength(0)
+
+  // If transient outage persists past 45s TTL, walletReady naturally flips false (fail-closed)
+  await query("UPDATE wallet_cursor SET healthy_at = now() - interval '46 seconds'")
+  expect(await walletReady(pool, p)).toBe(false)
+
+  // Restore health, then verify hard invariants STILL fail-closed immediately (healthy_at=NULL + alert)
+  await walletTick(pool, p, okRpc, signer)
+  expect(await walletReady(pool, p)).toBe(true)
+
+  for (const [badRpc, expectedMsg] of [
+    [{ ...okRpc, getBalanceAt: async () => balance + 1n }, 'differ'],
+    [{ ...okRpc, sponsorReady: async () => false }, 'fee grant'],
+    [{ ...okRpc, getHeight: async () => 100 }, 'height mismatch'],
+  ] as const) {
+    await expect(walletTick(pool, p, badRpc, signer)).rejects.toThrow(expectedMsg)
+    expect(await walletReady(pool, p)).toBe(false)
+    expect(await openPaused()).toHaveLength(1)
+    await walletTick(pool, p, okRpc, signer)
+    expect(await walletReady(pool, p)).toBe(true)
+    expect(await openPaused()).toHaveLength(0)
+  }
+})
+
+it('rejects stale RPC sequence or lagging height before signing, and checks getTx on code 32 rebroadcast', async () => {
+  const { BroadcastRejectedError } = await import('@poker/chain')
+  // Create a new owed refund payout
+  const id = await poker()
+  await fund('poker', id, 1)
+  await sng.unregister(pool, id, ids[1])
+
+  const { rows: [seqRow] } = await query(`SELECT max(sequence)::text AS max_seq FROM wallet_attempts WHERE status='confirmed'`)
+  const maxConfirmed = Number(seqRow.max_seq)
+  expect(maxConfirmed).toBeGreaterThanOrEqual(50)
+
+  const beforeAttempts = await count('wallet_attempts')
+  const buildSpy = vi.fn()
+  const broadcastSpy = vi.fn()
+
+  // 1) Lagging RPC returning stale sequence <= maxConfirmed must fail with transient RPC error BEFORE signing/inserting
+  const staleSeqSigner = {
+    ...signer,
+    getAccountInfo: async () => ({ chainId: p.chainId, height: 150, accountNumber: 1, sequence: maxConfirmed }),
+    buildTxBytes: buildSpy,
+    broadcastSync: broadcastSpy,
+  }
+  await expect(sendNextPayment(pool, staleSeqSigner, p, 148)).rejects.toThrow(/stale account sequence/i)
+  expect(buildSpy).not.toHaveBeenCalled()
+  expect(broadcastSpy).not.toHaveBeenCalled()
+  expect(await count('wallet_attempts')).toBe(beforeAttempts)
+
+  // Verify walletTick treats stale sequence as transient RPC error (healthy_at preserved)
+  const totals = await walletTotals(pool)
+  const balance = totals.received - totals.paid
+  const okRpc = { ...rpc, getHeight: async () => 150, getBalanceAt: async () => balance }
+  await expect(walletTick(pool, p, okRpc, staleSeqSigner)).rejects.toThrow(/stale account sequence/i)
+  expect(await walletReady(pool, p)).toBe(true)
+
+  // 2) Lagging RPC returning height < minHeight also aborts transiently before signing
+  const staleHeightSigner = {
+    ...signer,
+    getAccountInfo: async () => ({ chainId: p.chainId, height: 147, accountNumber: 1, sequence: maxConfirmed + 1 }),
+    buildTxBytes: buildSpy,
+    broadcastSync: broadcastSpy,
+  }
+  await expect(sendNextPayment(pool, staleHeightSigner, p, 148)).rejects.toThrow(/signer height 147 behind 148/i)
+  expect(buildSpy).not.toHaveBeenCalled()
+  expect(await count('wallet_attempts')).toBe(beforeAttempts)
+
+  // 3) Up-to-date sequence signs & stores attempt cleanly
+  const nextSeq = maxConfirmed + 1
+  const freshSigner = {
+    ...signer,
+    getAccountInfo: async () => ({ chainId: p.chainId, height: 150, accountNumber: 1, sequence: nextSeq }),
+    buildTxBytes: async (to: string, amount: bigint, _fee: bigint, data: any, timeout: bigint) =>
+      bytes(to, amount, p.sponsor, BigInt(data.sequence), timeout),
+    broadcastSync: vi.fn().mockResolvedValue(undefined),
+    getTx: vi.fn(),
+  }
+  await sendNextPayment(pool, freshSigner, p, 148)
+  expect(await count('wallet_attempts')).toBe(beforeAttempts + 1)
+
+  // 4) recoverPayment: code 32 on rebroadcast re-checks getTx(hash):
+  //    a) if tx landed on-chain in the meantime, returns false cleanly without error
+  freshSigner.getTx
+    .mockResolvedValueOnce(null) // initial paymentOutcome check -> 'rebroadcast'
+    .mockResolvedValueOnce({ code: 0, height: 151 }) // re-check after code 32 -> landed!
+  freshSigner.broadcastSync.mockRejectedValueOnce(new BroadcastRejectedError('Mempool rejected (code 32): account sequence mismatch'))
+  expect(await recoverPayment(pool, freshSigner, p, 151, async () => {})).toBe(false)
+  expect(freshSigner.getTx).toHaveBeenCalledTimes(2)
+
+  //    b) if tx is still NOT on-chain after code 32, rethrows BroadcastRejectedError (fail-closed)
+  freshSigner.getTx.mockReset()
+  freshSigner.getTx.mockResolvedValue(null)
+  freshSigner.broadcastSync.mockRejectedValueOnce(new BroadcastRejectedError('Mempool rejected (code 32): account sequence mismatch'))
+  await expect(recoverPayment(pool, freshSigner, p, 151, async () => {})).rejects.toThrow(/code 32/i)
+
+  // Clean up: confirm the attempt so DB stays consistent
+  freshSigner.getTx.mockResolvedValue({ code: 0, height: 151 })
+  expect(await recoverPayment(pool, freshSigner, p, 153, async () => {})).toBe(true)
 })

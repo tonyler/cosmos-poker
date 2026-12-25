@@ -1,10 +1,12 @@
 import { DirectSecp256k1HdWallet } from '@cosmjs/proto-signing'
-import { QueryClient, SigningStargateClient, assertIsDeliverTxSuccess } from '@cosmjs/stargate'
+import { QueryClient, SigningStargateClient, accountFromAny, assertIsDeliverTxSuccess } from '@cosmjs/stargate'
 import { connectComet } from '@cosmjs/tendermint-rpc'
+import { QueryAccountRequest, QueryAccountResponse } from 'cosmjs-types/cosmos/auth/v1beta1/query.js'
 import { QueryBalanceRequest, QueryBalanceResponse } from 'cosmjs-types/cosmos/bank/v1beta1/query.js'
 import { QueryAllowanceRequest, QueryAllowanceResponse } from 'cosmjs-types/cosmos/feegrant/v1beta1/query.js'
 import { AllowedMsgAllowance, BasicAllowance } from 'cosmjs-types/cosmos/feegrant/v1beta1/feegrant.js'
 import { MsgGrantAllowance, MsgRevokeAllowance } from 'cosmjs-types/cosmos/feegrant/v1beta1/tx.js'
+import { TxRaw } from 'cosmjs-types/cosmos/tx/v1beta1/tx.js'
 import { connectCosmosHub } from './network.js'
 import { validAccount, type WalletPolicy } from './wallet.js'
 import { allowanceLimit, coversSend } from './wallet-rpc.js'
@@ -271,19 +273,40 @@ export async function createCosmosFeegrantAdapter(
     return BigInt(balance?.amount ?? '0')
   }
 
+  let lastConfirmedSeq: number | null = null
+  const broadcastSponsorMsgs = async (msgs: Array<{ typeUrl: string; value: unknown }>) => {
+    const req = QueryAccountRequest.encode({ address: granterAddress }).finish()
+    const accRes = await abci.queryAbci('/cosmos.auth.v1beta1.Query/Account', req)
+    const { account } = QueryAccountResponse.decode(accRes.value)
+    if (!account) throw new Error(`Sponsor account ${granterAddress} not found on chain`)
+    const acc = accountFromAny(account)
+    if (lastConfirmedSeq !== null && acc.sequence <= lastConfirmedSeq) {
+      throw new Error(
+        `RPC temporarily unavailable: stale sponsor sequence ${acc.sequence} <= ${lastConfirmedSeq}`,
+      )
+    }
+    const fee = {
+      amount: [{ denom: policy.denom, amount: policy.gasFee }],
+      gas: policy.grantGas,
+    }
+    const txRaw = await signingClient.sign(granterAddress, msgs, fee, '', {
+      accountNumber: acc.accountNumber,
+      sequence: acc.sequence,
+      chainId: policy.chainId,
+    })
+    const res = await signingClient.broadcastTx(TxRaw.encode(txRaw).finish())
+    assertIsDeliverTxSuccess(res)
+    lastConfirmedSeq = acc.sequence
+    return { txHash: res.transactionHash.toUpperCase() }
+  }
+
   return {
     granterAddress,
     getAllowance: queryAllowance,
     getBalance,
     async grantSendAllowance(params) {
       const msgs = buildFeegrantMessages(policy, params)
-      const fee = {
-        amount: [{ denom: policy.denom, amount: policy.gasFee }],
-        gas: policy.grantGas,
-      }
-      const res = await signingClient.signAndBroadcast(granterAddress, msgs, fee, '')
-      assertIsDeliverTxSuccess(res)
-      return { txHash: res.transactionHash.toUpperCase() }
+      return broadcastSponsorMsgs(msgs)
     },
     async revokeAllowance(grantee) {
       if (!validAccount(grantee, policy.prefix) || grantee === policy.sponsor) {
@@ -295,13 +318,7 @@ export async function createCosmosFeegrantAdapter(
           value: MsgRevokeAllowance.fromPartial({ granter: granterAddress, grantee }),
         },
       ]
-      const fee = {
-        amount: [{ denom: policy.denom, amount: policy.gasFee }],
-        gas: policy.grantGas,
-      }
-      const res = await signingClient.signAndBroadcast(granterAddress, msgs, fee, '')
-      assertIsDeliverTxSuccess(res)
-      return { txHash: res.transactionHash.toUpperCase() }
+      return broadcastSponsorMsgs(msgs)
     },
   }
 }

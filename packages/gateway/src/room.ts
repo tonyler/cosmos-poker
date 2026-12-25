@@ -137,7 +137,7 @@ export class Room {
 
     // Query prize pool for payout preview
     const { rows: [sng] } = await this.pool.query(
-      'SELECT prize_pool_uatom FROM sngs WHERE id = $1',
+      'SELECT prize_pool_uatom FROM sngs WHERE id::text = $1',
       [this.sngId],
     )
     const prizePool = BigInt(sng?.prize_pool_uatom ?? '0')
@@ -211,20 +211,29 @@ export class Room {
     clearInterval(this.snapshotTimer)
 
     try {
-      await this.persistHistory()
+      // Compute full placements (active players ranked by chips + previously eliminated players)
+      const sorted = [...chipStacks].sort((a, b) => b.chips - a.chips)
+      const activePlacements: { userId: string; place: number }[] = []
+      let place = 1
+      for (let i = 0; i < sorted.length; i++) {
+        if (i > 0 && sorted[i].chips < sorted[i - 1].chips) place = i + 1
+        activePlacements.push({ userId: sorted[i].userId, place })
+      }
+      const activeIds = new Set(activePlacements.map((p) => p.userId))
+      const placements = [
+        ...activePlacements,
+        ...this.state.finishPlacements.filter((p) => !activeIds.has(p.userId)),
+      ].sort((a, b) => a.place - b.place)
+
+      // Settle early end BEFORE writing hand_histories so a failure or crash cannot
+      // leave an empty/incomplete hand_histories row that breaks recovery/admin settle.
       await this.sngService.recordEarlyEnd(this.sngId, chipStacks)
+      await this.persistHistory(placements)
       await this.sngService.triggerAutoPayouts?.(this.sngId).catch(err =>
         this.log.error({ err, sngId: this.sngId }, 'Auto-payout failed after early end'),
       )
 
       // Publish for bots (same channel as normal finish)
-      const sorted = [...chipStacks].sort((a, b) => b.chips - a.chips)
-      const placements: { userId: string; place: number }[] = []
-      let place = 1
-      for (let i = 0; i < sorted.length; i++) {
-        if (i > 0 && sorted[i].chips < sorted[i - 1].chips) place = i + 1
-        placements.push({ userId: sorted[i].userId, place })
-      }
       await this.redis.publish('poker:sng:finished', JSON.stringify({
         sngId: this.sngId, placements,
       })).catch(() => {})
@@ -415,7 +424,7 @@ export class Room {
     }
   }
 
-  private async persistHistory(): Promise<void> {
+  private async persistHistory(placements = this.state.finishPlacements): Promise<void> {
     await this.pool.query(
       `INSERT INTO hand_histories (sng_id, table_id, event_log, final_state, placements)
        VALUES ($1, $2, $3, $4, $5)
@@ -425,7 +434,7 @@ export class Room {
         this.tableId,
         JSON.stringify(this.state.events),
         toJSON(this.state),
-        JSON.stringify(this.state.finishPlacements),
+        JSON.stringify(placements),
       ],
     )
   }
