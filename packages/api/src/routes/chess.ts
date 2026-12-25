@@ -56,7 +56,7 @@ function sendMatchError(reply: FastifyReply, err: ChessMatchError) {
 }
 
 export const chessRoutes: FastifyPluginAsync<{ pool: Pool; wallet?: WalletPolicy }> = async (fastify, { pool, wallet }) => {
-  // POST /api/chess — create a match and auto-register the creator as the first player.
+  // POST /api/chess: create a match and auto-register the creator as the first player.
   fastify.post(
     '/api/chess',
     {
@@ -113,7 +113,7 @@ export const chessRoutes: FastifyPluginAsync<{ pool: Pool; wallet?: WalletPolicy
     },
   )
 
-  // GET /api/chess — list open matches (auth optional: unauthenticated gets public data)
+  // GET /api/chess: list open matches (auth optional: unauthenticated gets public data)
   fastify.get(
     '/api/chess',
     {
@@ -135,7 +135,7 @@ export const chessRoutes: FastifyPluginAsync<{ pool: Pool; wallet?: WalletPolicy
     async request => (await chessMatch.listRecentResults(pool, request.user!.id)).map(toMatchInfo),
   )
 
-  // GET /api/chess/:id — match detail
+  // GET /api/chess/:id; match detail
   fastify.get(
     '/api/chess/:id',
     {
@@ -158,7 +158,7 @@ export const chessRoutes: FastifyPluginAsync<{ pool: Pool; wallet?: WalletPolicy
     },
   )
 
-  // POST /api/chess/:id/join — join a match; triggers game start when 2nd player joins
+  // POST /api/chess/:id/join; join a match; triggers game start when 2nd player joins
   fastify.post(
     '/api/chess/:id/join',
     {
@@ -190,7 +190,7 @@ export const chessRoutes: FastifyPluginAsync<{ pool: Pool; wallet?: WalletPolicy
     },
   )
 
-  // DELETE /api/chess/:id/join — leave before the game starts
+  // DELETE /api/chess/:id/join; leave before the game starts
   fastify.delete(
     '/api/chess/:id/join',
     {
@@ -211,7 +211,7 @@ export const chessRoutes: FastifyPluginAsync<{ pool: Pool; wallet?: WalletPolicy
     },
   )
 
-  // DELETE /api/chess/:id — cancel an open match (creator only)
+  // DELETE /api/chess/:id; cancel an open match (creator only)
   fastify.delete(
     '/api/chess/:id',
     {
@@ -232,7 +232,7 @@ export const chessRoutes: FastifyPluginAsync<{ pool: Pool; wallet?: WalletPolicy
     },
   )
 
-  // GET /api/chess/:id/moves — PGN history (auth-gated, participants only, post-game)
+  // GET /api/chess/:id/moves; PGN history (auth-gated, participants only, post-game)
   fastify.get(
     '/api/chess/:id/moves',
     {

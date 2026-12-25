@@ -7,13 +7,13 @@ and `@poker/ledger` (double-entry bookkeeping) together.
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `DATABASE_URL` | ✓ | — | Postgres connection URL |
-| `REDIS_URL` | ✓ | — | Redis connection URL |
-| `DEPOSIT_ADDRESS` | ✓ | — | Cosmos address shown on GET /api/me |
-| `PORT` | — | 3000 | Listen port |
-| `HOST` | — | 0.0.0.0 | Bind address |
-| `NODE_ENV` | — | development | `development` \| `test` \| `production` |
-| `LOG_LEVEL` | — | info | `trace` … `silent` |
+| `DATABASE_URL` | ✓ | - | Postgres connection URL |
+| `REDIS_URL` | ✓ | - | Redis connection URL |
+| `DEPOSIT_ADDRESS` | ✓ | - | Cosmos address shown on GET /api/me |
+| `PORT` | - | 3000 | Listen port |
+| `HOST` | - | 0.0.0.0 | Bind address |
+| `NODE_ENV` | - | development | `development` \| `test` \| `production` |
+| `LOG_LEVEL` | - | info | `trace` … `silent` |
 
 **Never log session tokens or `Authorization` headers.**
 These are credentials. They are redacted automatically in pino output but must
@@ -51,10 +51,10 @@ pnpm test
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | /health | — | Shallow health check |
-| GET | /health/deep | — | Checks Postgres + Redis; 503 if down |
-| POST | /api/session/wallet/challenge | — | Issue one-time sign-in challenge for a wallet address |
-| POST | /api/session/wallet | — | Verify wallet signature, upsert user, issue token |
+| GET | /health | - | Shallow health check |
+| GET | /health/deep | - | Checks Postgres + Redis; 503 if down |
+| POST | /api/session/wallet/challenge | - | Issue one-time sign-in challenge for a wallet address |
+| POST | /api/session/wallet | - | Verify wallet signature, upsert user, issue token |
 | DELETE | /api/session | Bearer | Revoke current session |
 | GET | /api/me | Bearer | Profile + balance |
 | GET | /api/ledger | Bearer | Paginated ledger entries (keyset) |

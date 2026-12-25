@@ -49,7 +49,7 @@ async function createFundedUser(uatom: bigint) {
   return user
 }
 
-describe('requestWithdrawal — validation', () => {
+describe('requestWithdrawal: validation', () => {
   it('rejects invalid bech32 address', async () => {
     const user = await createFundedUser(5_000_000n)
     await expect(
@@ -75,7 +75,7 @@ describe('requestWithdrawal — validation', () => {
   })
 })
 
-describe('requestWithdrawal — DB checks', () => {
+describe('requestWithdrawal: DB checks', () => {
   it('a wallet account withdraws only to its own wallet', async () => {
     const user = await ledger.createWalletUser(VALID_ADDR)
     const houseId = await ledger.getHouseUserId()
@@ -89,7 +89,7 @@ describe('requestWithdrawal — DB checks', () => {
     await expect(requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_CONFIG)).resolves.toMatchObject({ status: 'requested' })
   })
 
-  it('rejects when balance is insufficient — no row and no ledger entries created', async () => {
+  it('rejects when balance is insufficient: no row and no ledger entries created', async () => {
     const user = await createFundedUser(500_000n) // less than min
 
     await expect(
@@ -115,7 +115,7 @@ describe('requestWithdrawal — DB checks', () => {
   })
 })
 
-describe('requestWithdrawal — happy path', () => {
+describe('requestWithdrawal: happy path', () => {
   it('creates the withdrawal row and two ledger entries; the house pays the chain fee', async () => {
     const initialBalance = 5_000_000n
     const user = await createFundedUser(initialBalance)
@@ -162,7 +162,7 @@ describe('withdrawal', () => {
     expect(rows).toHaveLength(1)
   })
 
-  it('is idempotent — the idempotency_key prevents double-debit on ledger replay', async () => {
+  it('is idempotent: the idempotency_key prevents double-debit on ledger replay', async () => {
     const user = await createFundedUser(5_000_000n)
     const w = await requestWithdrawal(pool, user.id, 1_000_000n, VALID_ADDR, DEFAULT_CONFIG)
 
@@ -178,7 +178,7 @@ describe('withdrawal', () => {
   })
 })
 
-describe('requestWithdrawal — one per UTC day', () => {
+describe('requestWithdrawal: one per UTC day', () => {
   const DAILY = { ...DEFAULT_CONFIG, maxPerDay: 1 }
 
   it('refuses a second withdrawal the same day, with nothing debited', async () => {

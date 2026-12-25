@@ -1,10 +1,10 @@
-// Shared design tokens — Holographic Casino.
+// Shared design tokens: Holographic Casino.
 // Palette: deep-void #110a1f · holographic accents (pink/lavender/cyan/peach)
 //          gold #f0c820 · emerald #38e878 · bright-white #f3f0ff
 // Vibe: premium, magical, alive. Deep purple-black base with floating holo color blobs.
 //       Sundae-inspired glassmorphism + warm casino gold.
 export const T = {
-  // Room — deep purple-black void, like SundaeSwap's #110a1f
+  // Room: deep purple-black void, like SundaeSwap's #110a1f
   base:          '#0a080c',
   roomVoid:      '#050406',
   surface:       '#17141c',
@@ -17,7 +17,7 @@ export const T = {
   pillBg:        'rgba(5, 4, 6, 0.90)',
   inputBg:       'rgba(5, 4, 6, 0.65)',
 
-  // Poker table — vivid emerald felt pops against the indigo room
+  // Poker table: vivid emerald felt pops against the indigo room
   feltLight:     '#1a5030',
   feltMid:       '#0e3020',
   feltEdge:      '#071510',
@@ -25,7 +25,7 @@ export const T = {
   railHighlight: 'rgba(255, 240, 200, 0.12)',
   feltLine:      'rgba(240, 200, 32, 0.24)',
 
-  // Borders — holo-tinted, gold for emphasis
+  // Borders: holo-tinted, gold for emphasis
   border:        'rgba(200, 180, 255, 0.14)',
   borderStrong:  'rgba(240, 200, 32, 0.55)',
   borderBrass:   'rgba(240, 180, 48, 0.36)',
@@ -34,13 +34,13 @@ export const T = {
   borderRow:     'rgba(200, 180, 255, 0.10)',
   highlightEdge: 'rgba(255, 240, 220, 0.16)',
 
-  // Text — bright white hierarchy with holo undertones
+  // Text: bright white hierarchy with holo undertones
   textPrimary:     '#f5efe4',
   textSecondary:   '#d8d0c4',
   textMuted:       '#948d9c',
   textDim:         '#57505e',
   textGold:        '#f0c820', // active states, gold accents
-  textPurple:      '#f0c820', // ponytail: alias kept for existing call sites — same value
+  textPurple:      '#f0c820', // ponytail: alias kept for existing call sites; same value
   textAmber:       '#ff8040',
   textAmberBright: '#ffaa60',
   textGreen:       '#38e878',
@@ -80,12 +80,12 @@ export const T = {
   bbBorder:  '#e06060',
   bbText:    '#fff0ee',
 
-  // Fonts — condensed Barlow for display, Barlow for everything else (same as the lounge)
+  // Fonts: condensed Barlow for display, Barlow for everything else (same as the lounge)
   syne: "'Barlow Condensed', 'Barlow', system-ui, sans-serif",
   sans: "'Barlow', system-ui, sans-serif",
   mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
 
-  // Shadows — softer, more atmospheric
+  // Shadows: softer, more atmospheric
   shadowPill:   '0 4px 24px rgba(0, 0, 0, 0.45)',
   shadowCard:   '0 8px 32px rgba(0, 0, 0, 0.40), 0 0 0 1px rgba(200, 180, 255, 0.06)',
   shadowModal:  '0 24px 64px rgba(0, 0, 0, 0.65)',
@@ -94,7 +94,7 @@ export const T = {
   shadowWinner: '0 0 32px rgba(255, 112, 48, 0.60)',
   shadowTurn:   '0 0 28px rgba(240, 200, 32, 0.65)',
 
-  // Holographic accents — SundaeSwap-inspired floating color palette
+  // Holographic accents: SundaeSwap-inspired floating color palette
   holoPink:     '#F6A8DC',
   holoLavender: '#CDB8FA',
   holoBlue:     '#6E9CFF',

@@ -13,7 +13,7 @@ export const sessionRoutes: FastifyPluginAsync<{ appConfig: Config; pool?: Pool 
 ) => {
   // ── Keplr wallet sign-in ──────────────────────────────────────────────────
 
-  /** GET /api/config — what the web app needs before signing in: the chain
+  /** GET /api/config: what the web app needs before signing in: the chain
    * for Keplr, and where deposits go. */
   fastify.get(
     '/api/config',
@@ -42,7 +42,7 @@ export const sessionRoutes: FastifyPluginAsync<{ appConfig: Config; pool?: Pool 
     keyGenerator: (req: { body?: unknown; ip: string }) => `wallet:${(req.body as { address?: unknown } | undefined)?.address ?? req.ip}`,
   }
 
-  /** POST /api/session/wallet/challenge — a one-time message for the wallet to sign. */
+  /** POST /api/session/wallet/challenge: a one-time message for the wallet to sign. */
   fastify.post('/api/session/wallet/challenge', { config: { rateLimit: walletRateLimit } }, async (request, reply) => {
     const { address } = walletBody.parse(request.body)
     if (!isWalletAddress(address, appConfig.BECH32_PREFIX)) return reply.status(400).send({ error: 'Not a valid address' })
@@ -50,7 +50,7 @@ export const sessionRoutes: FastifyPluginAsync<{ appConfig: Config; pool?: Pool 
   })
 
   /**
-   * POST /api/session/wallet — sign in with the wallet's signature of the
+   * POST /api/session/wallet: sign in with the wallet's signature of the
    * challenge (Keplr signArbitrary). The wallet's address is the account;
    * the first sign-in creates it.
    */
@@ -74,7 +74,7 @@ export const sessionRoutes: FastifyPluginAsync<{ appConfig: Config; pool?: Pool 
   })
 
   /**
-   * DELETE /api/session — revoke the caller's current session.
+   * DELETE /api/session: revoke the caller's current session.
    */
   fastify.delete(
     '/api/session',

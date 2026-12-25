@@ -1,5 +1,5 @@
 /**
- * scripts/admin.ts — operator CLI for needs_review states.
+ * scripts/admin.ts: operator CLI for needs_review states.
  *
  * Usage: pnpm admin <command> [args]
  *
@@ -34,7 +34,7 @@ import type { PausedGame, Resolution } from '../packages/sng/src/index.js'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-/** Injectable for tests — avoids real RPC calls. */
+/** Injectable for tests: avoids real RPC calls. */
 export interface ChainChecker {
   checkTx(hash: string): Promise<{ found: boolean; code: number | undefined }>
 }
@@ -124,7 +124,7 @@ export async function listNeedsReview(pool: pg.Pool): Promise<void> {
       console.log(`  withdrawal  ${w.id}`)
       console.log(`    amount:   ${fmtAmount(BigInt(w.amount_uatom))}   fee: ${fmtAmount(BigInt(w.fee_uatom))}`)
       console.log(`    to:       ${w.to_address}`)
-      console.log(`    txhash:   ${w.txhash ?? '(none — never broadcast)'}`)
+      console.log(`    txhash:   ${w.txhash ?? '(none: never broadcast)'}`)
       console.log(`    reason:   ${w.failure_reason ?? '(none)'}`)
       console.log(`    created:  ${w.created_at.toISOString()}`)
       console.log(`    → pnpm admin show withdrawal ${w.id}`)
@@ -281,8 +281,8 @@ export async function resolveWithdrawalLanded(
   if (w.status !== 'needs_review') throw new Error(`Withdrawal is in status '${w.status}', expected needs_review`)
 
   const result = await chainChecker.checkTx(txhash)
-  if (!result.found) throw new Error(`TX ${txhash} not found on chain — cannot mark as landed`)
-  if (result.code !== 0) throw new Error(`TX ${txhash} has code=${result.code} (failed) — contradicts --landed. Use --did-not-land.`)
+  if (!result.found) throw new Error(`TX ${txhash} not found on chain: cannot mark as landed`)
+  if (result.code !== 0) throw new Error(`TX ${txhash} has code=${result.code} (failed): contradicts --landed. Use --did-not-land.`)
 
   await transition(pool, id, 'needs_review', 'confirmed', { txhash })
   await logAdminAction(pool, 'resolve-withdrawal --landed', 'withdrawal', id, { txhash })
@@ -308,7 +308,7 @@ export async function resolveWithdrawalDidNotLand(
   if (w.txhash && chainChecker) {
     const result = await chainChecker.checkTx(w.txhash)
     if (result.found && result.code === 0) {
-      throw new Error(`TX ${w.txhash} landed on chain (code=0) — contradicts --did-not-land. Use --landed.`)
+      throw new Error(`TX ${w.txhash} landed on chain (code=0): contradicts --did-not-land. Use --landed.`)
     }
   }
 
@@ -317,7 +317,7 @@ export async function resolveWithdrawalDidNotLand(
   }
 
   const houseId = await ledger.getHouseUserId()
-  // Same idempotency keys as the withdrawal worker's postRefund — prevents double-credit.
+  // Same idempotency keys as the withdrawal worker's postRefund: prevents double-credit.
   await ledger.post([
     {
       user_id: w.user_id,
@@ -418,7 +418,7 @@ async function main(): Promise<void> {
             process.exit(1)
           }
           await confirm(
-            `Mark withdrawal ${id} as CONFIRMED.\n  txhash: ${txhash}\n  No ledger change — debit already posted at request time.`,
+            `Mark withdrawal ${id} as CONFIRMED.\n  txhash: ${txhash}\n  No ledger change; debit already posted at request time.`,
             `confirm-landed-${id.slice(0, 8)}`,
           )
           await resolveWithdrawalLanded(pool, id, txhash, checker)

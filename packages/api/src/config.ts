@@ -47,7 +47,7 @@ const schema = z.object({
   FAUCET_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
   /** Amount the faucet credits to the ledger (in smallest denom unit). */
   FAUCET_CREDIT_AMOUNT: z.coerce.bigint().optional(),
-  /** Deprecated CosmWasm contract env var — always rejected at startup. */
+  /** Deprecated CosmWasm contract env var: always rejected at startup. */
   ESCROW_CONTRACT: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
   MIN_WITHDRAWAL_UATOM: z.coerce.number().int().positive().default(20_000),
   WITHDRAWAL_FEE_UATOM: z.coerce.number().int().nonnegative().default(2_500),

@@ -29,7 +29,7 @@ interface AppStore {
   // Toast
   toast: { message: string; id: number } | null
 
-  // Hand awards — scoped to a specific hand so stale awards from a previous
+  // Hand awards: scoped to a specific hand so stale awards from a previous
   // hand never accidentally re-surface after the popup dismisses.
   handAwards: { userId: string; amount: number; handName?: string; reason?: string }[]
   handAwardsHandNumber: number | null   // which hand these awards belong to
@@ -149,7 +149,7 @@ export const useStore = create<AppStore>((set, get) => ({
   }),
 
   // CRITICAL: REPLACE not merge
-  // Always clear handAwards on hand change — with showdownTransitionMs > 0 the
+  // Always clear handAwards on hand change: with showdownTransitionMs > 0 the
   // gateway sends pot_awarded events and the new-hand state in separate ticks
   // (4.5 s apart), so there is no risk of wiping awards before the UI sees them.
   // The old guard (!showdownActive) caused awards to accumulate across hands when

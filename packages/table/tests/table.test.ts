@@ -66,7 +66,7 @@ describe('No Math.random in source', () => {
   })
 })
 
-describe('Full hand — 3 players all call preflop, check to showdown', () => {
+describe('Full hand: 3 players all call preflop, check to showdown', () => {
   it('conserves chips at every step and awards pot', () => {
     const config = makeConfig(3)
     const totalStarting = 3 * 1000
@@ -146,7 +146,7 @@ describe('Fold wins pot', () => {
     assertChipsConserved(state, totalStarting, 'after fold')
 
     // After fold, winner should have gained the folder's chips.
-    // State may be next hand now — check total conservation
+    // State may be next hand now: check total conservation
     const winnerNewTotal = totalChips(state)
     expect(winnerNewTotal).toBe(totalStarting)
 
@@ -208,7 +208,7 @@ describe('Min-raise enforcement', () => {
     let state = createTable(config, 0)
 
     // UTG (player0) acts first preflop
-    // UTG tries to raise to 30 total (only 30 chips net) — should fail
+    // UTG tries to raise to 30 total (only 30 chips net): should fail
     // currentBet = 20 (BB), minRaise = 20, so min net raise = 20, giving total 40
     const utg = state.actingUserId!
 
@@ -254,7 +254,7 @@ describe('All-in for less than full raise does not reopen betting', () => {
 
     // p2 goes all-in for their remaining 25 chips (total 45, which is less than 60)
     // This is less than the 60 current bet, so it's a partial call (not a raise)
-    // Betting is closed — we advance to next street
+    // Betting is closed: we advance to next street
     state = applyOk(state, { userId: 'p2', action: 'allin' }, 0)
 
     // p2's all-in was 25 chips on top of their 20 BB = 45 total, less than current bet of 60
@@ -370,7 +370,7 @@ describe('All-in for less than full raise does not reopen betting', () => {
     state = applyOk(state, { userId: 'p1', action: 'check' }, 0)
     expect(state.street).toBe('flop')
 
-    // Flop HU: BB (p1) acts first — p1 checks, p0 bets 100, p1 shoves 140 via action:'raise'
+    // Flop HU: BB (p1) acts first; p1 checks, p0 bets 100, p1 shoves 140 via action:'raise'
     state = applyOk(state, { userId: 'p1', action: 'check' }, 0)
     state = applyOk(state, { userId: 'p0', action: 'bet', amount: 100 }, 0)
     state = applyOk(state, { userId: 'p1', action: 'raise', amount: 140 }, 0)
@@ -629,7 +629,7 @@ describe('Eliminated player action rejected', () => {
 
     let state = createTable(config, 0)
 
-    // p0 has 50 chips, BB is 50 — p0 is all-in after posting BB (if they are BB)
+    // p0 has 50 chips, BB is 50: p0 is all-in after posting BB (if they are BB)
     // Play through until p0 is eliminated
     let iterations = 0
     while (state.status === 'running' && iterations < 100) {
@@ -877,7 +877,7 @@ describe('View isolation fuzz test', () => {
       let state = createTable(config, 0)
 
       for (let j = 0; j < 10 && state.status === 'running'; j++) {
-        // Check views for each player — verify opponent hole cards are not exposed
+        // Check views for each player: verify opponent hole cards are not exposed
         for (const viewingPlayer of state.players) {
           if (viewingPlayer.status === 'eliminated') continue
           const view = getViewFor(state, viewingPlayer.userId)
@@ -947,7 +947,7 @@ describe('Serialize/deserialize', () => {
   })
 })
 
-describe('Chip conservation invariant — full hand', () => {
+describe('Chip conservation invariant: full hand', () => {
   it('chips are conserved after every action', () => {
     const config = makeConfig(3)
     const totalChipsStart = 3000
@@ -1000,7 +1000,7 @@ describe('Commit-reveal fairness', () => {
 
   it('does NOT emit seed_reveal when hand ends by fold (protects mucked hole cards)', () => {
     let state = createTable(makeConfig(2), 0)
-    // First actor folds immediately — no showdown
+    // First actor folds immediately: no showdown
     const r = applyAction(state, { userId: state.actingUserId!, action: 'fold' }, 1)
     expect(r.ok).toBe(true)
     state = (r as { ok: true; state: TableState }).state

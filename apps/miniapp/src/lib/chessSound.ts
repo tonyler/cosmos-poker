@@ -1,4 +1,4 @@
-// Chess sounds via Web Audio API — no external files
+// Chess sounds via Web Audio API: no external files
 type ChessSoundType = 'move' | 'capture' | 'check' | 'game-over' | 'illegal'
 
 const TONES: Record<ChessSoundType, [number, number, number][]> = {

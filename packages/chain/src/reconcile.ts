@@ -21,7 +21,7 @@ export interface SolvencyReport {
  * Intended to run on a cron and alert when drift != 0.
  *
  * In-flight withdrawals (signing/broadcast) are already debited from the ledger
- * but haven't left the deposit address yet — they're added back to get the
+ * but haven't left the deposit address yet: they're added back to get the
  * expected chain balance.
  */
 export async function reconcileSolvency(

@@ -4,10 +4,10 @@ Keplr wallet authentication and session management.
 
 ## What it does
 
-- **Wallet sign-in** — issues a one-time challenge message; the player signs
+- **Wallet sign-in**: issues a one-time challenge message; the player signs
   it with Keplr (`signArbitrary`, ADR-36: no transaction, no fee); the server
   verifies the signature and the wallet address becomes the account.
-- **Session store** — issues opaque session tokens backed by Redis, with
+- **Session store**: issues opaque session tokens backed by Redis, with
   sliding expiry, per-token revocation, and bulk user revocation.
 
 ## Security notes
@@ -38,10 +38,10 @@ Required environment variables (when used outside tests):
 ```typescript
 import { issueChallenge, verifyWalletSignIn } from '@poker/auth'
 
-// Step 1 — POST /api/session/wallet/challenge
+// Step 1: POST /api/session/wallet/challenge
 const { message } = await issueChallenge(address)
 
-// Step 2 — POST /api/session/wallet (after wallet signs the message)
+// Step 2: POST /api/session/wallet (after wallet signs the message)
 const result = await verifyWalletSignIn({ address, pubKey, signature })
 ```
 

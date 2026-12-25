@@ -32,7 +32,7 @@ export interface SngRouteOpts {
   showdownTransitionMs?: number
   /** Optional pub/sub event publisher. Called on seat fills and game start. */
   publishEvent?: (channel: string, data: object) => void
-  /** Skip balance checks — lets anyone register without a deposit. For testing only. */
+  /** Skip balance checks: lets anyone register without a deposit. For testing only. */
   freePlay?: boolean
   /** Only the dedicated wallet escrow can accept paid entries. */
   wallet?: WalletPolicy
@@ -93,7 +93,7 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, {
   ticker.unref()
   fastify.addHook('onClose', async () => { clearInterval(ticker) })
 
-  // POST /api/sngs — create a Sit & Go table.
+  // POST /api/sngs: create a Sit & Go table.
   fastify.post(
     '/api/sngs',
     {
@@ -175,7 +175,7 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, {
     },
   )
 
-  // GET /api/sngs — list open tables (auth optional)
+  // GET /api/sngs: list open tables (auth optional)
   fastify.get(
     '/api/sngs',
     {
@@ -191,7 +191,7 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, {
     },
   )
 
-  // GET /api/sngs/:id — table detail
+  // GET /api/sngs/:id; table detail
   fastify.get(
     '/api/sngs/:id',
     {
@@ -309,7 +309,7 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, {
   // Legacy deposit requests remain in the audit history. Never use an old
   // confirmation to seat a player in a new wallet game.
 
-  // DELETE /api/sngs/:id/register — unregister self from a waiting table
+  // DELETE /api/sngs/:id/register; unregister self from a waiting table
   fastify.delete(
     '/api/sngs/:id/register',
     {
@@ -332,7 +332,7 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, {
     },
   )
 
-  // DELETE /api/sngs/:id — cancel a registering SNG (admin only)
+  // DELETE /api/sngs/:id; cancel a registering SNG (admin only)
   fastify.delete(
     '/api/sngs/:id',
     {

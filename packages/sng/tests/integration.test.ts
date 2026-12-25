@@ -284,7 +284,7 @@ describe('SNG Gateway Integration', () => {
   })
 
   it('recordResults idempotency: crash-replay does not create duplicate ledger entries', async () => {
-    // Minimal setup — register two users, assign seats, call recordResults twice,
+    // Minimal setup: register two users, assign seats, call recordResults twice,
     // confirm ledger entry count is unchanged on the second call.
     await pool.query(`DELETE FROM sng_registrations`)
     await pool.query(`DELETE FROM sngs`)

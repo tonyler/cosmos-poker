@@ -224,7 +224,7 @@ async function makeUser(wallet: string) {
   return ledger.createWalletUser(wallet)
 }
 
-describe('QA Escrow Regression — Policy, Deposits, Zero-Rake, Refunds, Double-Pay, Restart & Reconciliation', () => {
+describe('QA Escrow Regression: Policy, Deposits, Zero-Rake, Refunds, Double-Pay, Restart & Reconciliation', () => {
   it('enforces default disabled flag and rejects overlapping escrow/sponsor/legacy wallets', () => {
     expect(walletPolicy({ WALLET_ESCROW_ENABLED: 'false' }, {
       CHAIN_ID: 'cosmoshub-4', DENOM: 'uatom', BECH32_PREFIX: 'cosmos', DEPOSIT_ADDRESS: LEGACY_DEPOSIT_ADDR, RPC_URL: 'https://rpc.mock',

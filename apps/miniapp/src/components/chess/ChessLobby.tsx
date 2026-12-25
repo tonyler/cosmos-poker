@@ -64,7 +64,7 @@ export function ChessLobby({ paidOpen }: { paidOpen: boolean }) {
   const activeMatchId = useStore((s) => s.me?.activeChessMatchId)
   const myId = useStore((s) => s.me?.id)
   const [loadError, setLoadError] = useState<string | null>(null)
-  // ponytail: no loading spinner — show empty state instantly, matches pop in when ready
+  // ponytail: no loading spinner; show empty state instantly, matches pop in when ready
   const [joining, setJoining] = useState(false)
   const [creating, setCreating] = useState(false)
   // The id of the match being paid for, or 'new' while creating one.

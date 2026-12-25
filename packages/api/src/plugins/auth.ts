@@ -14,7 +14,7 @@ declare module 'fastify' {
 /**
  * preHandler that enforces `Authorization: Bearer <token>`.
  * Sets request.user and request.sessionToken on success.
- * Returns 401 for any auth failure — never leaks a specific reason.
+ * Returns 401 for any auth failure: never leaks a specific reason.
  */
 export async function authenticate(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   const auth = request.headers.authorization

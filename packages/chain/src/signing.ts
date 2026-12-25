@@ -38,7 +38,7 @@ export interface SigningAdapter {
   /**
    * Broadcast to mempool only (broadcast_tx_sync).
    * Throws on network error or mempool rejection.
-   * A throw after the tx may or may not have landed — treat as ambiguous.
+   * A throw after the tx may or may not have landed: treat as ambiguous.
    */
   broadcastSync(txBytes: Uint8Array): Promise<void>
   /** Look up a confirmed tx by hash. Returns null if not yet included. */

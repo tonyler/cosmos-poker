@@ -77,7 +77,7 @@ async function checkAccountBalance(
   const client = await connectCosmosHub(rpcUrl, COSMOS_HUB_CHAIN_ID)
   try {
     const acc = await client.getAccount(address)
-    if (!acc) throw new Error(`Account ${address} not found on chain — fund it first`)
+    if (!acc) throw new Error(`Account ${address} not found on chain: fund it first`)
     const coin = await client.getBalance(address, denom)
     const uatom = BigInt(coin.amount)
     if (uatom < minRequired) {
@@ -93,12 +93,12 @@ async function checkOnChainFeegrant(rpcUrl: string, policy: WalletPolicy): Promi
   const grant = await queryFeegrantAllowance(rpcUrl, policy.sponsor, policy.address)
   if (!grant) {
     throw new Error(
-      `No x/feegrant from ${policy.sponsor} to ${policy.address} — fund sponsor and run: tsx scripts/setup-feegrant.ts`,
+      `No x/feegrant from ${policy.sponsor} to ${policy.address}: fund sponsor and run: tsx scripts/setup-feegrant.ts`,
     )
   }
   if (!isStrictEscrowSendAllowance(grant, policy)) {
     throw new Error(
-      `Invalid or expired x/feegrant for ${policy.address} — run: tsx scripts/setup-feegrant.ts`,
+      `Invalid or expired x/feegrant for ${policy.address}: run: tsx scripts/setup-feegrant.ts`,
     )
   }
   return `${policy.sponsor} -> ${policy.address} (AllowedMsgAllowance MsgSend active)`
@@ -110,12 +110,12 @@ async function checkMigrations(databaseUrl: string, requireWalletMigrations: boo
     const { rows } = await pool.query<{ name: string }>(
       `SELECT name FROM pgmigrations ORDER BY run_on DESC`,
     )
-    if (rows.length === 0) throw new Error('No migrations found — run pnpm migrate first')
+    if (rows.length === 0) throw new Error('No migrations found: run pnpm migrate first')
     if (requireWalletMigrations) {
       const names = new Set(rows.map((r) => r.name))
       for (const required of ['011_wallet_escrow', '012_wallet_feegrants', '013_wallet_game_registry']) {
         if (![...names].some((n) => n.startsWith(required))) {
-          throw new Error(`Missing migration ${required} — run pnpm migrate first`)
+          throw new Error(`Missing migration ${required}: run pnpm migrate first`)
         }
       }
     }

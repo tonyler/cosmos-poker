@@ -16,7 +16,7 @@ export async function closeRedis(): Promise<void> {
 }
 
 function r(): Redis {
-  if (!_redis) throw new Error('Redis not initialized — call initRedis() first')
+  if (!_redis) throw new Error('Redis not initialized: call initRedis() first')
   return _redis
 }
 
@@ -64,7 +64,7 @@ export interface Session {
 /**
  * Issue a new session for a user (our users.id: a Telegram or a wallet account).
  * Token = 32 random bytes encoded as base64url.
- * Only SHA256(token_bytes) is persisted — never the token itself.
+ * Only SHA256(token_bytes) is persisted: never the token itself.
  */
 export async function createSession(
   userId: string,

@@ -16,7 +16,7 @@ export function freshDeck(): Card[] {
 /**
  * Deterministic Fisher-Yates shuffle driven by a seed.
  * Uses sha256(seed || counter) as a byte stream so the shuffle
- * is fully reproducible from the seed — enabling the verifier.
+ * is fully reproducible from the seed: enabling the verifier.
  *
  * This is the canonical algorithm; both shuffle() and verifyDeal()
  * must use it to agree on the deck order.

@@ -14,7 +14,7 @@ export interface EscrowGameRow {
 /**
  * Pluggable game adapter for the wallet escrow core.
  * Adding a new board game with on-chain wagers only requires implementing this
- * interface and registering it here — escrow accounting, receipt verification,
+ * interface and registering it here: escrow accounting, receipt verification,
  * feegrant sponsorship, and payout signing remain completely unchanged.
  */
 export interface EscrowGameModule {

@@ -43,7 +43,7 @@ describe('parseHands', () => {
     const events: HandHistoryEvent[] = [
       e(0, 'hand_start', { handNumber: 1 }),
       e(1, 'cards_dealt', { cards: ['Ah', 'Kd'] }, 'alice'),
-      e(2, 'cards_dealt', { cardCount: 2 }, 'bob'),  // redacted — only count
+      e(2, 'cards_dealt', { cardCount: 2 }, 'bob'),  // redacted: only count
     ]
     const hand = parseHands(events, 'alice')[0]!
     expect(hand.myCards).toEqual(['Ah', 'Kd'])

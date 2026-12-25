@@ -67,7 +67,7 @@ export function TimerRing({ deadline, timeoutMs, size = 48, showSeconds = true }
         strokeDashoffset={dashOffset}
         style={{ transition: 'stroke 0.3s ease' }}
       />
-      {/* Seconds label — counter-rotate to keep text upright */}
+      {/* Seconds label: counter-rotate to keep text upright */}
       <text
         x={size / 2}
         y={size / 2}

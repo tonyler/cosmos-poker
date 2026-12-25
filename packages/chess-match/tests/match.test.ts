@@ -198,7 +198,7 @@ describe('cancelMatch', () => {
 
 // ── recordResult ──────────────────────────────────────────────────────────────
 
-describe('recordResult (free match — no money)', () => {
+describe('recordResult (free match: no money)', () => {
   it('marks match as finished with winner', async () => {
     const creator = await createFundedUser(0n)
     const joiner  = await createFundedUser(0n)
@@ -237,7 +237,7 @@ describe('recordResult (free match — no money)', () => {
   })
 })
 
-describe('recordResult (paid match — ledger)', () => {
+describe('recordResult (paid match: ledger)', () => {
   it('winner gets full prize pool', async () => {
     const buyin = 1_000_000n
     const creator = await createFundedUser(buyin * 2n)

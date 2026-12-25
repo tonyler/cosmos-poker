@@ -146,7 +146,7 @@ describe('ActionBar', () => {
     const input = screen.getByRole('textbox')
     fireEvent.change(input, { target: { value: '450' } })
 
-    // Click confirm without blurring — must submit 450, not the stale slider value
+    // Click confirm without blurring: must submit 450, not the stale slider value
     fireEvent.click(screen.getByRole('button', { name: /^Raise by/ }))
     expect(onAction).toHaveBeenCalledWith('raise', 450)
   })

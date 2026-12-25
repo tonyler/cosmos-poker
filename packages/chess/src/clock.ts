@@ -8,7 +8,7 @@ function fenTurn(fen: string): 'white' | 'black' {
 
 /**
  * Subtract elapsed time from the active player's clock.
- * Does NOT set result — call checkFlag for that.
+ * Does NOT set result: call checkFlag for that.
  * Returns the same reference when no time has elapsed (fast path).
  */
 export function decrementClock(state: ChessState, now: number): ChessState {
@@ -39,7 +39,7 @@ export function checkFlag(state: ChessState, now: number): ChessState {
   const active = fenTurn(dec.fen)
   if (dec.clocks[active] > 0) return dec
 
-  // Flag: active player ran out of time — opponent wins
+  // Flag: active player ran out of time; opponent wins
   const opponent = active === 'white' ? 'black' : 'white'
   const board = new Chess(dec.fen)
   const hasMatingMaterial = board.board().flat().some(piece =>

@@ -35,7 +35,7 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
         chessMatch.getActiveMatchId(pool, id),
       ])
 
-      // user will always exist — the auth middleware verified it
+      // user will always exist: the auth middleware verified it
       return {
         id,
         telegramId,
@@ -93,7 +93,7 @@ export const meRoutes: FastifyPluginAsync<{ appConfig: Config; pool: import('pg'
           opts.customPhoto = null
         } else if (typeof body.customPhoto === 'string') {
           const p = body.customPhoto
-          // ponytail: no server-side fetch of https URLs — add domain allowlist if that changes (SSRF)
+          // ponytail: no server-side fetch of https URLs; add domain allowlist if that changes (SSRF)
           const ALLOWED_DATA_PREFIXES = ['data:image/png;', 'data:image/jpeg;', 'data:image/gif;', 'data:image/webp;']
           const isAllowedDataUrl = ALLOWED_DATA_PREFIXES.some(prefix => p.startsWith(prefix))
           if (!p.startsWith('https://') && !isAllowedDataUrl) {

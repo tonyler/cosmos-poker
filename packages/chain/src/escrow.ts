@@ -74,7 +74,7 @@ export async function createEscrowClient(opts: EscrowClientOpts): Promise<Escrow
   // Read-only client for queries
   const queryClient = await CosmWasmClient.connect(rpcUrl)
 
-  // Signing client for operator actions (optional — not needed if only querying)
+  // Signing client for operator actions (optional: not needed if only querying)
   let signingClient: SigningCosmWasmClient | null = null
   let operatorAddress: string | null = null
 

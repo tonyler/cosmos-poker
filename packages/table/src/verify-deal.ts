@@ -4,7 +4,7 @@
  * For any completed hand, a player can run this to confirm:
  *   1. sha256(revealed_seed) === seedCommitment published in hand_start
  *   2. Re-running the same Fisher-Yates shuffle with that seed produces
- *      the exact cards that were dealt — i.e. the server didn't choose
+ *      the exact cards that were dealt: i.e. the server didn't choose
  *      cards after seeing players' actions.
  *
  * Usage (CLI):
@@ -46,7 +46,7 @@ export function verifyDeal(events: GameEvent[]): VerifyResult {
     : events.slice(handStartIdx, nextHandStartIdx)
 
   const seedReveal = handEvents.find(e => e.type === 'seed_reveal')
-  if (!seedReveal) return { ok: false, reason: 'no seed_reveal event — hand may not have reached showdown' }
+  if (!seedReveal) return { ok: false, reason: 'no seed_reveal event; hand may not have reached showdown' }
 
   const commitment = handStart.payload.seedCommitment as string | null
   if (!commitment) return { ok: false, reason: 'hand_start has no seedCommitment (replay hand)' }
@@ -75,7 +75,7 @@ export function verifyDeal(events: GameEvent[]): VerifyResult {
     if (!Array.isArray(cards)) {
       return {
         ok: false,
-        reason: 'cards_dealt events are redacted — live streams hide opponent hole cards. Run verifyDeal against a full event log from hand_histories.',
+        reason: 'cards_dealt events are redacted; live streams hide opponent hole cards. Run verifyDeal against a full event log from hand_histories.',
         handNumber,
       }
     }
@@ -105,7 +105,7 @@ if (process.argv[1]?.endsWith('verify-deal.ts') || process.argv[1]?.endsWith('ve
   const events: GameEvent[] = JSON.parse(readFileSync(file, 'utf8'))
   const result = verifyDeal(events)
   if (result.ok) {
-    console.log(`✓ Hand ${result.handNumber}: deal verified — seed commitment matches and cards replay correctly`)
+    console.log(`✓ Hand ${result.handNumber}: deal verified: seed commitment matches and cards replay correctly`)
   } else {
     console.error(`✗ Hand ${result.handNumber ?? '?'}: ${result.reason}`)
     process.exit(1)

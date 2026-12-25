@@ -196,7 +196,7 @@ describe('tick / flag', () => {
 
   it('returns same reference before first move (lastMoveAt set)', () => {
     const state = createGame(makeConfig(), NOW)
-    // tick at same time as lastMoveAt — no elapsed
+    // tick at same time as lastMoveAt: no elapsed
     const after = tick(state, NOW)
     expect(after).toBe(state)
   })

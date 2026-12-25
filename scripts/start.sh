@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# start.sh — bring up the full local stack (Postgres, Redis, migrations, API, Gateway, miniapp)
+# start.sh: bring up the full local stack (Postgres, Redis, migrations, API, Gateway, miniapp)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -11,7 +11,7 @@ if [ -f .env ]; then
   . "$ROOT/scripts/env.sh"
   load_env .env
 else
-  echo "[start] No .env found — copy .env.example to .env and fill in the values." >&2
+  echo "[start] No .env found: copy .env.example to .env and fill in the values." >&2
   exit 1
 fi
 

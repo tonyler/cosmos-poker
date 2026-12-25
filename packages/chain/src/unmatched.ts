@@ -49,7 +49,7 @@ export async function insertUnmatched(
  * Manually match an unmatched deposit to a user.
  *
  * Order: post ledger entry first (idempotent), then mark resolved.
- * If called twice, the second call is a no-op — the WHERE status='pending'
+ * If called twice, the second call is a no-op: the WHERE status='pending'
  * guard prevents double-marking; the ledger idempotency prevents double-credit.
  */
 export async function resolveUnmatched(
@@ -89,7 +89,7 @@ export async function resolveUnmatched(
     },
   ])
 
-  // 2. Mark resolved (only if still pending — safe for double calls)
+  // 2. Mark resolved (only if still pending: safe for double calls)
   await pool.query(
     `UPDATE unmatched_deposits
      SET status = 'resolved', resolved_user_id = $2, resolved_at = now()

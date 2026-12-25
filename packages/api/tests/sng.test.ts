@@ -6,7 +6,7 @@ import { makeConfig, login, testWallet } from './helpers.js'
 
 pg.types.setTypeParser(20, BigInt)
 
-// Fixed UUIDs scoped to this test file — chosen to not collide with misc.test.ts
+// Fixed UUIDs scoped to this test file: chosen to not collide with misc.test.ts
 const FREE_TEMPLATE_ID = 'aaaaaaaa-0000-0000-0000-000000000001'
 const FREE_SNG_ID      = 'aaaaaaaa-0000-0000-0000-000000000002'
 const LEGACY_TPL_ID    = 'aaaaaaaa-0000-0000-0000-000000000003'
@@ -37,7 +37,7 @@ afterAll(async () => {
   await pool.end()
 })
 
-describe('POST /api/sngs/:id/register — gateway unreachable & legacy rejection', () => {
+describe('POST /api/sngs/:id/register; gateway unreachable & legacy rejection', () => {
   it('the free game stays running and its room stays recorded, for the gateway to start', async () => {
     await pool.query(`DELETE FROM sng_registrations WHERE sng_id = $1`, [FREE_SNG_ID])
     await pool.query(`DELETE FROM room_registry WHERE table_id = $1`, [FREE_SNG_ID])
@@ -57,7 +57,7 @@ describe('POST /api/sngs/:id/register — gateway unreachable & legacy rejection
       const tokenA = await login(app, TG_A)
       const tokenB = await login(app, TG_B)
 
-      // Register user A — SNG stays 'registering'
+      // Register user A: SNG stays 'registering'
       const r1 = await app.inject({
         method: 'POST',
         url: `/api/sngs/${FREE_SNG_ID}/register`,
@@ -65,7 +65,7 @@ describe('POST /api/sngs/:id/register — gateway unreachable & legacy rejection
       })
       expect(r1.statusCode).toBe(200)
 
-      // Register user B — fills the SNG and launches it; the gateway call fails.
+      // Register user B: fills the SNG and launches it; the gateway call fails.
       // Registration itself succeeded, so the endpoint still returns 200.
       const r2 = await app.inject({
         method: 'POST',

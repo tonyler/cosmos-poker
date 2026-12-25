@@ -88,7 +88,7 @@ describe('resolve-withdrawal --did-not-land', () => {
     await resolveWithdrawalDidNotLand(pool, w.id)
     const balanceAfterFirst = await ledger.getBalance(user.id)
 
-    // Second call: row is now 'failed' — should still succeed (idempotent) without double-crediting
+    // Second call: row is now 'failed'; should still succeed (idempotent) without double-crediting
     await resolveWithdrawalDidNotLand(pool, w.id)
     const balanceAfterSecond = await ledger.getBalance(user.id)
 
@@ -169,7 +169,7 @@ describe('resolve-unmatched', () => {
     expect(balanceAfter - balanceBefore).toBe(5_000_000n)
   })
 
-  it('is idempotent — second call is a no-op', async () => {
+  it('is idempotent: second call is a no-op', async () => {
     const user = await createTestUser(BigInt(200_002 + Math.floor(Math.random() * 1_000_000)))
     const unmatchedId = await makeUnmatched(3_000_000n)
 

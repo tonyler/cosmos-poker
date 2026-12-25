@@ -92,7 +92,7 @@ describe('runSolvencyCheck', () => {
     expect(getLastSolvency()?.drift).toBe('0')
   })
 
-  it('respects threshold — does not fire when drift is within threshold', async () => {
+  it('respects threshold: does not fire when drift is within threshold', async () => {
     await runSolvencyCheck(
       makePool(1_000_000n, 0n) as any,
       makeBalance(999_999n), // 1 uatom drift
@@ -134,7 +134,7 @@ describe('runSolvencyCheck', () => {
     expect(new Date(result!.checkedAt).getTime()).toBeGreaterThan(0)
   })
 
-  it('does not throw when reconcileSolvency fails — logs error instead', async () => {
+  it('does not throw when reconcileSolvency fails: logs error instead', async () => {
     const brokenPool = { query: vi.fn().mockRejectedValue(new Error('db down')) }
     await expect(
       runSolvencyCheck(

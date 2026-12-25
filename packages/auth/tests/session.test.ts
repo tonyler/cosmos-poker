@@ -29,7 +29,7 @@ afterAll(async () => {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-/** SHA256 of a base64url token — mirrors the internal tokenHash function. */
+/** SHA256 of a base64url token: mirrors the internal tokenHash function. */
 function tokenHash(token: string): string {
   return crypto
     .createHash('sha256')
@@ -69,7 +69,7 @@ describe('createSession / resolveSession', () => {
 
   it('sliding expiry refreshes TTL on resolve', async () => {
     const id = nextUid()
-    // Create with 3s TTL, resolve after 1.5s — the TTL should reset to 3s again
+    // Create with 3s TTL, resolve after 1.5s: the TTL should reset to 3s again
     const { token } = await createSession(id, { ttlSeconds: 3 })
     await new Promise((r) => setTimeout(r, 1500))
     const resolved = await resolveSession(token)
@@ -162,11 +162,11 @@ describe('token storage safety', () => {
     // Re-open a fresh connection to the same Redis to scan keys independently
     // (we only have the URL via the initRedis call; work around by extracting from env)
     // Since we can't easily get the URL back out of the module, assert via key naming convention:
-    // session keys use the hash pattern — 64 hex chars — never a 43-char base64url token.
+    // session keys use the hash pattern (64 hex chars) never a 43-char base64url token.
     const h = tokenHash(token)
     expect(h).toMatch(/^[0-9a-f]{64}$/) // confirms hash is hex
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/) // 32 bytes base64url = 43 chars
     expect(h).not.toBe(token) // hash ≠ token
-    expect(token).not.toMatch(/^[0-9a-f]{64}$/) // token is NOT hex — can't be a key
+    expect(token).not.toMatch(/^[0-9a-f]{64}$/) // token is NOT hex: can't be a key
   })
 })

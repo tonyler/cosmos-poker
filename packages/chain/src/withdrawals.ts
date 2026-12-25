@@ -42,7 +42,7 @@ function validateAddress(addr: string, expectedPrefix = 'cosmos'): void {
   }
   if (prefix !== expectedPrefix) {
     throw new WithdrawalError(
-      `Expected '${expectedPrefix}' prefix, got '${prefix}' — wrong chain?`,
+      `Expected '${expectedPrefix}' prefix, got '${prefix}': wrong chain?`,
       'WRONG_PREFIX',
     )
   }
@@ -51,7 +51,7 @@ function validateAddress(addr: string, expectedPrefix = 'cosmos'): void {
 /**
  * Create a withdrawal request, atomically debiting the ledger.
  *
- * Everything — withdrawal row + two ledger entries — commits in one SERIALIZABLE
+ * Everything (withdrawal row + two ledger entries) commits in one SERIALIZABLE
  * transaction. If balance is insufficient or pending limit is reached the whole
  * thing rolls back and no row is created.
  */
@@ -75,7 +75,7 @@ export async function requestWithdrawal(
   }
 
   const feeUatom = BigInt(config.withdrawalFeeUatom)
-  // Platform absorbs the chain fee — user receives the full requested amount.
+  // Platform absorbs the chain fee: user receives the full requested amount.
   const netUatom = amountUatom
 
   const houseId = await ledger.getHouseUserId()

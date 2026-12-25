@@ -180,7 +180,7 @@ export function TableScreen() {
         setVoteEnd(null)
         if (!resolved.accepted) showToast('Vote to end declined')
       } else if (msg.type === 'finished' && (msg as any).tableId === tableId) {
-        // Early end or natural finish — navigate to result
+        // Early end or natural finish: navigate to result
         setScreen('result', { tableId })
       } else if (msg.type === 'cancelled' && msg.tableId === tableId) {
         clearTable()
@@ -228,7 +228,7 @@ export function TableScreen() {
     return () => clearTimeout(id)
   }, [view, clearTable, showToast, setScreen])
 
-  // Navigate to result when finished — wait for showdown popup to clear first
+  // Navigate to result when finished: wait for showdown popup to clear first
   useEffect(() => {
     if (view?.status === 'finished' && !showdownActive) {
       // A tournament table hands back to its tournament; a table shows its result.

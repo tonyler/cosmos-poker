@@ -5,7 +5,7 @@ export async function getLastHeight(pool: Pool): Promise<number> {
   const { rows } = await pool.query<{ last_height: string }>(
     'SELECT last_height FROM chain_cursor WHERE id = 1',
   )
-  if (!rows[0]) throw new Error('chain_cursor not initialised — run migrations')
+  if (!rows[0]) throw new Error('chain_cursor not initialised: run migrations')
   return Number(rows[0].last_height)
 }
 

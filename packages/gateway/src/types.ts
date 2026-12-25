@@ -19,7 +19,7 @@ const ResumeMsg = z.object({ type: z.literal('resume'), tableId: z.string() })
 const PingMsg = z.object({ type: z.literal('ping') })
 /** "I'm back" after sitting out. */
 const BackMsg = z.object({ type: z.literal('back'), tableId: z.string() })
-/** Propose ending the game early — split pot by chip stacks. */
+/** Propose ending the game early: split pot by chip stacks. */
 const VoteEndProposeMsg = z.object({ type: z.literal('vote_end_propose'), tableId: z.string() })
 /** Accept or decline an active end-game vote. */
 const VoteEndRespondMsg = z.object({ type: z.literal('vote_end_respond'), tableId: z.string(), accept: z.boolean() })
@@ -34,12 +34,12 @@ export type ClientMessage = z.infer<typeof ClientMessage>
 
 // ── Outbound (server → client) ───────────────────────────────────────────────
 
-// These are plain interfaces — no need for zod on outbound
+// These are plain interfaces: no need for zod on outbound
 export interface StateMsg {
   type: 'state'
   tableId: string
   seq: number
-  view: unknown  // ClientView from @poker/table — opaque to gateway
+  view: unknown  // ClientView from @poker/table: opaque to gateway
 }
 
 export interface RejectedMsg {
@@ -79,7 +79,7 @@ export interface PongMsg {
 export interface EventMsg {
   type: 'event'
   tableId: string
-  seq: number           // event.seq — matches GameEvent.seq
+  seq: number           // event.seq: matches GameEvent.seq
   event: unknown        // GameEvent (potentially redacted per-recipient)
 }
 

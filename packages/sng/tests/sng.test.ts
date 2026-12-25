@@ -34,7 +34,7 @@ afterAll(async () => {
 })
 
 beforeEach(async () => {
-  // Clean test data — preserve house account (telegram_id = 0)
+  // Clean test data: preserve house account (telegram_id = 0)
   await pool.query(`DELETE FROM sng_registrations`)
   await pool.query(`DELETE FROM sngs`)
   await pool.query(`DELETE FROM sng_templates`)
@@ -157,7 +157,7 @@ describe('SNG', () => {
 
     expect(succeeded).toBe(6)
 
-    // Count ledger debits — should be exactly 6
+    // Count ledger debits: should be exactly 6
     const { rows } = await pool.query(
       `SELECT COUNT(*)::int AS cnt FROM ledger_entries WHERE reason = 'buyin' AND ref_id = $1`,
       [sng.id],
@@ -332,7 +332,7 @@ describe('SNG', () => {
     const balance1After = await ledger.getBalance(user1.id)
     const balance2After = await ledger.getBalance(user2.id)
 
-    // Call again — should be no-op
+    // Call again: should be no-op
     await recordResults(pool, sng.id, placements)
 
     expect(await ledger.getBalance(user1.id)).toBe(balance1After)
@@ -383,7 +383,7 @@ describe('SNG', () => {
       await Promise.all(allIds.map(async (id) => [id, await ledger.getBalance(id)] as const)),
     )
 
-    // Register all 3 — last one triggers 'starting'
+    // Register all 3: last one triggers 'starting'
     let { started } = await register(pool, sng.id, users[0]!.id)
     expect(started).toBe(false);
     ({ started } = await register(pool, sng.id, users[1]!.id))

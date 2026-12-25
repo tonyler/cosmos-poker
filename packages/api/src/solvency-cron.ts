@@ -9,7 +9,7 @@ interface QueryablePool {
 export interface SolvencyResult {
   ok: boolean
   checkedAt: string
-  /** Stringified bigints — safe for JSON serialization. */
+  /** Stringified bigints: safe for JSON serialization. */
   drift: string
   userLedgerSum: string
   chainBalance: string

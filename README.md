@@ -5,39 +5,92 @@
 <h1 align="center">MEOW</h1>
 
 <p align="center">
-  <strong>Open-source poker & chess platform on Cosmos</strong><br/>
-  Provably fair games with on-chain escrow settlement
+  <strong>Open-source 3D poker and chess platform on Cosmos Hub</strong><br/>
+  Zero-rake on-chain ATOM escrow, provably fair deals, and extensible tabletop games
 </p>
 
 <p align="center">
+  <a href="#visual-tour">3D Visuals</a> &bull;
   <a href="#quickstart">Quickstart</a> &bull;
   <a href="#architecture">Architecture</a> &bull;
-  <a href="#smart-contract">Smart Contract</a> &bull;
-  <a href="#deployment">Deployment</a> &bull;
+  <a href="#cosmos-hub-escrow">Cosmos Hub Escrow</a> &bull;
+  <a href="#adding-a-game">Adding a Game</a> &bull;
+  <a href="#support-meow">Support</a> &bull;
   <a href="#license">License</a>
 </p>
 
 ---
 
 <p align="center">
-  <img src="docs/screenshot.png" alt="MEOW app — game lobby" width="360" />
+  <img src="docs/images/lounge-desktop.png" alt="MEOW 3D Lounge with poker cards, chips, and chess board" width="100%" />
 </p>
 
 ## What is MEOW?
 
-MEOW is a fully self-hostable poker and chess platform that settles games on **Cosmos Hub** via a CosmWasm escrow contract. Players join through a Telegram Mini App, connect their Keplr/Leap wallet, and play for real ATOM with provably fair shuffles.
+MEOW is a non-profit, self-hostable tabletop gaming platform built for **Cosmos Hub** (`cosmoshub-4`). Players connect Keplr or Leap directly in the browser or Telegram Mini App, sit at real-time 3D poker and chess tables, and wager real ATOM with **100% pot payout (0% rake)** and gas sponsored through Cosmos `x/feegrant`.
 
-### Features
+### Key Features
 
-- **Texas Hold'em Sit & Go** tournaments (2-6 players) with configurable blind structures
-- **Chess** with time controls (5+0, 5+3, 10+0), wager support, and bot opponents
-- **On-chain escrow** — poker and chess buy-ins are held by a CosmWasm smart contract, not the operator
-- **Provably fair** — SHA-256 seed commitment on-chain before games start, revealed at settlement
-- **Self-refund safety** — 4-hour ForceExpire timeout lets players reclaim funds if the server disappears
-- **Free play mode** — zero-buy-in tables with AI bot opponents for practice
-- **Real-time WebSocket** game engine with crash recovery via Redis snapshots
-- **Telegram Mini App** frontend — no app store needed
-- **Keplr/Leap wallet** integration for on-chain transactions
+- **First-Person 3D Tabletop Graphics:** Custom Three.js and WebGL scenes for the shared lounge, 3D Texas Hold'em tables with animated cat avatars, and a first-person 3D chess board with gold and obsidian pieces.
+- **Texas Hold'em Sit & Go:** 2 to 6 player tournaments with configurable blind structures, provably fair SHA-256 deal commitments, and side-pot conservation.
+- **Chess with Time Controls:** 5+0, 5+3, and 10+0 matches with on-chain ATOM wagers, draw/resign flows, and free bot opponents.
+- **Zero-Rake 2-Wallet Cosmos Escrow:** Player buy-ins sit in a dedicated escrow address (`WALLET_ESCROW_ADDRESS`) completely separate from the gas sponsor wallet (`WALLET_FEE_GRANTER`), keeping `balance === received - paid` verifiable on-chain.
+- **Sponsored Gas (`x/feegrant`):** On-chain `AllowedMsgAllowance` (restricted to `MsgSend`) covers payout and buy-in gas with strict anti-drain caps and reserve fail-closed checks.
+- **Extensible Game Registry:** Built so new tabletop games plug cleanly into the database, API escrow adapter, WebSocket gateway, and miniapp UI. See [`docs/ADDING_A_GAME.md`](docs/ADDING_A_GAME.md).
+- **Formally Verified Accounting:** Independent state-machine invariants verified in Blood ([`docs/qa/blood/`](docs/qa/blood/)) alongside unit, database, escrow, and headless Chromium suites.
+- **Free Play Mode:** Zero-buy-in poker and chess tables with AI bots so anyone can play without connecting a wallet.
+
+## Visual Tour
+
+### 3D First-Person Poker
+
+Real-time WebGL poker tables with animated 3D cat characters, 3D chip stacks, tactile first-person cards, and showdown highlights.
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/images/poker-3d-table.png" alt="MEOW 3D Poker Table gameplay" width="100%" />
+    </td>
+    <td width="50%">
+      <img src="docs/images/poker-3d-showdown.png" alt="MEOW 3D Poker Showdown with winning crown" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><em>Live 3D table action with 4 cat avatars and tactile bet controls</em></td>
+    <td align="center"><em>Showdown hand evaluation and winning crown animation</em></td>
+  </tr>
+</table>
+
+### 3D First-Person Chess
+
+Play across the felt table against a 3D tuxedo cat opponent with carved metallic gold and crimson-rimmed obsidian pieces, highlighted target squares, and live clocks.
+
+<p align="center">
+  <img src="docs/images/chess-3d-desktop.png" alt="MEOW 3D First-Person Chess board with cat opponent" width="100%" />
+</p>
+
+### Mobile & Telegram Mini App
+
+Responsive 3D rendering and one-thumb controls designed for phones and Telegram Mini Apps (320px and up).
+
+<table>
+  <tr>
+    <td width="27%" align="center">
+      <img src="docs/images/lounge-mobile.png" alt="MEOW Mobile 3D Lounge" width="100%" />
+    </td>
+    <td width="27%" align="center">
+      <img src="docs/images/poker-3d-mobile.png" alt="MEOW Mobile 3D Poker" width="100%" />
+    </td>
+    <td width="46%" align="center">
+      <img src="docs/images/chess-3d-mobile.png" alt="MEOW Mobile 3D Chess progression" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><em>3D Lounge</em></td>
+    <td align="center"><em>3D Poker Table</em></td>
+    <td align="center"><em>3D Chess: move, target, checkmate</em></td>
+  </tr>
+</table>
 
 ## Quickstart
 
@@ -45,9 +98,8 @@ MEOW is a fully self-hostable poker and chess platform that settles games on **C
 
 - **Node.js** 22+
 - **pnpm** 9+
-- **PostgreSQL** 14+
+- **PostgreSQL** 16+
 - **Redis** 7+
-- **Rust** 1.85 (for contract compilation only)
 
 ### Setup
 
@@ -57,199 +109,169 @@ git clone https://github.com/tonyler/cosmos-poker.git meow
 cd meow
 
 # Install dependencies
-pnpm install
+pnpm install --frozen-lockfile
 
-# Configure environment
+# Configure runtime environment
 cp .env.example .env
-# Edit .env with your database, Redis, and chain settings
+# Edit .env with PostgreSQL, Redis, RPC_URL, WALLET_ESCROW_ADDRESS, and WALLET_FEE_GRANTER
 
-# Run migrations
+# Create isolated worker secrets (chmod 600, gitignored)
+# Only poker-wallet-worker reads .env.wallet-worker (WALLET_SIGNER_MNEMONIC, WALLET_SPONSOR_MNEMONIC)
+
+# Apply database migrations (001 through 013)
 pnpm migrate
 
-# Build everything
+# Build packages and miniapp
 pnpm -r run build
 
-# Start with PM2
-pm2 start ecosystem.config.cjs
+# Run preflight verification
+pnpm preflight
+
+# Start all services with PM2
+pm2 start ecosystem.config.cjs --update-env
 ```
 
 ### Local Development
 
 ```bash
-# The start script handles Postgres, Redis, migrations, build, and PM2
+# Start Postgres, Redis, migrations, build, and stack
 bash scripts/start.sh
 
-# Stop everything
-bash scripts/stop.sh
+# Run full workspace tests
+pnpm --filter "./packages/*" --workspace-concurrency=1 test
+pnpm --filter @poker/miniapp test
 ```
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────────────┐
-│                   Telegram Mini App                     │
-│              (React + Vite + Tailwind)                  │
-└──────────────┬──────────────────────┬───────────────────┘
-               │ HTTP/REST            │ WebSocket
-               ▼                      ▼
-        ┌─────────────┐       ┌──────────────┐
-        │   API        │──────│   Gateway     │
-        │  (Fastify)   │ mgmt │  (ws server)  │
-        └──────┬───────┘      └──────┬────────┘
-               │                     │
-        ┌──────┴─────────────────────┴────────┐
-        │          Shared Packages            │
-        │  @poker/table  @poker/sng           │
-        │  @poker/chess  @poker/chess-match    │
-        │  @poker/ledger @poker/auth           │
-        │  @poker/chain                        │
-        └──────┬──────────────────────────────┘
-               │
-     ┌─────────┴──────────┐
-     │   PostgreSQL        │    ┌─────────────────┐
-     │   (game state,      │    │  Redis           │
-     │    ledger, users)   │    │  (sessions,      │
-     └─────────────────────┘    │   snapshots)     │
-                                └─────────────────┘
-                                        │
-                              ┌─────────┴─────────┐
-                              │  Cosmos Hub        │
-                              │  (escrow contract, │
-                              │   ATOM settlement) │
-                              └───────────────────┘
++---------------------------------------------------------+
+|               Web App / Telegram Mini App               |
+|         (React + Vite + Three.js WebGL + Zustand)       |
++---------------------+----------------------+------------+
+                      | HTTP/REST            | WebSocket
+                      v                      v
+               +--------------+       +--------------+
+               |  poker-api   |------>| poker-gateway|
+               |  (Fastify)   | mgmt  | (ws server)  |
+               +------+-------+       +------+-------+
+                      |                      |
+               +------+----------------------+-------+
+               |           Shared Packages           |
+               |  @poker/table   @poker/sng          |
+               |  @poker/chess   @poker/chess-match  |
+               |  @poker/ledger  @poker/auth         |
+               |  @poker/chain                       |
+               +------+------------------------------+
+                      |
+        +-------------+--------------+
+        |                            |
+        v                            v
++---------------+            +---------------+
+|  PostgreSQL   |            |     Redis     |
+| (games,escrow,|            |  (sessions,   |
+|  users,moves) |            |   snapshots)  |
++-------+-------+            +---------------+
+        |
+        v
++--------------------------------------------+
+|     poker-wallet-worker (key-isolated)     |
+|     loads .env.wallet-worker exclusively   |
++---------------------+----------------------+
+                      |
+                      v
++--------------------------------------------+
+|         Cosmos Hub (cosmoshub-4)           |
+|  WALLET_ESCROW_ADDRESS (100% pot, 0 gas)   |
+|  WALLET_FEE_GRANTER    (x/feegrant gas)    |
++--------------------------------------------+
 ```
 
 ### Packages
 
 | Package | Description |
 |---------|-------------|
-| `apps/miniapp` | Telegram Mini App frontend (React, Vite) |
-| `packages/api` | REST API server (Fastify) — auth, game management, admin |
-| `packages/gateway` | WebSocket server — real-time game rooms with crash recovery |
-| `packages/table` | Poker engine — pure-function state machine for Texas Hold'em |
-| `packages/sng` | Sit & Go tournament logic — registration, seating, payouts |
-| `packages/chess` | Chess engine — move validation, clocks, bot integration |
-| `packages/chess-match` | Chess match lifecycle — creation, results, DB persistence |
-| `packages/chain` | Cosmos chain integration — deposits, withdrawals, escrow |
-| `packages/ledger` | User ledger — balances, transactions, solvency checks |
-| `packages/auth` | Session management — Telegram auth, wallet auth, Redis sessions |
-| `contracts/escrow` | CosmWasm smart contract — on-chain game escrow |
+| `apps/miniapp` | React + Vite + Three.js frontend with 3D lounge, 3D poker, 3D chess, and Keplr/Leap wallet integration |
+| `packages/api` | Fastify REST API: auth, game lifecycle, wallet escrow tickets, health, and admin |
+| `packages/gateway` | WebSocket server for real-time poker and chess rooms with Redis crash recovery |
+| `packages/table` | Pure-function Texas Hold'em state machine, side pots, and provably fair deal verifier |
+| `packages/sng` | Sit & Go tournament registration, seating, and settlement logic |
+| `packages/chess` | Chess rules, move validation, clocks, and AI bot opponents |
+| `packages/chess-match` | Chess match lifecycle, PGN persistence, and result recording |
+| `packages/chain` | Cosmos Hub wallet escrow, `x/feegrant` sponsorship, tx decoding, and network guards |
+| `packages/ledger` | Double-entry integer microATOM ledger, solvency checks, and escrow game registry |
+| `packages/auth` | Wallet signature challenge auth, Telegram auth, and hashed Redis sessions |
 
-## Smart Contract
+## Cosmos Hub Escrow
 
-The escrow contract (`contracts/escrow/`) is a CosmWasm smart contract deployed on Cosmos Hub that holds player buy-ins and enforces fair settlement for both poker and chess.
+MEOW uses a dedicated **2-wallet Cosmos Hub escrow** model (`WALLET_ESCROW_ENABLED=true`) with zero smart-contract complexity and zero rake:
 
-### How It Works
-
-1. **Operator creates a game** (poker SNG or chess match) with a SHA-256 seed commitment (`seed_hash`)
-2. **Players join** by sending exact buy-in amount to the contract (2 for chess, 2-6 for poker)
-3. **Operator settles** with payout distribution and seed reveal — contract verifies `sha256(seed_reveal) == seed_hash`
-4. **Players claim** their winnings directly from the contract
-5. **Safety timeout** — if the operator disappears, any player can call `ForceExpire` after 4 hours to cancel and self-refund
-
-For chess, the winner takes the full prize pool (2× buy-in), or on draw each player gets their buy-in back. Free matches and bot games remain custodial.
-
-### Contract Security
-
-- On-chain SHA-256 seed verification (provably fair)
-- Payout addresses must be actual game participants
-- Duplicate payout rejection
-- Input validation (buy-in > 0, 2-9 players, valid seed hash)
-- 5-minute settlement buffer before expiry (prevents race conditions)
-- Operator rotation support
-- Game deletion after all claims (storage cleanup)
-
-### Building the Contract
-
-```bash
-cd contracts/escrow
-
-# Run tests
-cargo +1.85.0 test
-
-# Build optimized wasm
-cargo +1.85.0 build --release --target wasm32-unknown-unknown
-wasm-opt -Oz target/wasm32-unknown-unknown/release/poker_escrow.wasm -o poker_escrow.wasm
-
-# Deploy (requires WITHDRAWAL_MNEMONIC in .env)
-node deploy_v3.mjs
-```
-
-## Deployment
-
-### One-Command Server Setup
-
-```bash
-# On a fresh Ubuntu/Debian server:
-bash scripts/deploy-setup.sh
-
-# This will:
-# - Install Node.js, pnpm, PostgreSQL, Redis, Nginx, PM2
-# - Generate secrets (ADMIN_TOKEN, GATEWAY_MGMT_SECRET, DB password)
-# - Generate a Cosmos wallet (DEPOSIT_ADDRESS + WITHDRAWAL_MNEMONIC)
-# - Run migrations and build
-# - Configure Nginx reverse proxy with SSL
-# - Start all services via PM2
-```
+1. **Separated Wallets:**
+   - `WALLET_ESCROW_ADDRESS` holds only player game pots and never pays gas, keeping `on_chain_balance === received - paid`.
+   - `WALLET_FEE_GRANTER` funds gas through on-chain `x/feegrant` (`AllowedMsgAllowance` restricted exclusively to `/cosmos.bank.v1beta1.MsgSend`) for both escrow payouts and capped player buy-ins.
+2. **Key Isolation:**
+   - Signing mnemonics live solely in `.env.wallet-worker` (`chmod 600`, gitignored) and are loaded only by `poker-wallet-worker` in [`ecosystem.config.cjs`](ecosystem.config.cjs).
+   - `poker-api` and `poker-gateway` run completely keyless.
+3. **Fail-Closed Reconciliation:**
+   - Every deposit, refund, and payout is verified against on-chain finality (`WALLET_CONFIRMATIONS=3`), integer microATOM conservation, and anti-drain sponsor reserve limits.
+   - Unexpected funds or sequence mismatches halt automated payouts for operator inspection rather than risking user funds.
 
 ### PM2 Services
 
 | Service | Description |
 |---------|-------------|
-| `poker-api` | REST API on `PORT` (default 3006) |
-| `poker-gateway` | WebSocket server on `GATEWAY_WS_PORT` (default 4006) |
-| `poker-watcher` | Deposit watcher — polls Cosmos chain for incoming transactions |
-| `poker-withdrawal-worker` | Signs and broadcasts withdrawal transactions |
-| `poker-free-bots` | AI bot service for free play tables |
+| `poker-api` | Keyless REST API on `PORT` (default `3006`) |
+| `poker-gateway` | Keyless WebSocket server on `GATEWAY_WS_PORT` (default `4006`) |
+| `poker-wallet-worker` | Isolated Cosmos escrow reconciliation, payout, and `x/feegrant` worker |
+| `poker-free-bots` | Optional AI bot service for free-play tables (`FREE_BOTS_ENABLED=true`) |
 
-### Environment Variables
+### Key Environment Variables
 
-See [`.env.example`](.env.example) for the full list. Key variables:
+See [`.env.example`](.env.example) for the complete template.
 
-| Variable | Required | Description |
+| Variable | Location | Description |
 |----------|----------|-------------|
-| `DATABASE_URL` | Yes | PostgreSQL connection string |
-| `REDIS_URL` | Yes | Redis connection string |
-| `DEPOSIT_ADDRESS` | Yes | Cosmos address for receiving deposits |
-| `RPC_URL` | No | Cosmos RPC endpoint (enables chain features) |
-| `WITHDRAWAL_MNEMONIC` | No | Operator wallet mnemonic (enables withdrawals) |
-| `ESCROW_CONTRACT` | No | CosmWasm contract address (enables on-chain escrow) |
-| `ADMIN_TOKEN` | No | Enables admin dashboard at `/api/admin` |
+| `DATABASE_URL` | `.env` | PostgreSQL connection string |
+| `REDIS_URL` | `.env` | Redis connection string |
+| `CHAIN_ID` | `.env` | Locked to `cosmoshub-4` for mainnet |
+| `RPC_URL` | `.env` | Cosmos Hub RPC endpoint |
+| `WALLET_ESCROW_ENABLED` | `.env` | Set `true` to enable 2-wallet Cosmos escrow |
+| `WALLET_ESCROW_ADDRESS` | `.env` | Public Cosmos address holding player game pots |
+| `WALLET_FEE_GRANTER` | `.env` | Public Cosmos address sponsoring `x/feegrant` gas |
+| `WALLET_START_HEIGHT` | `.env` | First Cosmos Hub block height scanned by the worker |
+| `WALLET_SIGNER_MNEMONIC` | `.env.wallet-worker` | Escrow signing key (worker only) |
+| `WALLET_SPONSOR_MNEMONIC` | `.env.wallet-worker` | Fee-granter signing key (worker only) |
+| `ADMIN_TOKEN` | `.env` | Optional 32+ char token enabling `/api/admin` |
 
-### Telegram Bot Setup
+## Adding a Game
 
-1. Create a bot via [@BotFather](https://t.me/BotFather)
-2. Enable the Mini App and set the URL to your domain
-3. Configure the WebSocket URL in the miniapp build: `VITE_WS_URL=wss://yourdomain.com/ws`
+MEOW is structured around pluggable game registries across PostgreSQL (`migrations/013_wallet_game_registry.sql`), the escrow API (`packages/api/src/wallet-games.ts`), the WebSocket gateway (`packages/gateway/src/game-module.ts`), and the frontend (`apps/miniapp/src/games/registry.ts`).
 
-## Database
+Follow [`docs/ADDING_A_GAME.md`](docs/ADDING_A_GAME.md) to add a new tabletop game (such as Backgammon, Checkers, or Dominoes) without rewriting escrow, wallet, or lobby code.
 
-Migrations live in `migrations/` and run automatically via `pnpm migrate`:
+## Verification & QA
 
-```bash
-pnpm migrate          # Apply all pending migrations
-pnpm migrate --status # Show migration status
+- **Automated Test Suites:** Unit, DB, wallet escrow, `x/feegrant`, admin, E2E, and UI regression tests run on every push in [`.github/workflows/verify.yml`](.github/workflows/verify.yml).
+- **Formal Invariants (Blood):** Integer-only accounting proofs covering pot conservation, odd-chip splits, chess draws, code-19 replay, multi-seat games, and sponsor anti-drain caps live in [`docs/qa/blood/`](docs/qa/blood/).
+- **Release Checklist:** See [`docs/qa/RELEASE_CHECKLIST.md`](docs/qa/RELEASE_CHECKLIST.md).
+
+## Support MEOW
+
+MEOW is a non-profit open-source project with **0% rake** on every game. Hosting, RPC infrastructure, and sponsored transaction gas are supported by community donations:
+
 ```
-
-## Admin
-
-Set `ADMIN_TOKEN` (at least 32 chars, e.g. `openssl rand -hex 32`) to enable the admin dashboard. Access it at `/api/admin` with the token as Bearer auth.
-
-The admin panel shows:
-- Active games and their status
-- Player balances and transaction history
-- Solvency reports (on-chain vs. off-chain balance reconciliation)
-- Withdrawal queue management
+cosmos1exyxrpp3afkf4a2n5xp3ert63d46rdmhlsqrya
+```
 
 ## Contributing
 
-Contributions are welcome! This is an open-source project and we'd love your help.
+Contributions are welcome.
 
 1. Fork the repo
 2. Create a feature branch (`git checkout -b feat/my-feature`)
-3. Run tests (`pnpm -r run test`)
-4. Submit a PR
+3. Run tests (`pnpm --filter "./packages/*" --workspace-concurrency=1 test && pnpm --filter @poker/miniapp test`)
+4. Submit a pull request
 
 ## License
 
-[MIT](LICENSE) — do whatever you want with it.
+[MIT](LICENSE): free to use, modify, and self-host.

@@ -16,7 +16,7 @@ export interface TxMessage {
   outputs?: { address: string; coins: Coin[] }[]
 }
 
-/** Normalised tx representation — produced by src/rpc.ts, consumed by decoder/watcher. */
+/** Normalised tx representation: produced by src/rpc.ts, consumed by decoder/watcher. */
 export interface TxData {
   hash: string
   code: number
@@ -58,14 +58,14 @@ export const silentLogger: Logger = {
   error: () => {},
 }
 
-/** RPC adapter — injected into the watcher, mocked in tests. */
+/** RPC adapter: injected into the watcher, mocked in tests. */
 export interface RpcAdapter {
   getHeight(): Promise<number>
   /** All indexed transfers to an address within (afterHeight, throughHeight]. */
   getIncomingTxs(afterHeight: number, throughHeight: number, recipient: string): Promise<TxData[]>
 }
 
-/** Minimal on-chain balance query — separate from RpcAdapter so deposit watcher mocks stay simple. */
+/** Minimal on-chain balance query: separate from RpcAdapter so deposit watcher mocks stay simple. */
 export interface BalanceAdapter {
   getBalance(address: string): Promise<bigint>
 }

@@ -104,7 +104,7 @@ export function firstSender(tx: TxData, depositAddress: string): string {
   return tx.transfers?.find((t) => t.recipient === depositAddress)?.sender ?? ''
 }
 
-/** Build the idempotency key for a deposit — shared by watcher and resolveUnmatched. */
+/** Build the idempotency key for a deposit: shared by watcher and resolveUnmatched. */
 export function depositIdempotencyKey(
   txhash: string,
   msgIndex: number,

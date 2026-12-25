@@ -7,14 +7,14 @@ function makeEvent(seq: number, type: string, extra: Partial<GameEvent> = {}): G
 }
 
 function makeState(street: TableState['street'], events: GameEvent[]): TableState {
-  // ponytail: minimal stub — only the fields filterEventFor reads
+  // ponytail: minimal stub; only the fields filterEventFor reads
   return {
     street,
     events,
   } as unknown as TableState
 }
 
-describe('filterEventFor — seed_reveal guard', () => {
+describe('filterEventFor: seed_reveal guard', () => {
   it('suppresses seed_reveal mid-hand (no pot_awarded, preflop)', () => {
     const handStart = makeEvent(1, 'hand_start')
     const blinds = makeEvent(2, 'blinds_posted')
@@ -30,7 +30,7 @@ describe('filterEventFor — seed_reveal guard', () => {
     const h1Start = makeEvent(1, 'hand_start')
     const h1PotAwarded = makeEvent(5, 'pot_awarded')
     const h1SeedReveal = makeEvent(4, 'seed_reveal')
-    // Hand 2 starts — rogue reveal mid-flop
+    // Hand 2 starts: rogue reveal mid-flop
     const h2Start = makeEvent(10, 'hand_start')
     const rogueReveal = makeEvent(12, 'seed_reveal', { payload: { seed: 'bad' } })
 
@@ -57,7 +57,7 @@ describe('filterEventFor — seed_reveal guard', () => {
   })
 })
 
-describe('Room logNewEvents — secret redaction', () => {
+describe('Room logNewEvents: secret redaction', () => {
   it('never logs plaintext hole cards or shuffle seed', async () => {
     const infoLogs: { fields: Record<string, unknown>; msg: string }[] = []
     const logger = {

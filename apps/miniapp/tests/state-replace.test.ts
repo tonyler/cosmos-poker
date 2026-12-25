@@ -71,7 +71,7 @@ describe('replaceView store action', () => {
     expect(useStore.getState().lastSeq).toBe(99)
   })
 
-  it('completely replaces view — old optional fields not leaked', () => {
+  it('completely replaces view: old optional fields not leaked', () => {
     const store = useStore.getState()
 
     const withReveal = makeView({
@@ -87,7 +87,7 @@ describe('replaceView store action', () => {
     const withoutReveal = makeView({ street: 'preflop' })
     store.replaceView(withoutReveal, 2)
 
-    // Should be gone — not leaked from previous view
+    // Should be gone: not leaked from previous view
     expect(useStore.getState().view?.revealedHands).toBeUndefined()
   })
 

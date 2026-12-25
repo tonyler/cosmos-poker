@@ -1,4 +1,4 @@
-# MEOW — Ανεξάρτητος Έλεγχος & Checklist Κυκλοφορίας
+# MEOW: Ανεξάρτητος Έλεγχος & Checklist Κυκλοφορίας
 
 - **Αποθετήριο:** `/root/apps/poker` (Cosmos Hub `cosmoshub-4`, `ATOM` / `uatom`)
 - **Απόφαση κυκλοφορίας (Go / No-Go):** **GO** (100% πράσινο τοπικό CI mirror, 507/507 automated tests, 6/6 Blood formal proofs, 3/3 Playwright profiles, 0 διαρροές μυστικών). Τα **free games** λειτουργούν αμέσως· τα **paid on-chain wagers** ανοίγουν αυτόματα μόλις χρηματοδοτηθεί με ATOM το `WALLET_FEE_GRANTER` (`cosmos18npda0r8e5qg4dsr0rn84pgt2dts6ld6l3amna`).
@@ -11,7 +11,7 @@
 | Σουίτα / Πακέτο | Build / Typecheck | Δοκιμές | Κατάσταση |
 |---|---|---|---|
 | **Blood Formal Verifier** (`docs/qa/blood`) | `blood check` PASS | **6/6 PASS**, `0 lint` | 5.000 adversarial transitions, 2–6 seats extensible board games, 4-way poker side pots, strict 2-wallet conservation |
-| **Lockfile & Workspace Build** | `--frozen-lockfile`, 9/9 packages, `typecheck:scripts`, `miniapp` `tsc -b` & `vite build` | — | **PASS** |
+| **Lockfile & Workspace Build** | `--frozen-lockfile`, 9/9 packages, `typecheck:scripts`, `miniapp` `tsc -b` & `vite build` | - | **PASS** |
 | `@poker/auth` | PASS | **14/14 PASS** | Επιτυχία |
 | `@poker/chess` | PASS | **23/23 PASS** | Επιτυχία |
 | `@poker/ledger` | PASS | **14/14 PASS** | Επιτυχία (με migrations `011`–`013`) |
@@ -25,9 +25,9 @@
 | `@poker/miniapp` | PASS | **112/112 PASS** | 19/19 files: 3D poker, 3D/2D chess, `DonateRow`, `GAMES` registry, `wallet`/`keplr` |
 | **Admin suite** (`pnpm test:admin`) | PASS | **15/15 PASS** | Επιτυχία |
 | **E2E suite** (`pnpm e2e`) | PASS | **11/11 PASS** | Πλήρης κύκλος poker (`scripts/e2e.ts`) & chess (`scripts/chess-e2e.ts`) με wallet escrow & gateway restart |
-| **QA Isolated Escrow** (`docs/qa/vitest.escrow.config.ts`) | — | **9/9 PASS** | Policy, 100% pot / 0 rake, anomalies, code-19 replay, expiry/sequence review, `cancelTicket` |
-| **QA Isolated UI** (`docs/qa/vitest.ui.config.ts`) | — | **8/8 PASS** | WebGL fallback, Keplr login, paid gate, full-row rules, byte-for-byte `sponsoredBuyIn` |
-| **QA Headless Chromium** (`docs/qa/tests/browser-smoke.mjs`) | — | **3/3 PASS** | 320×568, 1440×900, 390×844 SwiftShader WebGL: 0 overflow, 0 pageErrors, 0 subtexts, 0 non-row buttons |
+| **QA Isolated Escrow** (`docs/qa/vitest.escrow.config.ts`) | - | **9/9 PASS** | Policy, 100% pot / 0 rake, anomalies, code-19 replay, expiry/sequence review, `cancelTicket` |
+| **QA Isolated UI** (`docs/qa/vitest.ui.config.ts`) | - | **8/8 PASS** | WebGL fallback, Keplr login, paid gate, full-row rules, byte-for-byte `sponsoredBuyIn` |
+| **QA Headless Chromium** (`docs/qa/tests/browser-smoke.mjs`) | - | **3/3 PASS** | 320×568, 1440×900, 390×844 SwiftShader WebGL: 0 overflow, 0 pageErrors, 0 subtexts, 0 non-row buttons |
 
 ---
 

@@ -484,7 +484,7 @@ export async function cancelSng(pool: Pool, sngId: string, reason?: string, forc
         continue
       }
 
-      // Check idempotency — skip if already refunded
+      // Check idempotency: skip if already refunded
       const { rows: existingRefund } = await client.query(
         `SELECT id FROM ledger_entries WHERE idempotency_key = $1`,
         [`cancel_refund:${sngId}:${uid}`],
@@ -734,7 +734,7 @@ export async function recordResults(
 
 /** Settle an SNG early: split prize pool proportional to chip stacks.
  *  ponytail: shares the ledger pattern with recordResults but intentionally
- *  duplicated — the payout logic differs (proportional vs placement-based)
+ *  duplicated: the payout logic differs (proportional vs placement-based)
  *  and merging would add branches for no reuse. */
 export async function recordEarlyEnd(
   pool: Pool,

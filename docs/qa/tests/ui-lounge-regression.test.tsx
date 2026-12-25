@@ -123,7 +123,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('QA UI Regression — WebGL Fallback, Full-Row Menu Rule, Poker/Chess Lounge & Client Escrow Guards', () => {
+describe('QA UI Regression: WebGL Fallback, Full-Row Menu Rule, Poker/Chess Lounge & Client Escrow Guards', () => {
   it('WebGL fallback: renders SVG Poster with data-live="false" when WebGL2 is unavailable', () => {
     const original = (globalThis as Record<string, unknown>).WebGL2RenderingContext
     delete (globalThis as Record<string, unknown>).WebGL2RenderingContext

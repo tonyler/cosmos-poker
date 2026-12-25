@@ -35,7 +35,7 @@ export function buildPots(players: PlayerState[]): Pot[] {
 
     if (amount > 0) {
       if (eligible.length === 0 && pots.length > 0) {
-        // Edge case: all eligible players folded — chips go to prev pot
+        // Edge case: all eligible players folded; chips go to prev pot
         pots[pots.length - 1].amount += amount
       } else {
         pots.push({ amount, eligiblePlayers: eligible })

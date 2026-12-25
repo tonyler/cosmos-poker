@@ -32,7 +32,7 @@ function makeSharedResources(config: ReturnType<typeof loadConfig>) {
   const log = pino({ level: 'info' })
 
   process.on('SIGTERM', async () => {
-    log.info({}, 'SIGTERM — shutting down')
+    log.info({}, 'SIGTERM: shutting down')
     await pool.end()
     await ledger.close()
     redis.disconnect()

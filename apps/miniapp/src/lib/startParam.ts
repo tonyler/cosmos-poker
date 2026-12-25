@@ -8,7 +8,7 @@ export interface RouteDecision {
 
 /**
  * Determine which screen to show based on the fetched SNG (or null on 404/error).
- * Pure function — easy to test without mocking the store.
+ * Pure function: easy to test without mocking the store.
  */
 export function resolveStartParam(sng: SngInfo | null): RouteDecision {
   if (!sng) {

@@ -337,7 +337,7 @@ describe('worker: chain failure → refund', () => {
     expect(balanceAfterRefund).toBe(initialBalance)
 
     // A rejected transaction did not leave the wallet, so the withdrawal's
-    // ledger entries—including the fee reversal—must net to zero.
+    // ledger entries (including the fee reversal) must net to zero.
     const { rows } = await pool.query<{ total: bigint }>(
       `SELECT COALESCE(SUM(amount_uatom), 0)::bigint AS total
        FROM ledger_entries WHERE ref_id = $1`,
@@ -359,7 +359,7 @@ describe('worker: state machine', () => {
     let broadcastCalls = 0
     const spyAdapter = { ...adapter, async broadcastSync() { broadcastCalls++ } }
 
-    // Run briefly — no requested rows, worker idles then is aborted
+    // Run briefly: no requested rows, worker idles then is aborted
     const ctrl = new AbortController()
     const workerPromise = runWithdrawalWorker(makeDeps(spyAdapter), ctrl.signal)
     await new Promise((r) => setTimeout(r, 30))
@@ -388,10 +388,10 @@ describe('worker: two concurrent instances', () => {
     const ctrl1 = new AbortController()
     const ctrl2 = new AbortController()
 
-    // Worker 2 with busy lock — never broadcasts
+    // Worker 2 with busy lock: never broadcasts
     const worker2 = runWithdrawalWorker({ ...makeDeps(adapter, busyLock) }, ctrl2.signal)
 
-    // Worker 1 with holder lock — processes the withdrawal, then abort it.
+    // Worker 1 with holder lock: processes the withdrawal, then abort it.
     // ponytail: 500ms gives worker1 headroom for ~7 DB round-trips under suite load; 50ms was flaky
     const worker1 = runWithdrawalWorker(makeDeps(adapter, holderLock), ctrl1.signal)
     await new Promise((r) => setTimeout(r, 500))
@@ -425,7 +425,7 @@ describe('worker: double-processing idempotency', () => {
     expect(updated.status).toBe('confirmed')
     const balanceAfterFirst = await ledger.getBalance(user.id)
 
-    // Second run: no requested rows — noop
+    // Second run: no requested rows; noop
     await run()
     const balanceAfterSecond = await ledger.getBalance(user.id)
     expect(balanceAfterSecond).toBe(balanceAfterFirst) // no additional debit

@@ -13,7 +13,7 @@ CREATE TABLE join_requests (
   amount_uatom    bigint NOT NULL,
   status          text NOT NULL DEFAULT 'pending' CONSTRAINT join_requests_status_check
                     CHECK (status IN ('pending', 'confirmed', 'expired')),
-  -- The Cosmos address that sent the deposit — used for auto-payout on win.
+  -- The Cosmos address that sent the deposit: used for auto-payout on win.
   sender_address  text,
   txhash          text,
   created_at      timestamptz NOT NULL DEFAULT now(),

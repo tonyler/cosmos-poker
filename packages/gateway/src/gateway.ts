@@ -232,7 +232,7 @@ export class Gateway {
 
     const authTimeout = setTimeout(() => {
       if (!authed) {
-        this.deps.log.warn({}, 'Auth timeout — closing socket')
+        this.deps.log.warn({}, 'Auth timeout: closing socket')
         ws.close(4001, 'auth timeout')
       }
     }, AUTH_TIMEOUT_MS)
@@ -400,7 +400,7 @@ export class Gateway {
         if (!room) return
 
         if (!room.isSeated(userId)) {
-          // Potential attack — log and ignore
+          // Potential attack: log and ignore
           this.deps.log.warn({ userId, tableId: msg.tableId }, 'Action for table user is not seated at')
           return
         }

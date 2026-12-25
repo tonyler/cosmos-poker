@@ -39,7 +39,7 @@ export interface WithdrawalWorkerDeps {
  * existed needs a person. An unclear broadcast no longer stops it: every
  * signed tx expires, and the chain settles the row.
  *
- * SINGLE INSTANCE ONLY — enforced by the Redis lock.
+ * SINGLE INSTANCE ONLY: enforced by the Redis lock.
  */
 export async function runWithdrawalWorker(deps: WithdrawalWorkerDeps, signal?: AbortSignal): Promise<void> {
   let recovered = false
@@ -60,7 +60,7 @@ export async function runWithdrawalWorker(deps: WithdrawalWorkerDeps, signal?: A
         if (await recoverStuckRows(deps)) {
           deps.log.error(
             {},
-            'Withdrawal worker stopping — signing rows found on startup require manual review before restarting.',
+            'Withdrawal worker stopping: signing rows found on startup require manual review before restarting.',
           )
           process.exitCode = 1
           return
@@ -74,7 +74,7 @@ export async function runWithdrawalWorker(deps: WithdrawalWorkerDeps, signal?: A
     if (!ok) {
       deps.log.error(
         {},
-        'Withdrawal worker stopping — a row is in needs_review. Inspect and resolve manually before restarting.',
+        'Withdrawal worker stopping: a row is in needs_review. Inspect and resolve manually before restarting.',
       )
       process.exitCode = 1
       return
@@ -129,12 +129,12 @@ async function recoverStuckRows(deps: WithdrawalWorkerDeps): Promise<boolean> {
   for (const row of signing) {
     log.error(
       { withdrawalId: row.id, txhash: row.txhash },
-      'Withdrawal worker: signing row moved to needs_review on startup — manual review required',
+      'Withdrawal worker: signing row moved to needs_review on startup; manual review required',
     )
     await notify({ withdrawalId: row.id, reason: 'orphaned signing row on worker restart' })
   }
 
-  // Broadcast rows: txhash was saved and broadcastSync succeeded — just resume polling
+  // Broadcast rows: txhash was saved and broadcastSync succeeded; just resume polling
   const { rows: broadcast } = await pool.query<WithdrawalRow>(
     `SELECT * FROM withdrawals WHERE status = 'broadcast'`,
   )
@@ -315,12 +315,12 @@ async function pollForConfirmation(row: WithdrawalRow, deps: WithdrawalWorkerDep
       log.info({ withdrawalId: row.id, txhash: hash }, 'Withdrawal confirmed')
     } else {
       await refundAndFail(row, 'broadcast', `chain code ${tx.code}`, deps)
-      log.warn({ withdrawalId: row.id, txhash: hash, code: tx.code }, 'Withdrawal failed on chain — refunding')
+      log.warn({ withdrawalId: row.id, txhash: hash, code: tx.code }, 'Withdrawal failed on chain: refunding')
     }
     return
   }
 
-  // Timed out polling — leave as 'broadcast'; next restart will resume polling
+  // Timed out polling: leave as 'broadcast'; next restart will resume polling
   log.warn({ withdrawalId: row.id, txhash: hash }, 'Polling timed out; will resume on next restart')
 }
 
@@ -359,7 +359,7 @@ async function settleUnseen(row: WithdrawalRow, deps: WithdrawalWorkerDeps): Pro
   }
   if (BigInt(sequenceThen) <= BigInt(row.sequence)) {
     await refundAndFail(row, 'broadcast', `expired: not included by height ${row.timeout_height}`, deps)
-    deps.log.warn({ withdrawalId: row.id, txhash: row.txhash }, 'Withdrawal expired unconfirmed — refunded')
+    deps.log.warn({ withdrawalId: row.id, txhash: row.txhash }, 'Withdrawal expired unconfirmed: refunded')
     return true
   }
   await markNeedsReview(deps.pool, row.id, 'sequence used but tx not found after expiry', deps.log, 'broadcast')
@@ -419,6 +419,6 @@ async function markNeedsReview(
      WHERE id = $1 AND status = $3`,
     [id, reason, from],
   )
-  log.error({ withdrawalId: id, reason }, 'Withdrawal moved to needs_review — STOP and inspect manually')
+  log.error({ withdrawalId: id, reason }, 'Withdrawal moved to needs_review: STOP and inspect manually')
   await notify({ withdrawalId: id, reason })
 }

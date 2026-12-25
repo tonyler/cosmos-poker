@@ -43,7 +43,7 @@ describe('Health routes', () => {
 
 // ─── BigInt serialization sweep ───────────────────────────────────────────────
 
-describe('BigInt serialization — SNG routes', () => {
+describe('BigInt serialization: SNG routes', () => {
   let app: FastifyInstance
   let pool: pg.Pool
 

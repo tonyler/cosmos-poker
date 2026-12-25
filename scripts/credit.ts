@@ -5,7 +5,7 @@
  *   set -a; source .env; set +a
  *   pnpm tsx scripts/credit.ts <telegram_id> <amount_uatom>
  *
- * Example — credit 10 ATOM to Telegram user 1883118460:
+ * Example: credit 10 ATOM to Telegram user 1883118460:
  *   pnpm tsx scripts/credit.ts 1883118460 10000000
  *
  * The user must have logged into the miniapp at least once so their row exists.

@@ -131,7 +131,7 @@ describe('pollOnce', () => {
     expect(rows).toHaveLength(1)
   })
 
-  it('is idempotent — replaying same heights does not double-credit', async () => {
+  it('is idempotent: replaying same heights does not double-credit', async () => {
     const user = await ledger.createUser(99999n)
     const tx = makeTx('TXHASH004', 1, user.memo_code, '2000000')
     const deps = makeDeps({ 1: [tx] }, 1)

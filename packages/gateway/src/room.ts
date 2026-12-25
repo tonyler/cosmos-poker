@@ -7,7 +7,7 @@ import type { SngService, Logger } from './types.js'
 
 const SNAPSHOT_INTERVAL_MS = 5_000
 const TICK_INTERVAL_MS = 250
-// ponytail: DISCONNECT_GRACE_MS removed — disconnecting no longer extends deadlines
+// ponytail: DISCONNECT_GRACE_MS removed; disconnecting no longer extends deadlines
 // Keep recovery state through a prolonged gateway outage. Completed rooms are
 // removed by normal Redis expiry, while active rooms overwrite this key every
 // five seconds.
@@ -20,11 +20,11 @@ export class Room {
   private readonly snapshotTimer: NodeJS.Timeout
   private resultRecorded = false
   private destroyed = false
-  // ponytail: vote state lives in memory only — cleared on rejection, hand start, timeout, or room destroy
+  // ponytail: vote state lives in memory only; cleared on rejection, hand start, timeout, or room destroy
   private voteEnd: {
     proposer: string
     votes: Map<string, boolean>
-    chipStacks: { userId: string; chips: number }[]  // snapshot at proposal time — settlement uses these, not live stacks
+    chipStacks: { userId: string; chips: number }[]  // snapshot at proposal time: settlement uses these, not live stacks
     payoutPreview: { userId: string; chips: number; payoutUatom: string }[]
     timeout: NodeJS.Timeout
   } | null = null
@@ -74,7 +74,7 @@ export class Room {
     return true
   }
 
-  /** Remove a socket. Does NOT fold the player — the tick timer handles it.
+  /** Remove a socket. Does NOT fold the player: the tick timer handles it.
    * No deadline extension: disconnecting must never grant extra thinking time. */
   leave(userId: string, ws: WebSocket): void {
     const set = this.sockets.get(userId)
@@ -195,7 +195,7 @@ export class Room {
     const allVoted = activePlayers.every(p => this.voteEnd!.votes.get(p.userId) === true)
     if (!allVoted) return // still waiting
 
-    // Unanimous — settle early using chip stacks snapshotted at proposal time
+    // Unanimous: settle early using chip stacks snapshotted at proposal time
     const chipStacks = this.voteEnd.chipStacks
     clearTimeout(this.voteEnd.timeout)
 
@@ -359,7 +359,7 @@ export class Room {
 
       // 2b. Auto-payout winners to their deposit addresses (no-op for free games)
       await this.sngService.triggerAutoPayouts?.(this.sngId).catch(err =>
-        this.log.error({ err, sngId: this.sngId }, 'Auto-payout failed — winners must be paid manually'),
+        this.log.error({ err, sngId: this.sngId }, 'Auto-payout failed: winners must be paid manually'),
       )
 
       // 2c. Publish finished event for bot

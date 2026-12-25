@@ -2,7 +2,7 @@
 
 Double-entry ledger package for the poker platform. Postgres via
 `node-postgres`, migrations via `node-pg-migrate`. All amounts are `bigint`
-microATOM — no floats, no rounding.
+microATOM: no floats, no rounding.
 
 ## Setup
 
@@ -66,8 +66,8 @@ await close()
 
 | Property | Behaviour |
 |---|---|
-| Atomicity | All entries land or none do — single serializable transaction |
+| Atomicity | All entries land or none do: single serializable transaction |
 | Idempotency | If **any** key in the batch already exists, the whole batch is a no-op; previously committed entries are returned |
 | Overdraft | After insert, any non-house user with a negative balance causes a full rollback |
 | Concurrency | Serialization failures retry with jitter (default 5 attempts) |
-| House account | internal system account; exempt from overdraft check — may go negative |
+| House account | internal system account; exempt from overdraft check: may go negative |

@@ -54,7 +54,7 @@ export async function pollOnce(deps: WatcherDeps): Promise<number> {
 
   const acquired = await lock.acquire()
   if (!acquired) {
-    log.warn({}, 'Could not acquire watcher lock — another instance is running, skipping poll')
+    log.warn({}, 'Could not acquire watcher lock: another instance is running, skipping poll')
     return 0
   }
 
@@ -150,7 +150,7 @@ async function processJoinDeposit(
 
   if (!req) return false
 
-  // Idempotency key for this deposit — same as normal deposits
+  // Idempotency key for this deposit: same as normal deposits
   const ikey = depositIdempotencyKey(deposit.txhash, deposit.msgIndex, deposit.subIndex)
 
   // If amount doesn't match the buy-in exactly, store as unmatched. This
@@ -159,7 +159,7 @@ async function processJoinDeposit(
   if (deposit.amount !== expectedAmount) {
     log.warn(
       { txhash: deposit.txhash, expected: String(expectedAmount), got: String(deposit.amount), joinCode },
-      'Join deposit amount mismatch — stored as unmatched',
+      'Join deposit amount mismatch: stored as unmatched',
     )
     // Still return true so caller doesn't double-store as unmatched
     await insertUnmatched(pool, deposit, height)

@@ -59,7 +59,7 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
     logger: {
       level: config.LOG_LEVEL,
       redact: {
-        // Never log these — they are credentials
+        // Never log these: they are credentials
         paths: [
           'req.headers.authorization',
           'body.token',

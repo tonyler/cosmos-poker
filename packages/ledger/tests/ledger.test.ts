@@ -161,11 +161,11 @@ describe('overdraft protection', () => {
       ]),
     ).rejects.toThrow('Overdraft')
 
-    // Balance must be unchanged — no partial rows
+    // Balance must be unchanged: no partial rows
     expect(await getBalance(uid)).toBe(1_000n)
   })
 
-  it('multi-entry batch is atomic — nothing lands when balance check fails', async () => {
+  it('multi-entry batch is atomic: nothing lands when balance check fails', async () => {
     const user = await createUser(nextTid())
     const uid = user.id
 
@@ -185,7 +185,7 @@ describe('overdraft protection', () => {
     const houseId = await getHouseUserId()
     const key = `house-neg-${Date.now()}-${Math.random()}`
 
-    // Large debit on house — must not throw
+    // Large debit on house: must not throw
     await expect(
       post([{ user_id: houseId, amount_uatom: -999_999_999n, reason: 'adjustment', idempotency_key: key }]),
     ).resolves.toHaveLength(1)

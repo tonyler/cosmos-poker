@@ -1063,7 +1063,7 @@ function applyTurn(
   // Check: is only 1 player left in hand (everyone else folded)?
   const inHand = players.filter(p => p.status === 'active' || p.status === 'allin')
   if (inHand.length === 1) {
-    // Everyone else folded — award pot to last remaining player
+    // Everyone else folded: award pot to last remaining player
     const awarded = awardUncontestedPot(newState, now)
     assertChipConservation(awarded)
     return { ok: true, state: awarded }
@@ -1072,10 +1072,10 @@ function applyTurn(
   // Check: is the betting round over?
   const nextActorId = actingQueue[0]
   if (!nextActorId) {
-    // Betting round over — check if we can skip to showdown
+    // Betting round over: check if we can skip to showdown
     const activeNotAllin = players.filter(p => p.status === 'active')
     if (activeNotAllin.length <= 1) {
-      // All remaining players are all-in (or just one active) — run out the board
+      // All remaining players are all-in (or just one active): run out the board
       return { ok: true, state: runOutBoard(newState, now) }
     }
     // Normal street advance
@@ -1242,7 +1242,7 @@ function runOutBoard(state: TableState, now: number): TableState {
 }
 
 // ---------------------------------------------------------------------------
-// tick — handle timeouts and blind level advancement
+// tick: handle timeouts and blind level advancement
 // ---------------------------------------------------------------------------
 
 /** `isAway`: whether a player has no connection to the table. An away player

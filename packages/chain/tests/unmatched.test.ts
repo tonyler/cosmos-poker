@@ -53,7 +53,7 @@ describe('insertUnmatched', () => {
   it('is idempotent on duplicate (txhash, msg_index, sub_index)', async () => {
     const deposit = makeDeposit()
     await insertUnmatched(pool, deposit, 50)
-    await insertUnmatched(pool, deposit, 50) // second call — ON CONFLICT DO NOTHING
+    await insertUnmatched(pool, deposit, 50) // second call: ON CONFLICT DO NOTHING
 
     const { rows } = await pool.query(`SELECT * FROM unmatched_deposits`)
     expect(rows).toHaveLength(1)
@@ -84,7 +84,7 @@ describe('resolveUnmatched', () => {
     expect(updated.resolved_user_id).toBe(user.id)
   })
 
-  it('is idempotent — calling twice does not double-credit', async () => {
+  it('is idempotent: calling twice does not double-credit', async () => {
     const user = await ledger.createUser(88888n)
     const deposit = makeDeposit({ txhash: 'TXHASHRESOLVEME002' })
     await insertUnmatched(pool, deposit, 61)

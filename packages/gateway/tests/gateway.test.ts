@@ -72,7 +72,7 @@ async function playToFinish(
   const cleanup1 = drivePlayer(ws1, userId1)
 
   // Kick off the game by sending a resume to both players so they get a fresh state
-  // with actingUserId set — the drivePlayer handlers will then respond
+  // with actingUserId set: the drivePlayer handlers will then respond
   try { ws0.send(JSON.stringify({ type: 'resume', tableId })) } catch { /* ok */ }
   try { ws1.send(JSON.stringify({ type: 'resume', tableId })) } catch { /* ok */ }
 
@@ -271,7 +271,7 @@ describe('Gateway', () => {
     ws.close()
   })
 
-  it('forged userId in action body is ignored — socket acts as itself', async () => {
+  it('forged userId in action body is ignored: socket acts as itself', async () => {
     const { tableId, user0, user1 } = await createRoomWithUsers(gateway)
 
     const { ws: ws0 } = await connect(gatewayUrl, user0.token)
@@ -298,7 +298,7 @@ describe('Gateway', () => {
       tableId,
       seq: room.getSeq(), // use correct seq so the action isn't rejected as stale
       action: 'fold',
-      // extra userId field — zod ActionMsg schema doesn't have userId, so it'll be stripped
+      // extra userId field: zod ActionMsg schema doesn't have userId, so it'll be stripped
     }))
 
     const stateMsg = await statePromise
@@ -463,7 +463,7 @@ describe('Gateway', () => {
     const stateMsg = await statePromise
     expect(stateMsg.type).toBe('state')
 
-    // The game should have advanced — the other player should now be acting or the hand ended
+    // The game should have advanced: the other player should now be acting or the hand ended
     const newState = (room as any).state
     // The acting user changed or game finished
     const gameAdvanced =
@@ -496,7 +496,7 @@ describe('Gateway', () => {
     if (state.actingUserId === user1.user.id) {
       const statePromise = waitForMsg(ws1, 'state', 2000)
       ws1.send(JSON.stringify({ type: 'action', tableId, seq: room.getSeq(), action: 'check' }))
-      // Either a state or rejected is fine — room is still alive
+      // Either a state or rejected is fine: room is still alive
       const msg = await statePromise.catch(() => null)
       // Room should still be operational (no crash)
       expect(gateway.getRoom(tableId)).toBeDefined()
@@ -727,10 +727,10 @@ describe('Gateway', () => {
     await Promise.all([ready0, ready1])
 
     // Drive game to completion across ≥2 hands:
-    //   Hand 1 — first player to act folds, keeping both players alive.
+    //   Hand 1: first player to act folds, keeping both players alive.
     //             This exercises the cross-hand aliasing path: a card from
     //             hand 1 may legitimately reappear in hand 2 for the other player.
-    //   Hand 2+ — go all-in to finish the game.
+    //   Hand 2+: go all-in to finish the game.
     function drivePlayer(ws: WebSocket, userId: string) {
       const handler = (raw: Buffer | string) => {
         try {
@@ -771,7 +771,7 @@ describe('Gateway', () => {
     //   1. Parse all event frames from each player's stream.
     //   2. Split into per-hand windows at each hand_start event.
     //   3. Within each window, extract this player's hole cards from their own
-    //      cards_dealt event (payload.cards — present only when the event is
+    //      cards_dealt event (payload.cards: present only when the event is
     //      addressed to this player; other players receive {cardCount} instead).
     //   4. Assert those cards do not appear anywhere in the other player's
     //      frames for that same hand window.

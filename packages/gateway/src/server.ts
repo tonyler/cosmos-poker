@@ -84,13 +84,13 @@ const sngService = {
     for (const { user_id: userId, payout_uatom } of placements) {
       const toAddress = addresses.get(userId)
       if (!toAddress) {
-        log.warn({ sngId, userId }, 'No sender_address for auto-payout — winner must claim manually')
+        log.warn({ sngId, userId }, 'No sender_address for auto-payout: winner must claim manually')
         continue
       }
       try {
         const payoutAmount = BigInt(payout_uatom)
         if (payoutAmount > MAX_AUTO_PAYOUT_UATOM) {
-          log.warn({ sngId, userId, amountUatom: payout_uatom }, 'Auto-payout exceeds cap — manual review needed')
+          log.warn({ sngId, userId, amountUatom: payout_uatom }, 'Auto-payout exceeds cap: manual review needed')
           continue
         }
         await requestWithdrawal(pool, userId, payoutAmount, toAddress, {
@@ -101,7 +101,7 @@ const sngService = {
         })
         log.info({ sngId, userId, toAddress, amountUatom: payout_uatom }, 'Auto-payout queued')
       } catch (err) {
-        log.error({ err, sngId, userId }, 'Auto-payout request failed — manual review needed')
+        log.error({ err, sngId, userId }, 'Auto-payout request failed: manual review needed')
       }
     }
   },
@@ -140,7 +140,7 @@ syncing.unref()
 // Only reachable from localhost; NOT exposed to clients.
 
 const mgmt = http.createServer(async (req, res) => {
-  // Verify shared secret (always required — startup check guarantees MGMT_SECRET is set)
+  // Verify shared secret (always required: startup check guarantees MGMT_SECRET is set)
   const auth = req.headers['authorization'] ?? ''
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : ''
   if (!token || token.length !== MGMT_SECRET.length || !timingSafeEqual(Buffer.from(token), Buffer.from(MGMT_SECRET))) {

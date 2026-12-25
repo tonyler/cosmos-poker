@@ -62,7 +62,7 @@ let _pool: pg.Pool | undefined
 setAlertStore(() => _pool)
 
 function pool(): pg.Pool {
-  if (!_pool) throw new Error('Ledger not initialized — call init() first')
+  if (!_pool) throw new Error('Ledger not initialized: call init() first')
   return _pool
 }
 
@@ -139,7 +139,7 @@ export async function getHouseUserId(db: { query: PoolClient['query'] } = pool()
   const { rows } = await db.query<{ id: string }>(
     'SELECT id FROM users WHERE telegram_id = 0',
   )
-  if (!rows[0]) throw new Error('House account not found — run migrations')
+  if (!rows[0]) throw new Error('House account not found: run migrations')
   _houseUserId = rows[0].id
   return _houseUserId
 }

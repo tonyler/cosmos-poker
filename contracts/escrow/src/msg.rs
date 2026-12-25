@@ -25,7 +25,7 @@ pub enum ExecuteMsg {
     SettleGame {
         game_id: String,
         payouts: Vec<PayoutEntry>,
-        /// The actual shuffle seed — anyone can verify sha256(seed_reveal) == seed_hash.
+        /// The actual shuffle seed: anyone can verify sha256(seed_reveal) == seed_hash.
         seed_reveal: String,
     },
     /// Operator cancels an open game. Players can claim refunds.

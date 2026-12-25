@@ -188,7 +188,7 @@ function renderHistory(data, filter) {
 
     const playersHtml = players.length === 0 ? '<div class="muted" style="font-size:12px">No wallet players</div>' :
       players.map(p => {
-        const placeLabel = p.place ? `#${p.place}` : '—'
+        const placeLabel = p.place ? `#${p.place}` : '-'
         const placeClass = p.place === 1 ? 'place-1' : p.place === 2 ? 'place-2' : ''
         const walletShort = p.wallet ? p.wallet.slice(0, 8) + '…' + p.wallet.slice(-4) : ''
         const payoutHtml = p.payout && BigInt(p.payout) > 0n ? `<span class="hplayer-payout">${atom(p.payout)}</span>` : ''

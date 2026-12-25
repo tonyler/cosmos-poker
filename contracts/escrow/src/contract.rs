@@ -138,7 +138,7 @@ fn exec_join_game(
         return Err(ContractError::AlreadyJoined);
     }
 
-    // Verify exact funds — single denom, exact amount
+    // Verify exact funds: single denom, exact amount
     let expected = Coin { denom: config.denom.clone(), amount: game.buy_in };
     let sent = info.funds.iter().find(|c| c.denom == config.denom);
     match sent {
@@ -206,7 +206,7 @@ fn exec_settle_game(
         });
     }
 
-    // Validate and deduplicate payout addresses — must be actual players
+    // Validate and deduplicate payout addresses: must be actual players
     let mut validated: Vec<(Addr, Uint128)> = Vec::with_capacity(payouts.len());
     let mut seen_addrs: Vec<Addr> = Vec::with_capacity(payouts.len());
     for entry in &payouts {
