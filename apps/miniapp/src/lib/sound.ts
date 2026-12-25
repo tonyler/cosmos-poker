@@ -24,7 +24,6 @@ const TONES = {
   ready: [[523, 0, .1], [698, .12, .16]],
   finish: [[392, 0, .12], [523, .14, .22]],
   rejected: [[220, 0, .12]],
-  bonk: [[190, 0, .09], [118, .05, .14]],
 } as const
 
 export type Sound = keyof typeof CLIPS | keyof typeof TONES

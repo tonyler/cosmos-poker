@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react'
 import type { ActionType, ClientView, LegalAction, WsStatus } from '../../types.js'
-import type { Push } from './three/push.js'
 import './table3d.css'
 
 interface ActionBarProps {
@@ -11,11 +10,9 @@ interface ActionBarProps {
   onBack?: () => void
   seq: number
   actionResultVersion?: number
-  /** Chips pushed on the table: opens the confirmation for that action. */
-  pushed?: (Push & { id: number }) | null
   /** What the open confirmation would send, so the table can show the chips. */
   onPreview?: (preview: { action: ActionType; amount: number } | null) => void
-  /** The player confirmed a sized or pushed action and it went out. */
+  /** The player confirmed a sized action and it went out. */
   onCommit?: () => void
 }
 
@@ -42,7 +39,7 @@ function buildPresets(min: number, max: number, potTotal: number): Preset[] {
   return out
 }
 
-export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, seq, actionResultVersion = 0, pushed = null, onPreview, onCommit }: ActionBarProps) {
+export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, seq, actionResultVersion = 0, onPreview, onCommit }: ActionBarProps) {
   const [expandedAction, setExpandedAction] = useState<ActionType | null>(null)
   const [amount, setAmount] = useState(0)
   const [raw, setRaw] = useState<string | null>(null)
@@ -63,15 +60,6 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
     if (!sent) setPending(false)
     return sent
   }
-
-  useEffect(() => {
-    if (!pushed || pending || view.actingUserId !== view.myUserId) return
-    setExpandedAction(pushed.action)
-    setAmount(pushed.amount)
-    setRaw(null)
-    // Only a new push opens the row, not a new state.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pushed?.id])
 
   const open = !pending && view.actingUserId === view.myUserId && wsStatus === 'connected' && expandedAction
     ? view.legalActions.find((a) => a.action === expandedAction)

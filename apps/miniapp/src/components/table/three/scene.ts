@@ -8,7 +8,7 @@ import type { Card } from '../../../types.js'
 import { cardParts } from '../../ui/Card.js'
 import { MS } from '../../../lib/motion.js'
 import type { Cue } from '../director.js'
-import { chipBreakdown, type ChipColor } from './push.js'
+import { chipBreakdown, type ChipColor } from './chips.js'
 import { createCatKit, type Cat, type Mood } from './cat.js'
 import { createBursts } from './fx.js'
 
@@ -69,8 +69,6 @@ export interface Anchors {
 
 interface Events {
   onAnchors: (anchors: Anchors) => void
-  onBonk: (userId: string, at: Screen) => void
-  onSound: (sound: 'land' | 'bonk' | 'fidget') => void
   onLost: () => void
 }
 
@@ -81,6 +79,10 @@ const CARD_W = 0.76
 const CARD_H = 1.07
 // How far a winning board card rises.
 const LIFT = 0.28
+// Board cards lean towards you. They stand high enough that the near edge,
+// and the halo under a winner, stay above the felt.
+const TILT = 0.34
+const BOARD_Y = 0.24
 const CHIP_R = 0.2
 const CHIP_H = 0.058
 const SUITS = { s: '♠', h: '♥', d: '♦', c: '♣' } as const
@@ -289,7 +291,7 @@ export function createTableScene(host: HTMLElement, options: { still: boolean } 
   // ── Spots ────────────────────────────────────────────────────────────────
   // Nearer than the middle: the far bets and the pot need the room behind it.
   const boardZ = () => 0.08 * size.rz
-  const boardSpot = (i: number) => v((i - 2) * (CARD_W + 0.085), 0.14, boardZ())
+  const boardSpot = (i: number) => v((i - 2) * (CARD_W + 0.085), BOARD_Y, boardZ())
   const potSpot = () => v(0, 0, boardZ() - CARD_H / 2 - 0.72)
   const deckSpot = () => v(-size.rx * 0.6, 0, boardZ() - CARD_H - 0.45)
   const myBetSpot = () => v(0, 0, boardZ() + CARD_H / 2 + (size.rz - CARD_H) * 0.3)
@@ -412,7 +414,7 @@ export function createTableScene(host: HTMLElement, options: { still: boolean } 
   const bets = new Map<string, THREE.Group>()
   let model: SceneModel | null = null
   const bursts = createBursts(scene, (duration, step, delay, done) => tween(duration, step, delay, done), options.still)
-  const GOLD = 0xc98212, RED = 0xc8384c
+  const RED = 0xc8384c
   let layout: Layout | null = null
   let board: THREE.Group[] = []
   let boardKeys: string[] = []
@@ -420,7 +422,6 @@ export function createTableScene(host: HTMLElement, options: { still: boolean } 
   let myStack: THREE.Group | null = null
   let staged: THREE.Group | null = null
   let committed: THREE.Group | null = null
-  let ghost: THREE.Group | null = null
   const stagedRing = new THREE.Mesh(own(new THREE.TorusGeometry(0.55, 0.035, 8, 40)), gilt)
   stagedRing.rotation.x = Math.PI / 2
   stagedRing.visible = false
@@ -448,10 +449,16 @@ export function createTableScene(host: HTMLElement, options: { still: boolean } 
       spots[s.id] = project(betSpot(i, count))
     })
     spots[model.meId] = project(myBetSpot())
-    const corners = [-1, 1].flatMap((side) => [-1, 1].map((edge) => project(boardSpot(edge < 0 ? 0 : 4).add(v((edge * CARD_W) / 2, 0, (side * CARD_H) / 2)))))
+    // The outer corners of the leaning row, halo included: end -1 is the far edge, 1 the near one.
+    const corner = (side: -1 | 1, end: -1 | 1, lift = 0) => {
+      const half = (CARD_H / 2) * 1.08
+      const at = boardSpot(side < 0 ? 0 : 4)
+      return project(at.add(v(side * (CARD_W / 2) * 1.11, lift - end * half * Math.sin(TILT), end * half * Math.cos(TILT))))
+    }
+    const corners = [corner(-1, -1), corner(-1, 1), corner(1, -1), corner(1, 1)]
     const xs = corners.map((c) => c.x)
     // The top counts a raised card too, so labels above the board never touch one.
-    const raised = [0, 4].map((i) => project(boardSpot(i).add(v(0, LIFT, -CARD_H / 2))))
+    const raised = [corner(-1, -1, LIFT), corner(1, -1, LIFT)]
     const ys = [...corners, ...raised].map((c) => c.y)
     const board = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) }
     const chipR: Anchors['chipR'] = {}
@@ -659,7 +666,7 @@ export function createTableScene(host: HTMLElement, options: { still: boolean } 
     for (let i = board.length; i < next.board.length; i++) {
       const card = boardCard(next.board[i]!)
       card.position.copy(boardSpot(i))
-      card.rotation.x = 0.34
+      card.rotation.x = TILT
       board[i] = card
       scene.add(card)
       const flip = cue?.board[i]
@@ -672,7 +679,7 @@ export function createTableScene(host: HTMLElement, options: { still: boolean } 
           card.position.lerpVectors(deckSpot().setY(0.2), to, easeOut(k))
           card.position.y += Math.sin(Math.PI * k) * 0.45
           card.rotation.z = Math.PI
-          card.rotation.x = 0.34 * k
+          card.rotation.x = TILT * k
         }, lands)
         tween(MS.flip, (k) => {
           card.rotation.z = Math.PI * (1 - easeInOut(k))
@@ -681,6 +688,11 @@ export function createTableScene(host: HTMLElement, options: { still: boolean } 
       }
     }
     boardKeys = keys
+    // A dealt card leans above its empty place, so the place goes once the card is there.
+    outlines.forEach((m, i) => {
+      if (!board[i]) m.visible = true
+      else after(cue?.board[i] ?? 0, () => { m.visible = !board[i] })
+    })
 
     // The winning five lift; the rest fade back.
     board.forEach((card, i) => {
@@ -721,7 +733,7 @@ export function createTableScene(host: HTMLElement, options: { still: boolean } 
     for (const f of cue?.flights ?? []) {
       if (f.kind !== 'chips') continue
       const mine = f.from.at === 'seat' && f.from.userId === next.meId
-      // My pushed chips are already on the felt.
+      // My confirmed chips are already on the felt.
       if (mine && committed) continue
       const allin = f.from.at === 'seat' && (next.seats.find((s) => s.id === (f.from as { userId: string }).userId)?.allin ?? false)
       const award = f.from.at === 'pot'
@@ -771,84 +783,6 @@ export function createTableScene(host: HTMLElement, options: { still: boolean } 
       anchors()
       kick()
     },
-    /** The handful under the finger while dragging. */
-    drag(screen: Screen | null, amount = 0) {
-      if (dead || !model || !layout) return
-      if (!screen) { clear(ghost); ghost = null; kick(); return }
-      if (ghost?.userData.amount !== amount) {
-        clear(ghost)
-        ghost = pile(amount, model.bigBlind)
-        scene.add(ghost)
-      }
-      ghost.position.copy(onPlane(screen, 0.35))
-      kick()
-    },
-    /** Throw the chips to the betting spot. A hard throw may bonk someone on the way. */
-    throwChips(amount: number, from: Screen, power: number) {
-      if (dead || !model || !layout) return
-      clear(ghost); ghost = null
-      clear(staged)
-      const start = onPlane(from, 0.35)
-      const end = myBetSpot()
-      const group = pile(amount, model.bigBlind)
-      staged = group
-      group.position.copy(end)
-      scene.add(group)
-      stagedRing.position.copy(end).setY(0.02)
-      stagedRing.visible = false
-
-      let victim: { id: string; cat: Cat; x: number } | null = null
-      if (power > 0.62 && !options.still) {
-        for (const s of model.seats) {
-          if (s.folded || s.out) continue
-          const cat = cats.get(s.id)!
-          const x = Math.abs(project(cat.home.clone().setY(1)).x - from.x)
-          if (!victim || x < victim.x) victim = { id: s.id, cat, x }
-        }
-      }
-      const columns = group.children.map((chip) => chip.position.clone())
-      group.children.forEach((chip, i) => {
-        const rest = columns[i]!
-        const origin = start.clone().sub(end).add(v(Math.sin(i * 9) * 0.1, i * 0.04, 0))
-        const settle = () => {
-          chip.position.copy(rest)
-          chip.rotation.x = 0
-          if (i === group.children.length - 1 && staged === group) {
-            stagedRing.visible = true
-            bursts.sparks(end.clone().setY(0.12), 0, power > 0.3 ? 12 : 6, 0.8)
-            bursts.shockwave(end, GOLD, 0, 0.5 + power)
-            options.onSound('land')
-          }
-        }
-        if (options.still) { settle(); return }
-        chip.position.copy(origin)
-        const delay = i * (power > 0.3 ? 32 : 14)
-        if (victim) {
-          const head = victim.cat.home.clone().setY(1.05).sub(end).add(v(Math.sin(i * 3) * 0.2, Math.cos(i * 5) * 0.12, 0.3))
-          const bounce = v(rest.x + Math.sin(i * 2.3) * 0.7, rest.y, rest.z - 0.9 - (i % 3) * 0.22)
-          const { id, cat } = victim
-          hop(chip, head, 1.2, 380, delay, () => {
-            if (i === 0) {
-              cat.bonk(performance.now())
-              bursts.sparks(cat.home.clone().multiplyScalar(0.95).setY(1.45), 0, 14, 1.4)
-              options.onSound('bonk')
-              options.onBonk(id, project(cat.home.clone().setY(1.3)))
-            }
-            // Off the head, onto the felt, two little skips home.
-            hop(chip, bounce, 0.7, 330, 0, () => {
-              hop(chip, rest, 0.42, 300, 0, () => hop(chip, rest.clone(), 0.12, 160, 0, settle), (k) => k)
-            }, (k) => k)
-          }, (k) => k)
-          tween(1100, (k) => { chip.rotation.x = k * Math.PI * 6 }, delay)
-        } else if (power > 0.3) {
-          hop(chip, rest, 0.6 + power * 2.2, 420 + power * 240, delay, () => hop(chip, rest.clone(), 0.2 * power, 200, 0, settle), (k) => k)
-          tween(420 + power * 240, (k) => { chip.rotation.x = k * Math.PI * (2 + Math.round(power * 2) * 2) }, delay)
-        } else {
-          hop(chip, rest, 0, 460, delay, settle, easeOut)
-        }
-      })
-      kick()
-    },
     /** Show the chips waiting for a yes (or take them back with 0). */
     stage(amount: number) {
       if (dead || !model) return
@@ -883,15 +817,6 @@ export function createTableScene(host: HTMLElement, options: { still: boolean } 
       clear(committed)
       committed = null
       kick()
-    },
-    fidget() {
-      if (!myStack || options.still) return
-      options.onSound('fidget')
-      myStack.children.forEach((chip, i) => {
-        const home = chip.position.clone()
-        hop(chip, home, 0.12 + (i % 6) * 0.05, 300, (i % 6) * 36, () => chip.position.copy(home))
-        tween(300, (k) => { chip.rotation.y = i * 1.7 + k * Math.PI }, (i % 6) * 36)
-      })
     },
     dispose() {
       dead = true

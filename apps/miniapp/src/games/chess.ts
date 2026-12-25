@@ -1,5 +1,6 @@
 import { lazy } from 'react'
 import { ChessLobby } from '../components/chess/ChessLobby.js'
+import { ChessWaiting } from '../screens/ChessWaiting.js'
 import type { GameModule } from './types.js'
 
 export const chess: GameModule = {
@@ -12,7 +13,7 @@ export const chess: GameModule = {
   Lobby: ChessLobby,
   view: 'chess',
   screens: {
-    'chess-waiting': lazy(() => import('../screens/ChessWaiting.js').then(m => ({ default: m.ChessWaiting }))),
+    'chess-waiting': ChessWaiting,
     chess: lazy(() => import('../screens/ChessScreen.js').then(m => ({ default: m.ChessScreen }))),
     'chess-result': lazy(() => import('../screens/ChessResult.js').then(m => ({ default: m.ChessResult }))),
   },

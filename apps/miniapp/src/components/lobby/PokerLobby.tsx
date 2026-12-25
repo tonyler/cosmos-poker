@@ -3,6 +3,7 @@ import { useStore } from '../../store/index.js'
 import { api } from '../../lib/api.js'
 import { formatAtom } from '../../lib/atoms.js'
 import { getCoinDenom } from '../../lib/network.js'
+import { pokerSound } from '../../lib/sound.js'
 import { PayingRow, PickRow, Row, Tile } from '../../lounge/ui.js'
 import { Icon } from '../../lounge/icons.js'
 import { TableCreateForm } from './TableCreateForm.js'
@@ -176,6 +177,14 @@ export function PokerLobby({ paidOpen }: { paidOpen: boolean }) {
   // Same as chess: an action that needs a wallet opens the sign-in screen.
   const requireAuth = () => { if (!token) { setScreen('connect'); return false }; return true }
   const open = (sngId: string) => setScreen('waiting', { sngId })
+  /** After joining: straight to the felt if play has begun, and never back from it. */
+  const sit = (sngId: string, running: boolean) => {
+    const now = useStore.getState()
+    if (now.screen === 'table' && now.tableId === sngId) return
+    if (!running) return open(sngId)
+    pokerSound.play('ready', 'table')
+    setScreen('table', { sngId, tableId: sngId })
+  }
   /** After a table action: the list and the player's seat may both have changed. */
   const refreshAll = () => {
     if (token) api.me(token).then(setMe).catch(() => {})
@@ -186,9 +195,9 @@ export function PokerLobby({ paidOpen }: { paidOpen: boolean }) {
     if (!requireAuth()) return
     void run(async () => {
       try {
-        await api.register(token!, sng.id)
+        const { started } = await api.register(token!, sng.id)
         await refreshAll()
-        open(sng.id)
+        sit(sng.id, started === true)
       } catch (error) {
         void refreshAll()
         throw error
@@ -205,7 +214,7 @@ export function PokerLobby({ paidOpen }: { paidOpen: boolean }) {
     if (!requireAuth()) return
     void run(async () => {
       const result = await api.createSng(token!, buyInAtom, addBots, maxPlayers)
-      open(result.id)
+      sit(result.id, result.status === 'running')
     }, "Couldn't create table", Number(buyInAtom) > 0 ? 'new' : null)
   }
 

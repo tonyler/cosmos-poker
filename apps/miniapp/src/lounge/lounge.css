@@ -341,6 +341,10 @@ label.lg-row:hover { filter: brightness(1.1); }
 /* Never fully hidden: a row can be read and tapped from its first frame. */
 @keyframes lg-rise { from { opacity: 0.7; translate: 0 8px; } }
 
+/* A new screen: nothing waits on this, and it is readable from its first frame. */
+.lg-screen { height: 100%; animation: lg-rise 0.16s cubic-bezier(0.22, 1, 0.36, 1); }
+.lg-retry { width: 100%; max-width: 380px; text-align: left; }
+
 /* A table: a little round felt with its seats around it. */
 .lg-mini { width: 48px; height: 48px; display: block; }
 .lg-mini .lg-felt { fill: #12825c; stroke: #0a4a35; stroke-width: 2; }
@@ -730,6 +734,7 @@ label.lg-row:hover { filter: brightness(1.1); }
   .lg-row-end i,
   .lg-switch i::before { transition: none; }
   .lg-row--main::after,
+  .lg-screen,
   .lg-col > .lg-panel > *,
   .lg-list > li,
   .lg-body .lg-lines li,

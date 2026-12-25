@@ -1,5 +1,4 @@
 import { type ComponentType, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
 import { useStore } from './store/index.js'
 import { api } from './lib/api.js'
 import { chessApi } from './lib/chessApi.js'
@@ -12,6 +11,7 @@ import { ProfileSettings } from './screens/ProfileSettings.js'
 import { savedSession } from './lib/keplr.js'
 import { Ambient } from './lounge/Ambient.js'
 import { LoungeStage } from './lounge/LoungeStage.js'
+import { ScreenBoundary, ScreenLoading } from './lounge/ScreenBoundary.js'
 // Dev fixtures loaded dynamically so they're tree-shaken from production builds.
 // The promise resolves before first render because the IS_DEV useEffect awaits it.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -32,14 +32,6 @@ const AUDIO_GESTURES = ['pointerup', 'touchend', 'click', 'keydown'] as const
 const GAME_LOUNGE = Object.assign({}, ...GAMES.map((game) => game.loungeScreens)) as GameModule['loungeScreens']
 const LOUNGE_SCREENS = new Set<string>(['connect', 'lobby', 'settings', ...Object.keys(GAME_LOUNGE)])
 const GAME_SCREENS = GAMES.flatMap((game) => Object.entries(game.screens) as [string, ComponentType][])
-
-// Quick crossfade: the next screen is usable almost at once.
-const screenVariants = {
-  enter: { opacity: 0.6, y: 8 },
-  center: { opacity: 1, y: 0 },
-  exit: { opacity: 0, transition: { duration: 0.07 } },
-}
-const screenTransition = { duration: 0.16, ease: [0.22, 1, 0.36, 1] }
 
 export function App() {
   useEffect(() => {
@@ -297,18 +289,10 @@ export function App() {
         </div>
       )}
 
-      {/* Screen content */}
+      {/* Screen content. The next screen mounts at once: it never waits for the old one to leave. */}
       <div style={{ flex: 1, overflow: 'auto', position: 'relative', zIndex: 1 }}>
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={screen}
-            variants={screenVariants}
-            initial="enter"
-            animate="center"
-            exit="exit"
-            transition={screenTransition}
-            style={{ height: '100%' }}
-          >
+        <div key={screen} className="lg-screen">
+          <ScreenBoundary>
             {screen === 'connect' && (
               <Connect onSignedIn={(tok) => {
                 void enter(tok, linkedGame.current).catch((err) => {
@@ -318,12 +302,12 @@ export function App() {
             )}
             {screen === 'lobby' && <Lobby />}
             {screen === 'settings' && <ProfileSettings />}
-            <Suspense fallback={<div style={{ height: '100%', background: 'transparent' }} />}>
+            <Suspense fallback={<ScreenLoading />}>
               {screen === 'history' && <Wallet />}
               {GAME_SCREENS.map(([id, GameScreen]) => screen === id && <GameScreen key={id} />)}
             </Suspense>
-          </motion.div>
-        </AnimatePresence>
+          </ScreenBoundary>
+        </div>
       </div>
 
       <Toast />

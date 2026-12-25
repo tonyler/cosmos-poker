@@ -78,6 +78,51 @@ it('creates a free table and opens its waiting room', async () => {
   expect(useStore.getState().sngId).toBe('mine')
 })
 
+const createTable = async () => {
+  render(<Lobby />)
+  await screen.findByText('No open tables')
+  fireEvent.click(screen.getByRole('button', { name: /New table/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Create table' }))
+}
+
+it('goes straight to the table when the new game is already running', async () => {
+  vi.mocked(api.sngs).mockResolvedValue([])
+  vi.mocked(api.createSng).mockResolvedValue({ ...free, id: 'bots', status: 'running' })
+  const seen: string[] = []
+  const stop = useStore.subscribe((s) => seen.push(s.screen))
+  await createTable()
+
+  await waitFor(() => expect(useStore.getState().screen).toBe('table'))
+  stop()
+  expect(useStore.getState().tableId).toBe('bots')
+  expect(seen).not.toContain('waiting')
+})
+
+it('never pulls a seated player back to the waiting room', async () => {
+  vi.mocked(api.sngs).mockResolvedValue([])
+  let answer: (sng: SngInfo) => void = () => {}
+  vi.mocked(api.createSng).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+  await createTable()
+
+  // The app's poll seats the player before the create request answers.
+  useStore.getState().setScreen('table', { sngId: 'mine', tableId: 'mine' })
+  answer({ ...free, id: 'mine' })
+  await waitFor(() => expect(useStore.getState().paying).toBe(false))
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(useStore.getState().screen).toBe('table')
+})
+
+it('goes straight to the table when joining starts the game', async () => {
+  vi.mocked(api.sngs).mockResolvedValue([free])
+  vi.mocked(api.register).mockResolvedValue({ started: true })
+  render(<Lobby />)
+
+  fireEvent.click(await screen.findByRole('button', { name: /Join/ }))
+
+  await waitFor(() => expect(useStore.getState().screen).toBe('table'))
+  expect(useStore.getState().tableId).toBe('free')
+})
+
 it('sends a signed-out player to the sign-in screen instead of joining', async () => {
   useStore.setState({ token: null, me: null })
   vi.mocked(api.sngs).mockResolvedValue([free])

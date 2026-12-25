@@ -12,8 +12,7 @@ import { FlippingCard } from '../ui/FlippingCard.js'
 import { pokerSound } from '../../lib/sound.js'
 import { MS } from '../../lib/motion.js'
 import type { Cue } from './director.js'
-import { amountFromDrag, pushRange, snapPush, throwPower, type Push } from './three/push.js'
-import type { Anchors, createTableScene, SceneModel, Screen } from './three/scene.js'
+import type { Anchors, createTableScene, SceneModel } from './three/scene.js'
 import './table3d.css'
 
 // Height kept for the action rows; short screens use slimmer rows.
@@ -98,8 +97,6 @@ function badgeOf(player: ClientPlayerView, acting: boolean): { text: string; ton
   return { text: names[player.lastAction.type], tone: tones[player.lastAction.type] }
 }
 
-interface Drag { pointer: number; startY: number; x: number; y: number; samples: { x: number; y: number; t: number }[]; push: Push | null }
-
 export function FirstPerson(props: FirstPersonProps) {
   const { view, cue, players, nameMap, winnerIds, hideActions, seq, actionResultVersion } = props
   const root = useRef<HTMLDivElement>(null)
@@ -109,19 +106,12 @@ export function FirstPerson(props: FirstPersonProps) {
   const [ready, setReady] = useState(0)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [anchors, setAnchors] = useState<Anchors | null>(null)
-  const [bonk, setBonk] = useState<{ id: number; userId: string; at: Screen } | null>(null)
-  const [pushed, setPushed] = useState<(Push & { id: number }) | null>(null)
-  const [dragging, setDragging] = useState<{ x: number; y: number; push: Push | null } | null>(null)
   const [peek, setPeek] = useState(false)
-  const drag = useRef<Drag | null>(null)
-  const pushes = useRef(0)
   const fail = useRef(props.onFail)
   fail.current = props.onFail
 
   const me = players.find((p) => p.userId === view.myUserId)
   const opponents = opponentsOf(players, view.myUserId)
-  const myTurn = view.actingUserId === view.myUserId && props.wsStatus === 'connected' && me?.status === 'active' && !view.sittingOut && !hideActions
-  const range = myTurn ? pushRange(view.legalActions) : null
   const hand = `${view.sngId}:${view.handNumber}`
 
   // ── Layout ───────────────────────────────────────────────────────────────
@@ -155,26 +145,17 @@ export function FirstPerson(props: FirstPersonProps) {
   // ── Scene ────────────────────────────────────────────────────────────────
   useEffect(() => {
     let cancelled = false
-    let bonkTimer: ReturnType<typeof setTimeout>
-    let count = 0
     void import('./three/scene.js').then(({ createTableScene }) => {
       if (cancelled || !host.current) return
       scene.current = createTableScene(host.current, {
         still,
         onAnchors: setAnchors,
         onLost: () => fail.current(),
-        onSound: (sound) => { pokerSound.play(sound === 'bonk' ? 'bonk' : sound === 'land' ? 'call' : 'blinds', 'table') },
-        onBonk: (userId, at) => {
-          setBonk({ id: ++count, userId, at })
-          clearTimeout(bonkTimer)
-          bonkTimer = setTimeout(() => setBonk(null), 900)
-        },
       })
       setReady((n) => n + 1)
     }).catch(() => fail.current())
     return () => {
       cancelled = true
-      clearTimeout(bonkTimer)
       scene.current?.dispose()
       scene.current = null
     }
@@ -197,7 +178,8 @@ export function FirstPerson(props: FirstPersonProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, view, players, cue])
 
-  // ── My push ──────────────────────────────────────────────────────────────
+  // ── My bet ───────────────────────────────────────────────────────────────
+  // The chips an open amount row would send wait on the felt.
   const previewed = useRef(false)
   const onPreview = useCallback((preview: { action: ActionType; amount: number } | null) => {
     if (preview) scene.current?.stage(preview.amount)
@@ -206,62 +188,9 @@ export function FirstPerson(props: FirstPersonProps) {
   }, [])
   const onCommit = useCallback(() => { previewed.current = false; scene.current?.commit() }, [])
   useEffect(() => { scene.current?.release() }, [actionResultVersion])
-  useEffect(() => { setPushed(null); setPeek(false) }, [view.actingUserId, hand])
-
-  const local = (event: React.PointerEvent) => {
-    const box = root.current!.getBoundingClientRect()
-    return { x: event.clientX - box.left, y: event.clientY - box.top }
-  }
-  const down = (event: React.PointerEvent) => {
-    void pokerSound.unlock()
-    const point = local(event)
-    event.currentTarget.setPointerCapture?.(event.pointerId)
-    drag.current = { pointer: event.pointerId, startY: point.y, ...point, samples: [{ ...point, t: event.timeStamp }], push: null }
-  }
-  const move = (event: React.PointerEvent) => {
-    const current = drag.current
-    if (!current || current.pointer !== event.pointerId) return
-    const point = local(event)
-    current.x = point.x
-    current.y = point.y
-    current.samples = [...current.samples.slice(-12), { ...point, t: event.timeStamp }]
-    if (!range) return
-    const distance = current.startY - point.y
-    if (distance < 18) {
-      current.push = null
-      setDragging(null)
-      scene.current?.drag(null)
-      return
-    }
-    const travel = Math.max(160, height * 0.4)
-    const chips = amountFromDrag((distance - 18) / (travel - 18), range.low, range.high, view.blindLevel.smallBlind)
-    current.push = snapPush(view.legalActions, chips)
-    setDragging({ ...point, push: current.push })
-    if (current.push) scene.current?.drag(point, current.push.amount)
-  }
-  const up = (event: React.PointerEvent) => {
-    const current = drag.current
-    if (!current || current.pointer !== event.pointerId) return
-    drag.current = null
-    setDragging(null)
-    if (!current.push || !range) {
-      scene.current?.drag(null)
-      if (Math.abs(current.startY - current.y) < 18) scene.current?.fidget()
-      return
-    }
-    const samples = [...current.samples, { ...local(event), t: event.timeStamp }]
-    scene.current?.throwChips(current.push.amount, local(event), throwPower(samples))
-    previewed.current = true
-    setPushed({ ...current.push, id: ++pushes.current })
-  }
-  const abort = () => {
-    drag.current = null
-    setDragging(null)
-    scene.current?.drag(null)
-  }
+  useEffect(() => { setPeek(false) }, [view.actingUserId, hand])
 
   // ── Drawing ──────────────────────────────────────────────────────────────
-  const clampX = (x: number) => Math.min(width - seat.edge, Math.max(seat.edge, x))
   const awarded = view.roundAwards?.reduce((sum, a) => sum + a.amount, 0) ?? 0
   const potTotal = awarded || view.potTotal
   const revealedOf = (userId: string) => view.revealedHands?.find((h) => h.userId === userId)
@@ -330,8 +259,7 @@ export function FirstPerson(props: FirstPersonProps) {
       const from = s.chin || s.covers ? (s.covers ? board.bottom + 8 : s.top) : s.top - s.height
       taken.push({ l: s.x - s.half, r: s.x + s.half, t: from, b: from + s.height })
     }
-    // The push arrow and my own stack.
-    taken.push(compact ? { l: stack.x - 61, r: stack.x - 27, t: stack.y - 38, b: stack.y + 4 } : { l: stack.x - 17, r: stack.x + 17, t: stack.y - 93, b: stack.y - 52 })
+    // My own stack.
     taken.push({ l: stack.x - 40, r: stack.x + 40, t: stack.y - 30, b: stack.y + 28 })
     const bettors = players.filter((p) => p.currentBet > 0 && anchors.bets[p.userId])
     const piles = bettors.map((p) => {
@@ -428,33 +356,14 @@ export function FirstPerson(props: FirstPersonProps) {
         </span>
       ))}
 
-      {bonk && <span key={bonk.id} className="t3-bonk" style={{ left: clampX(bonk.at.x), top: Math.max(60, bonk.at.y) }}>BONK!</span>}
-
       {me && anchors && (
         <div className="t3-my-chips" style={{ left: stack.x, top: stack.y }}>
-          <div
-            className="t3-push"
-            data-testid="chip-push"
-            data-armed={Boolean(range)}
-            aria-label="Push chips"
-            onPointerDown={down}
-            onPointerMove={move}
-            onPointerUp={up}
-            onPointerCancel={abort}
-          />
           <span className="t3-mine" data-acting={view.actingUserId === view.myUserId}>
             {view.actingUserId === view.myUserId && <TimerRing deadline={view.actingDeadline} timeoutMs={view.turnTimeoutMs} size={24} showSeconds={false} />}
             <span data-testid="seat-stack"><AnimatedNumber value={me.stack} delayMs={cue.stack[me.userId] ?? 0} /></span>
             {me.role && <i className="t3-role" data-role={me.role}>{ROLE[me.role]}</i>}
           </span>
           {floats(me.userId)}
-        </div>
-      )}
-
-      {dragging?.push && (
-        <div className="t3-amount" data-testid="push-amount" style={{ left: clampX(dragging.x), top: Math.max(70, dragging.y - 74) }}>
-          {dragging.push.action === 'allin' || dragging.push.amount === me?.stack ? 'All in' : dragging.push.action === 'raise' ? 'Raise' : dragging.push.action === 'bet' ? 'Bet' : 'Call'}
-          <b>{dragging.push.amount.toLocaleString()}</b>
         </div>
       )}
 
@@ -497,7 +406,6 @@ export function FirstPerson(props: FirstPersonProps) {
             onBack={props.onBack}
             seq={seq}
             actionResultVersion={actionResultVersion}
-            pushed={pushed}
             onPreview={onPreview}
             onCommit={onCommit}
           />

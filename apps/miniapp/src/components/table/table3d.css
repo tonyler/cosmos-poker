@@ -233,10 +233,6 @@
 .t3[data-compact='true'] .t3-wager { padding: 0 7px; font-size: 13px; }
 .t3[data-compact='true'] .t3-pot { padding: 0 11px; font-size: 19px; }
 .t3[data-compact='true'] .t3-mine { padding: 1px 9px; font-size: 16px; }
-/* The push chevron sits closer to my chips, clear of the side bets. */
-/* On phones the chevron sits left of my stack, away from everyone's bets. */
-.t3[data-compact='true'] .t3-push[data-armed='true']::before { top: 28px; margin-left: -61px; }
-.t3[data-compact='true'] .t3-push[data-armed='true']::after { top: 42px; margin-left: -49.5px; }
 @media (max-width: 340px) {
   .t3[data-compact='true'] .t3-plate { column-gap: 2px; min-width: 52px; max-width: 66px; padding: 2px 1px 3px; }
   .t3[data-compact='true'] .t3-plate .t3-role { min-width: 12px; padding: 0 2px; }
@@ -250,45 +246,6 @@
 
 /* ── My side of the table ─────────────────────────────────────────────── */
 .t3-my-chips { position: absolute; z-index: 4; display: grid; justify-items: center; width: 0; height: 0; }
-.t3-push {
-  position: absolute;
-  left: -58px;
-  top: -66px;
-  width: 116px;
-  height: 104px;
-  border-radius: 50%;
-  touch-action: none;
-  cursor: grab;
-}
-/* A dark badge with a sun chevron: it has to read on the gold rail as well as the felt. */
-.t3-push[data-armed='true']::before, .t3-push[data-armed='true']::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  animation: t3-nudge 1.1s ease-in-out infinite;
-}
-.t3-push[data-armed='true']::before {
-  top: -20px;
-  width: 34px;
-  height: 34px;
-  margin-left: -17px;
-  border-radius: 50%;
-  background: var(--t3-ink);
-  box-shadow: 0 0 0 2px var(--t3-sun), 0 4px 12px rgba(0, 0, 0, 0.6);
-}
-.t3-push[data-armed='true']::after {
-  top: -6px;
-  width: 11px;
-  height: 11px;
-  margin-left: -5.5px;
-  border: solid var(--t3-sun);
-  border-width: 4px 0 0 4px;
-  border-radius: 2px;
-  box-sizing: border-box;
-  rotate: 45deg;
-}
-.t3-push:active { cursor: grabbing; }
-
 .t3-mine {
   position: absolute;
   top: 16px;
@@ -307,25 +264,6 @@
   white-space: nowrap;
 }
 .t3-mine[data-acting='true'] { box-shadow: 0 0 0 2px var(--t3-sun); }
-.t3-amount {
-  position: absolute;
-  z-index: 7;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  transform: translate(-50%, -50%);
-  padding: 6px 16px;
-  border-radius: 999px;
-  background: var(--t3-sun);
-  color: #2a1600;
-  box-shadow: 0 0 26px rgba(255, 194, 71, 0.55), 0 8px 24px rgba(0, 0, 0, 0.45);
-  pointer-events: none;
-  font-size: 15px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.t3-amount b { font-size: 26px; font-variant-numeric: tabular-nums; }
-
 .t3 .t3-hole {
   position: absolute;
   z-index: 5;
@@ -487,13 +425,6 @@
 }
 
 @keyframes t3-pop { from { opacity: 0; scale: 0.6; } }
-@keyframes t3-nudge { 50% { translate: 0 -7px; } }
-@keyframes t3-bonk {
-  0% { transform: translate(-50%, -50%) scale(0.3) rotate(-18deg); }
-  25% { transform: translate(-50%, -90%) scale(1.2) rotate(8deg); }
-  75% { transform: translate(-50%, -100%) scale(1) rotate(-3deg); opacity: 1; }
-  100% { transform: translate(-50%, -130%) scale(0.9); opacity: 0; }
-}
 @keyframes t3-float {
   0% { opacity: 0; transform: translateY(6px); }
   20% { opacity: 1; }
@@ -503,5 +434,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .t3-hole, .t3-switch::before { transition: none !important; }
-  .t3-bonk, .t3-wager, .t3-push::before, .t3-push::after, .t3-rows .t3-row, .t3-rows .t3-row::after, .t3-seat[data-acting='true'] .t3-plate { animation: none !important; }
+  .t3-wager, .t3-rows .t3-row, .t3-rows .t3-row::after, .t3-seat[data-acting='true'] .t3-plate { animation: none !important; }
 }
