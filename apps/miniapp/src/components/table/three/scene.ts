@@ -58,6 +58,8 @@ export interface Anchors {
   seats: Record<string, Screen>
   chins: Record<string, Screen>
   bets: Record<string, Screen>
+  /** A chip's radius on screen at each bet spot, so labels can sit against the pile. */
+  chipR: Record<string, number>
   pot: Screen
   deck: Screen
   stack: Screen
@@ -452,7 +454,12 @@ export function createTableScene(host: HTMLElement, options: { still: boolean } 
     const raised = [0, 4].map((i) => project(boardSpot(i).add(v(0, LIFT, -CARD_H / 2))))
     const ys = [...corners, ...raised].map((c) => c.y)
     const board = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) }
-    options.onAnchors({ board, seats, chins, bets: spots, pot: project(potSpot()), deck: project(deckSpot()), stack: project(myStackSpot) })
+    const chipR: Anchors['chipR'] = {}
+    model.seats.forEach((s, i) => {
+      const at = s.id === model!.meId ? myBetSpot() : betSpot(i, count)
+      chipR[s.id] = Math.abs(project(at.clone().setX(at.x + CHIP_R)).x - project(at).x)
+    })
+    options.onAnchors({ board, seats, chins, bets: spots, chipR, pot: project(potSpot()), deck: project(deckSpot()), stack: project(myStackSpot) })
   }
 
   /** Aim the camera, then scale and slide the picture so the whole table sits in its box. */

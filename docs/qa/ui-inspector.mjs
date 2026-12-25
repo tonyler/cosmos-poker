@@ -887,7 +887,7 @@ async function runScene(browser, baseUrl, scene, vpName, vpMeta, outDir, webglOn
       await page.locator('[data-screen="chess"] canvas, [data-screen="chess"] .lg-board, [data-screen="chess"] .cb-board').first().waitFor({ timeout: 45_000 })
       await page.waitForTimeout(1200)
       const mainPath = path.join(vpDir, `${scene.id}-01-board.png`)
-      await page.screenshot({ path: mainPath, fullPage: false })
+      await page.screenshot({ path: mainPath, fullPage: false, timeout: 60_000 })
       extraShots.push(mainPath)
       // Test interactive resign confirmation bar
       const resignBtn = page.getByRole('button', { name: /Resign/i })
@@ -909,7 +909,7 @@ async function runScene(browser, baseUrl, scene, vpName, vpMeta, outDir, webglOn
 
     // Capture primary PNG screenshot
     const shotPath = path.join(vpDir, `${scene.id}.png`)
-    await page.screenshot({ path: shotPath, fullPage: false })
+    await page.screenshot({ path: shotPath, fullPage: false, timeout: 60_000 })
 
     // Verify interactive action send on poker-preflop-acting (after clean screenshot)
     if (scene.id === 'poker-preflop-acting') {
@@ -1018,7 +1018,7 @@ async function runLiveProbe(browser, liveUrl, outDir) {
     await page.goto(liveUrl, { waitUntil: 'networkidle', timeout: 20_000 })
     await page.waitForTimeout(900)
     const shotPath = path.join(outDir, 'live-unmocked-mobile.png')
-    await page.screenshot({ path: shotPath, fullPage: false })
+    await page.screenshot({ path: shotPath, fullPage: false, timeout: 60_000 })
     probe.screenshot = shotPath
     probe.audit = await inspectPage(page, 'live-unmocked', VIEWPORTS['mobile-keplr'])
   } catch (err) {

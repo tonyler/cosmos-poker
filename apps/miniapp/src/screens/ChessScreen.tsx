@@ -210,15 +210,10 @@ export function ChessScreen() {
 }
 
 function MoveHistoryStrip({ moves }: { moves: { san: string }[] }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    ref.current?.scrollTo?.({ left: ref.current.scrollWidth, behavior: 'smooth' })
-  }, [moves.length])
-
   return (
-    <div ref={ref} className="lg-strip" aria-label="Moves">
+    <div className="lg-strip" aria-label="Moves">
       {moves.map((m, i) => (
-        <span key={i} data-last={i === moves.length - 1 || undefined}>
+        <span key={i} data-last={i === moves.length - 1 || undefined} style={{ '--n': i } as React.CSSProperties}>
           {i % 2 === 0 && <i>{Math.floor(i / 2) + 1}.</i>}
           {m.san}
         </span>

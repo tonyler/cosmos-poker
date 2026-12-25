@@ -25,6 +25,8 @@ export function ChessResult() {
   const [error, setError] = useState<string | null>(null)
   const [showMoves, setShowMoves] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  // A long game opens on its last moves, where it was decided.
+  const latest = useCallback((el: HTMLOListElement | null) => { if (el) el.scrollTop = el.scrollHeight }, [])
 
   const handleBack = useCallback(() => {
     clearChess()
@@ -97,7 +99,7 @@ export function ChessResult() {
       <div className="lg lg-page">
         {iWon && <GoldSparks />}
         <div className="lg-body">
-          <div className="lg-col">
+          <div className="lg-col" data-moves={showMoves || undefined}>
             <div className="lg-outcome">
               <motion.div
                 initial={{ scale: 0.6, opacity: 0 }}
@@ -131,7 +133,7 @@ export function ChessResult() {
 
             {error && <p role="alert" className="lg-error">{error}</p>}
             {showMoves && (moves.length === 0 ? <p className="lg-status">No moves</p> : (
-              <ol className="lg-record">
+              <ol ref={latest} className="lg-record">
                 {Array.from({ length: Math.ceil(moves.length / 2) }, (_, i) => (
                   <li key={i}><i>{i + 1}.</i><span>{moves[i * 2]}</span><span>{moves[i * 2 + 1]}</span></li>
                 ))}

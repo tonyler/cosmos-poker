@@ -332,13 +332,14 @@ label.lg-row:hover { filter: brightness(1.1); }
 .lg-col > .lg-panel > *,
 .lg-list > li,
 .lg-body .lg-lines li,
-.lg-foot > * { animation: lg-rise 0.42s cubic-bezier(0.25, 1.35, 0.5, 1) backwards; }
-.lg-col > .lg-panel > :nth-child(2), .lg-list > li:nth-child(2), .lg-lines li:nth-child(2), .lg-foot > :nth-child(2) { animation-delay: 0.05s; }
-.lg-col > .lg-panel > :nth-child(3), .lg-list > li:nth-child(3), .lg-lines li:nth-child(3), .lg-foot > :nth-child(3) { animation-delay: 0.1s; }
-.lg-col > .lg-panel > :nth-child(4), .lg-list > li:nth-child(4), .lg-lines li:nth-child(4) { animation-delay: 0.15s; }
-.lg-col > .lg-panel > :nth-child(n+5), .lg-list > li:nth-child(n+5), .lg-lines li:nth-child(n+5) { animation-delay: 0.2s; }
+.lg-foot > * { animation: lg-rise 0.18s cubic-bezier(0.25, 1.35, 0.5, 1) backwards; }
+.lg-col > .lg-panel > :nth-child(2), .lg-list > li:nth-child(2), .lg-lines li:nth-child(2), .lg-foot > :nth-child(2) { animation-delay: 0.02s; }
+.lg-col > .lg-panel > :nth-child(3), .lg-list > li:nth-child(3), .lg-lines li:nth-child(3), .lg-foot > :nth-child(3) { animation-delay: 0.04s; }
+.lg-col > .lg-panel > :nth-child(4), .lg-list > li:nth-child(4), .lg-lines li:nth-child(4) { animation-delay: 0.06s; }
+.lg-col > .lg-panel > :nth-child(n+5), .lg-list > li:nth-child(n+5), .lg-lines li:nth-child(n+5) { animation-delay: 0.08s; }
 .lg-col > .lg-panel > .lg-list { animation: none; }
-@keyframes lg-rise { from { opacity: 0; translate: 0 14px; } }
+/* Never fully hidden: a row can be read and tapped from its first frame. */
+@keyframes lg-rise { from { opacity: 0.7; translate: 0 8px; } }
 
 /* A table: a little round felt with its seats around it. */
 .lg-mini { width: 48px; height: 48px; display: block; }
@@ -537,6 +538,9 @@ label.lg-row:hover { filter: brightness(1.1); }
 }
 @keyframes lg-turn { to { rotate: 360deg; } }
 
+/* With the move list open it takes the space left and scrolls, so nothing lies over it. */
+.lg-body > .lg-col[data-moves] { height: 100%; }
+.lg-body > .lg-col[data-moves] > .lg-record { flex: 0 1 auto; min-height: 96px; overflow-y: auto; align-content: start; }
 .lg-mark {
   display: grid;
   place-items: center;
@@ -646,9 +650,9 @@ label.lg-row:hover { filter: brightness(1.1); }
   pointer-events: none;
 }
 .lg-check[data-over] { background: var(--lg-sun); box-shadow: 0 5px 0 #b06f0c, 0 0 34px rgba(255, 194, 71, 0.7); color: #2a1600; }
-/* Room at the left edge, so an older move fades out instead of being cut. */
-.lg-strip { display: flex; align-items: center; gap: 6px; flex-shrink: 0; min-height: 30px; padding: 2px 12px 6px 28px; overflow-x: auto; scrollbar-width: none; font: 500 17px var(--lg-display); -webkit-mask-image: linear-gradient(to right, transparent, #000 28px); mask-image: linear-gradient(to right, transparent, #000 28px); }
-.lg-strip span { display: flex; flex-shrink: 0; gap: 4px; padding: 1px 4px; }
+/* Newest move first from the right: an older one that does not fit drops out whole, never cut. */
+.lg-strip { display: flex; flex-direction: row-reverse; flex-wrap: wrap; align-items: center; gap: 20px 6px; flex-shrink: 0; height: 30px; padding: 2px 12px 6px; overflow: hidden; scrollbar-width: none; font: 500 17px var(--lg-display); }
+.lg-strip span { display: flex; flex-shrink: 0; gap: 4px; order: calc(-1 * var(--n)); padding: 1px 4px; }
 .lg-strip i { font-style: normal; color: var(--lg-muted); }
 .lg-strip span[data-last] { border-radius: 999px; padding-inline: 10px; background: var(--lg-sun); color: #2a1600; }
 .lg-strip span[data-last] i { color: inherit; }
@@ -747,3 +751,36 @@ label.lg-row:hover { filter: brightness(1.1); }
   .lg-address { font-size: 11px; }
 }
 @media (max-width: 359px) { .lg-address { display: none; } }
+
+/* ── Phones with the move list open: the result steps back so the moves fit ── */
+@media (max-width: 899px) {
+  .lg-body > .lg-col[data-moves] { gap: 10px; }
+  .lg-body > .lg-col[data-moves] .lg-outcome { gap: 6px; padding: max(8px, var(--safe-top, 0px)) 0 0; }
+  .lg-body > .lg-col[data-moves] .lg-mark { width: 58px; height: 58px; }
+  .lg-body > .lg-col[data-moves] .lg-mark > span { width: 36px; height: 36px; }
+  .lg-body > .lg-col[data-moves] .lg-outcome h1 { font-size: 36px; }
+  .lg-body > .lg-col[data-moves] .lg-chips { flex-direction: row; }
+  .lg-body > .lg-col[data-moves] .lg-chip--sun { padding: 2px 16px; font-size: 22px; }
+  .lg-body > .lg-col[data-moves] .lg-lines li { min-height: 40px; padding-block: 4px; }
+  .lg-body > .lg-col[data-moves] > .lg-record { gap: 2px 10px; padding-block: 8px; }
+}
+@media (max-width: 899px) and (max-height: 620px) {
+  .lg { --lg-stage: clamp(128px, 24svh, 160px); }
+  /* Menus and create forms: slimmer rows, so Create is on screen. */
+  .lg-col > .lg-panel { gap: 6px; }
+  .lg-col > .lg-panel .lg-row { min-height: 50px; padding-block: 4px; }
+  .lg-col > .lg-panel .lg-tile { width: 36px; height: 36px; }
+  /* Results: the whole table of places fits above the two rows. */
+  .lg-body > .lg-col:has(> .lg-outcome) { gap: 8px; }
+  .lg-body > .lg-col > .lg-outcome:not(:has(.lg-mark)) { gap: 4px; padding-top: 6px; }
+  .lg-body > .lg-col > .lg-outcome:not(:has(.lg-mark)) h1 { font-size: 34px; }
+  .lg-body > .lg-col > .lg-outcome:not(:has(.lg-mark)) .lg-chips { flex-direction: row; }
+  .lg-body > .lg-col > .lg-outcome:not(:has(.lg-mark)) .lg-chip--sun { padding: 2px 16px; font-size: 22px; }
+  .lg-body > .lg-col:has(> .lg-outcome) .lg-lines li { min-height: 39px; padding-block: 3px; font-size: 17px; }
+  .lg-body > .lg-col:has(> .lg-outcome) > .lg-foot { gap: 6px; padding-top: 4px; }
+  .lg-body > .lg-col:has(> .lg-outcome) > .lg-foot .lg-row { min-height: 46px; }
+  .lg-body > .lg-col[data-moves] { gap: 6px; }
+  .lg-body > .lg-col[data-moves] > .lg-foot { gap: 6px; padding-top: 2px; }
+  .lg-body > .lg-col[data-moves] > .lg-foot .lg-row { min-height: 46px; }
+  .lg-body > .lg-col[data-moves] > .lg-record { line-height: 1.2; }
+}

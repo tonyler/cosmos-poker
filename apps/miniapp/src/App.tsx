@@ -35,7 +35,7 @@ const GAME_SCREENS = GAMES.flatMap((game) => Object.entries(game.screens) as [st
 
 // Quick crossfade: the next screen is usable almost at once.
 const screenVariants = {
-  enter: { opacity: 0, y: 8 },
+  enter: { opacity: 0.6, y: 8 },
   center: { opacity: 1, y: 0 },
   exit: { opacity: 0, transition: { duration: 0.07 } },
 }

@@ -132,6 +132,9 @@
 }
 /* The check badge straddles the top plate, clear of the cat's ears. */
 .lg-chess[data-3d] .lg-check { top: -22px; font-size: 22px; padding: 3px 22px; }
+.lg-chess .lg-check:not([data-over]) { border: 2px solid #ffd0da; background: #e0224a; color: #fff; animation: lg-check-pulse 1.3s ease-in-out infinite; }
+@keyframes lg-check-pulse { 50% { scale: 1.08; } }
+@media (prefers-reduced-motion: reduce) { .lg-chess .lg-check:not([data-over]) { animation: none; } }
 /* Taps on the free space go through to the table. */
 .lg-chess[data-3d] > .lg-board { pointer-events: none; }
 .lg-chess[data-3d] > .t3-sheet { z-index: 5; }
@@ -155,4 +158,5 @@
   .lg-chess[data-3d] > .lg-status { grid-row: 3; }
   .lg-chess[data-3d] > .t3-rows { grid-row: 5; padding: 8px 0 10px; }
   .lg-chess[data-3d] > .t3-sheet { left: auto; right: 10px; width: 364px; }
+  .lg-chess[data-3d] .lg-check { top: 4px; }
 }

@@ -20,6 +20,10 @@ import './table3d.css'
 const RAIL = 172
 const SHORT_RAIL = 158
 const WAGER_H = 22
+
+interface Box { l: number; r: number; t: number; b: number }
+/** Area two boxes share. */
+const shared = (a: Box, b: Box) => Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t))
 // Rough size of a seat label (with and without the shown hand above it) and where it may sit.
 const ROOMY = { w: 122, h: 56, shown: 124, edge: 68, minTop: 64, minShownTop: 126, tableTop: 74 }
 const COMPACT = { w: 76, h: 52, shown: 86, edge: 40, minTop: 56, minShownTop: 128, tableTop: 60 }
@@ -126,10 +130,12 @@ export function FirstPerson(props: FirstPersonProps) {
   const compact = width < 520
   const seat = compact ? COMPACT : ROOMY
   const rail = height < 640 ? SHORT_RAIL : RAIL
-  const cardW = landscape ? 88 : Math.round(Math.min(68, Math.max(46, width * 0.15)))
+  // Small phones: smaller cards, lifted clear of the action rows.
+  const short = !landscape && height < 600
+  const cardW = landscape ? 88 : short ? 44 : Math.round(Math.min(68, Math.max(46, width * 0.15)))
   const cardH = Math.round(cardW * 1.385)
   const cardsX = landscape ? (width - 372) / 2 : width * 0.44
-  const cardsBottom = landscape ? 16 : rail - 2
+  const cardsBottom = landscape ? 16 : short ? rail + 4 : rail - 2
   const stack = landscape
     ? { x: cardsX - cardW * 2.3, y: height - cardH * 0.75 }
     : { x: width * 0.81, y: height - rail - 46 }
@@ -271,21 +277,90 @@ export function FirstPerson(props: FirstPersonProps) {
     </b>
   ))
 
-  // Bet labels never sit on the community cards or on the pot label above them.
-  const wagerAt = (spot: Screen, amount: number) => {
-    const { board } = anchors!
-    const half = amount.toLocaleString().length * 4 + 8
-    let x = spot.x
-    let y = spot.y + 12
-    const pot = { x: anchors!.pot.x, half: potTotal.toLocaleString().length * (compact ? 6 : 7.5) + 14, top: board.top - (compact ? 32 : 38) }
-    if (x + half > board.left && x - half < board.right && y + WAGER_H > board.top && y < board.bottom) y = board.bottom + 6
-    else if (potTotal > 0 && y < board.top && y + WAGER_H > pot.top && Math.abs(x - pot.x) < pot.half + half) {
-      // A side bet steps out beside the pot; the one facing me goes above it.
-      if (Math.abs(x - pot.x) < 8) y = pot.top - WAGER_H - 2
-      else x = pot.x + Math.sign(x - pot.x) * (pot.half + half + 2)
+  // ── Seat labels ──────────────────────────────────────────────────────────
+  const seated = anchors ? opponents.flatMap((player) => {
+    const spot = anchors.seats[player.userId]
+    if (!spot) return []
+    const acting = view.actingUserId === player.userId
+    const shown = revealedOf(player.userId)
+    const winner = winnerIds.has(player.userId)
+    // Far seats show their hand under the chin, so the cat's face stays in view.
+    // A wide hand name, or the wider plate of whoever is to act, needs more room from the edge.
+    const edge = shown ? (compact ? 46 : 78) : acting && compact ? 54 : seat.edge
+    const x = Math.min(width - edge, Math.max(edge, spot.x))
+    const chin = !compact && Boolean(shown) && spot.y < 170
+    const side = compact && (spot.x < 76 || spot.x > width - 76)
+    // On phones a side seat hangs a little lower, more with its hand shown, clear of the seat behind it.
+    const low = side ? (shown ? (opponents.length > 3 ? 64 : 28) : 10) : 0
+    let top = chin ? anchors.chins[player.userId]!.y : Math.max(shown ? seat.minShownTop : seat.minTop, spot.y + low)
+    const height = shown ? seat.shown : seat.h
+    // A hand name can be wider than the plate.
+    const half = (shown ? seat.w + 8 : acting && compact ? 100 : seat.w) / 2
+    const { board } = anchors
+    const [from, to] = chin ? [top, top + height] : [top - height, top]
+    let covers = x + half > board.left && x - half < board.right && to > board.top && from < board.bottom
+    // A shown hand on a phone stays up by its cat, above the board.
+    if (covers && compact && shown) {
+      top = board.top
+      covers = false
     }
-    return { left: x, top: y }
+    return [{ player, acting, shown, winner, side, chin, covers, x, top, half, height }]
+  }) : []
+  // Far hands step up when a side hand would run into them.
+  if (compact && anchors) {
+    for (const far of seated.filter((s) => s.shown && !s.side)) {
+      const crowded = seated.some((s) => s.shown && s.side && Math.abs(s.x - far.x) < s.half + far.half)
+      if (!crowded) continue
+      // Up as high as it can go, and a little towards the middle.
+      far.top = Math.min(far.top, Math.max(seat.shown + 20, anchors.board.top - seat.shown * 2))
+      far.x = far.x < width / 2 ? Math.min(width / 2 - far.half, far.x + 17) : Math.max(width / 2 + far.half, far.x - 17)
+    }
   }
+
+  // ── Bet labels ───────────────────────────────────────────────────────────
+  // Each one sits against its own chips: under them, else beside them towards the middle,
+  // else above, and never on the board, the pot, a seat label or another pile.
+  const wagers = (() => {
+    if (!anchors) return []
+    const { board } = anchors
+    const potHalf = potTotal.toLocaleString().length * (compact ? 6 : 7.5) + 14
+    const taken: Box[] = [{ l: board.left, r: board.right, t: board.top, b: board.bottom }]
+    if (potTotal > 0) taken.push({ l: anchors.pot.x - potHalf, r: anchors.pot.x + potHalf, t: board.top - (compact ? 32 : 38), b: board.top - 2 })
+    for (const s of seated) {
+      const from = s.chin || s.covers ? (s.covers ? board.bottom + 8 : s.top) : s.top - s.height
+      taken.push({ l: s.x - s.half, r: s.x + s.half, t: from, b: from + s.height })
+    }
+    // The push arrow and my own stack.
+    taken.push(compact ? { l: stack.x - 61, r: stack.x - 27, t: stack.y - 38, b: stack.y + 4 } : { l: stack.x - 17, r: stack.x + 17, t: stack.y - 93, b: stack.y - 52 })
+    taken.push({ l: stack.x - 40, r: stack.x + 40, t: stack.y - 30, b: stack.y + 28 })
+    const bettors = players.filter((p) => p.currentBet > 0 && anchors.bets[p.userId])
+    const piles = bettors.map((p) => {
+      const spot = anchors.bets[p.userId]!
+      const r = anchors.chipR[p.userId] ?? 10
+      return { p, spot, r, box: { l: spot.x - r * 1.6, r: spot.x + r * 1.6, t: spot.y - r * 1.6, b: spot.y + r * 0.6 } }
+    })
+    return piles.map(({ p, spot, r, box }) => {
+      const half = p.currentBet.toLocaleString().length * (compact ? 4 : 5) + 8
+      const inward = spot.x < anchors.pot.x ? 1 : -1
+      const beside = (dir: number) => ({ x: spot.x + dir * (r * 1.6 + half + 1), y: spot.y - WAGER_H / 2 - r / 2 })
+      const places = [
+        { x: spot.x, y: box.b + 1 },
+        beside(inward),
+        { x: spot.x, y: box.t - WAGER_H - 1 },
+        beside(-inward),
+      ]
+      const others = piles.filter((o) => o.p.userId !== p.userId).map((o) => o.box)
+      const cost = (at: { x: number; y: number }) => {
+        // A pixel or two of touching is not an overlap.
+        const label = { l: at.x - half + 2, r: at.x + half - 2, t: at.y + 2, b: at.y + WAGER_H - 2 }
+        const off = label.l < 2 || label.r > width - 2 ? 1e6 : 0
+        return off + [...taken, ...others].reduce((sum, b) => sum + shared(label, b), 0)
+      }
+      const best = places.reduce((a, b) => (cost(b) < cost(a) ? b : a))
+      taken.push({ l: best.x - half, r: best.x + half, t: best.y, b: best.y + WAGER_H })
+      return { userId: p.userId, amount: p.currentBet, left: best.x, top: best.y }
+    })
+  })()
 
   const mine = view.myHoleCards
   const folded = me?.status === 'folded'
@@ -299,31 +374,10 @@ export function FirstPerson(props: FirstPersonProps) {
         Board: {view.communityCards.join(' ') || 'empty'}. Your cards: {mine.join(' ') || 'none'}.
       </p>
 
-      {anchors && opponents.map((player) => {
-        const spot = anchors.seats[player.userId]
-        if (!spot) return null
-        const acting = view.actingUserId === player.userId
-        const shown = revealedOf(player.userId)
-        const winner = winnerIds.has(player.userId)
+      {seated.map(({ player, acting, shown, winner, chin, covers, x, top }) => {
         // Phones show the hand's kind only; its ranks are on the cards.
         const badge = shown ? { text: compact ? shown.handName.split(',')[0]! : shown.handName, tone: winner ? 'allin' : 'dim' } : badgeOf(player, acting)
         const name = nameMap[player.userId] ?? player.userId.slice(0, 8)
-        // Far seats show their hand under the chin, so the cat's face stays in view.
-        // A wide hand name needs more room from the screen edge.
-        // So does the wider plate of whoever is to act.
-        const edge = shown && !compact ? 78 : acting && compact ? seat.edge + 6 : seat.edge
-        const x = Math.min(width - edge, Math.max(edge, spot.x))
-        const chin = !compact && Boolean(shown) && spot.y < 170
-        // On phones a side seat hangs a little lower, more with its hand shown, clear of the seat behind it.
-        const low = compact && (spot.x < 76 || spot.x > width - 76) ? (shown ? (opponents.length > 3 ? 64 : 28) : 10) : 0
-        const top = chin ? anchors.chins[player.userId]!.y : Math.max(shown ? seat.minShownTop : seat.minTop, spot.y + low)
-        // A side seat that would land on the community cards sits just under them instead.
-        const height = shown ? seat.shown : seat.h
-        const [from, to] = chin ? [top, top + height] : [top - height, top]
-        const { board } = anchors
-        // A hand name can be wider than the plate.
-        const half = (shown ? seat.w + 8 : seat.w) / 2
-        const covers = x + half > board.left && x - half < board.right && to > board.top && from < board.bottom
         const below = chin || covers
         return (
           <div
@@ -334,7 +388,8 @@ export function FirstPerson(props: FirstPersonProps) {
             data-winner={winner}
             data-dim={player.status === 'folded' || player.status === 'eliminated'}
             data-below={below}
-            style={{ left: x, top: covers ? board.bottom + 8 : top }}
+            data-shown={Boolean(shown)}
+            style={{ left: x, top: covers ? anchors!.board.bottom + 8 : top }}
           >
             {shown && (
               <div className="t3-shown">
@@ -367,14 +422,11 @@ export function FirstPerson(props: FirstPersonProps) {
         </div>
       )}
 
-      {anchors && players.filter((p) => p.currentBet > 0).map((p) => {
-        const spot = anchors.bets[p.userId]
-        return spot && (
-          <span key={`${p.userId}-${view.street}-${p.currentBet}`} className="t3-wager" style={{ ...wagerAt(spot, p.currentBet), animationDelay: `${still ? 0 : cue.bet[p.userId] ?? 0}ms` }}>
-            {p.currentBet.toLocaleString()}
-          </span>
-        )
-      })}
+      {wagers.map((w) => (
+        <span key={`${w.userId}-${view.street}-${w.amount}`} className="t3-wager" style={{ left: w.left, top: w.top, animationDelay: `${still ? 0 : cue.bet[w.userId] ?? 0}ms` }}>
+          {w.amount.toLocaleString()}
+        </span>
+      ))}
 
       {bonk && <span key={bonk.id} className="t3-bonk" style={{ left: clampX(bonk.at.x), top: Math.max(60, bonk.at.y) }}>BONK!</span>}
 
@@ -435,7 +487,7 @@ export function FirstPerson(props: FirstPersonProps) {
         </button>
       )}
 
-      <div className="t3-rail">
+      <div className="t3-rail" style={{ height: rail }}>
         {!hideActions && (
           <ActionBar
             view={view}

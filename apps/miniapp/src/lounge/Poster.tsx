@@ -1,4 +1,4 @@
-// The flat drawing of the parlour table, shown until (or instead of) the 3D scene.
+// Floating cards and chips, or pieces, shown until (or instead of) the 3D scene.
 import { Piece } from '../components/chess/Piece.js'
 
 const SUITS = [
@@ -23,15 +23,16 @@ function Stack({ x, y, n, fill }: { x: number; y: number; n: number; fill: strin
 export function Poster({ chess }: { chess: boolean }) {
   return (
     <svg className="lg-poster" viewBox="0 0 600 400" preserveAspectRatio="xMidYMid meet">
-      <ellipse cx="300" cy="268" rx="270" ry="118" fill="#000" opacity=".35" />
-      <ellipse cx="300" cy="232" rx="262" ry="132" fill="#0c090b" />
-      <ellipse cx="300" cy="222" rx="262" ry="130" fill="#120b0d" stroke="#e8b64a" strokeWidth="2" />
-      <ellipse cx="300" cy="220" rx="236" ry="112" fill="#0a4c36" stroke="#e8b64a" strokeWidth="4" />
-      <ellipse cx="300" cy="220" rx="196" ry="90" fill="none" stroke="#f6c860" strokeOpacity=".6" strokeDasharray="3 8" />
+      {/* A soft glow only: the table itself is the 3D scene's job. */}
+      <radialGradient id="lg-poster-glow">
+        <stop offset="0" stopColor="#8b5cf6" stopOpacity=".38" />
+        <stop offset="1" stopColor="#8b5cf6" stopOpacity="0" />
+      </radialGradient>
+      <rect width="600" height="400" fill="url(#lg-poster-glow)" />
       {chess ? (
         <g>
-          <path d="m214 176h172l34 106h-240Z" fill="#c4b6a4" stroke="#e8b64a" strokeWidth="6" />
-          <path d="m257 176h43l0 26h-51Zm86 0h43l8 26h-51Zm-137 26h43l-9 27h-42Zm94 0h43l8 27h-51Zm-102 53h50l-10 27h-48Zm104 0h54l10 27h-64Z" fill="#3a1520" />
+          <path d="m214 176h172l34 106h-240Z" fill="#cbbdf5" stroke="#5b3fa8" strokeWidth="6" />
+          <path d="m257 176h43l0 26h-51Zm86 0h43l8 26h-51Zm-137 26h43l-9 27h-42Zm94 0h43l8 27h-51Zm-102 53h50l-10 27h-48Zm104 0h54l10 27h-64Z" fill="#5b3fa8" />
           <svg x="228" y="162" width="70" height="70"><Piece type="queen" color="black" /></svg>
           <svg x="322" y="150" width="62" height="62"><Piece type="knight" color="black" /></svg>
           <svg x="296" y="196" width="94" height="94"><Piece type="king" color="white" /></svg>
@@ -40,13 +41,13 @@ export function Poster({ chess }: { chess: boolean }) {
         <g>
           {[-21, -7, 7, 21].map((angle, i) => (
             <g key={angle} transform={`rotate(${angle} 300 380)`}>
-              <rect x="268" y="150" width="64" height="92" rx="7" fill="#f7f1e4" stroke="#c9973a" strokeWidth="2" />
+              <rect x="268" y="150" width="64" height="92" rx="7" fill="#f7f1e4" stroke="#cbbdf5" strokeWidth="2" />
               <path transform="translate(300 196)" {...SUITS[i % 2]!} />
             </g>
           ))}
-          <Stack x={440} y={252} n={5} fill="#b80f2c" />
-          <Stack x={478} y={222} n={8} fill="#0e0b11" />
-          <Stack x={136} y={256} n={4} fill="#0b6b4c" />
+          <Stack x={440} y={252} n={5} fill="#ff7a45" />
+          <Stack x={478} y={222} n={8} fill="#3b2a6e" />
+          <Stack x={136} y={256} n={4} fill="#2fbf8f" />
         </g>
       )}
     </svg>

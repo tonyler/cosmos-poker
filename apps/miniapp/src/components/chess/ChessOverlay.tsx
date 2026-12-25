@@ -1,5 +1,4 @@
-// One small badge over the board. The result itself belongs to the result screen.
-import { useEffect, useState } from 'react'
+// One small badge over the board, up for as long as the king is in check.
 import { motion, AnimatePresence } from 'framer-motion'
 import { REASON_LABEL } from '../../lib/chessReason.js'
 import type { ChessClientView } from '../../types/chess.js'
@@ -9,18 +8,9 @@ export function ChessOverlay({ view }: { view: ChessClientView }) {
   const text = over
     ? REASON_LABEL[view.resultReason ?? ''] ?? 'Game over'
     : view.inCheck ? 'Check!' : null
-  const [visible, setVisible] = useState(false)
-
-  useEffect(() => {
-    setVisible(Boolean(text))
-    if (!text || over) return
-    const id = setTimeout(() => setVisible(false), 1500)
-    return () => clearTimeout(id)
-  }, [text, over, view.fen])
-
   return (
     <AnimatePresence>
-      {visible && text && (
+      {text && (
         <motion.div
           className="lg-check"
           role="status"

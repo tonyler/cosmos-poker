@@ -104,6 +104,8 @@
 .t3-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .t3-seat {
+  /* Sized by its content: near the right edge it must not squeeze its own name. */
+  width: max-content;
   position: absolute;
   display: flex;
   flex-direction: column;
@@ -170,7 +172,10 @@
 
 .t3-shown { display: flex; gap: 3px; margin-bottom: 2px; zoom: 0.78; }
 /* Wide screens show hands over the cats, so they get a dark tray to stay readable. */
-.t3:not([data-compact='true']) .t3-shown { padding: 4px; border-radius: 10px; background: rgba(16, 11, 32, 0.9); }
+.t3-shown { padding: 4px; border-radius: 10px; background: rgba(16, 11, 32, 0.92); }
+/* A shown hand stays solid, so no cat shows through it. */
+.t3-seat[data-shown='true'] .t3-plate { opacity: 1; background: #221a3d; }
+.t3-seat[data-shown='true'][data-winner='true'] .t3-plate { background: var(--t3-sun); }
 
 .t3-pot, .t3-wager {
   position: absolute;
@@ -221,7 +226,7 @@
 .t3[data-compact='true'] .t3-plate .t3-role { min-width: 14px; height: 14px; font-size: 9px; }
 .t3[data-compact='true'] .t3-plate > svg { width: 13px; height: 13px; }
 /* A little wider on your turn to act, so the clock does not clip the name. */
-.t3[data-compact='true'] .t3-seat[data-acting='true'] .t3-plate { max-width: 88px; }
+.t3[data-compact='true'] .t3-seat[data-acting='true'] .t3-plate { max-width: 100px; }
 .t3[data-compact='true'] .t3-badge { max-width: 76px; padding: 0 6px; font-size: 11px; line-height: 15px; }
 .t3[data-compact='true'] .t3-badge[data-hand] { max-width: 80px; padding: 0 3px; font-size: 10px; }
 .t3[data-compact='true'] .t3-shown { zoom: 0.6; margin-bottom: -4px; }
@@ -229,14 +234,15 @@
 .t3[data-compact='true'] .t3-pot { padding: 0 11px; font-size: 19px; }
 .t3[data-compact='true'] .t3-mine { padding: 1px 9px; font-size: 16px; }
 /* The push chevron sits closer to my chips, clear of the side bets. */
-.t3[data-compact='true'] .t3-push[data-armed='true']::before { top: 0; }
-.t3[data-compact='true'] .t3-push[data-armed='true']::after { top: 14px; }
+/* On phones the chevron sits left of my stack, away from everyone's bets. */
+.t3[data-compact='true'] .t3-push[data-armed='true']::before { top: 28px; margin-left: -61px; }
+.t3[data-compact='true'] .t3-push[data-armed='true']::after { top: 42px; margin-left: -49.5px; }
 @media (max-width: 340px) {
   .t3[data-compact='true'] .t3-plate { column-gap: 2px; min-width: 52px; max-width: 66px; padding: 2px 1px 3px; }
   .t3[data-compact='true'] .t3-plate .t3-role { min-width: 12px; padding: 0 2px; }
   .t3[data-compact='true'] .t3-pot { font-size: 16px; }
   .t3[data-compact='true'] .t3-mine { gap: 4px; padding: 1px 6px; }
-  .t3[data-compact='true'] .t3-seat[data-acting='true'] .t3-plate { max-width: 76px; }
+  .t3[data-compact='true'] .t3-seat[data-acting='true'] .t3-plate { max-width: 90px; }
   .t3[data-compact='true'] .t3-name { font-size: 10px; }
   .t3[data-compact='true'] .t3-stack { font-size: 13px; }
   .t3[data-compact='true'] .t3-shown { zoom: 0.54; }

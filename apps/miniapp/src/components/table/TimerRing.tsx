@@ -31,7 +31,7 @@ export function TimerRing({ deadline, timeoutMs, size = 48, showSeconds = true }
   const fraction = deadline ? remaining / timeoutMs : 1
   const clamped = Math.min(1, Math.max(0, fraction))
 
-  const strokeWidth = 3
+  const strokeWidth = 4
   const r = (size - strokeWidth) / 2 - 1
   const circumference = 2 * Math.PI * r
   const dashOffset = circumference * (1 - clamped)
@@ -51,7 +51,8 @@ export function TimerRing({ deadline, timeoutMs, size = 48, showSeconds = true }
         cy={size / 2}
         r={r}
         fill="none"
-        stroke="rgba(255,255,255,0.1)"
+        stroke={color}
+        strokeOpacity={0.4}
         strokeWidth={strokeWidth}
       />
       {/* Progress */}
@@ -74,7 +75,7 @@ export function TimerRing({ deadline, timeoutMs, size = 48, showSeconds = true }
         textAnchor="middle"
         dominantBaseline="central"
         fontSize={size * 0.28}
-        fontFamily="DM Mono, monospace"
+        fontFamily="Fredoka, sans-serif"
         fill="#fff"
         style={{ transform: `rotate(90deg)`, transformOrigin: `${size / 2}px ${size / 2}px` }}
       >
