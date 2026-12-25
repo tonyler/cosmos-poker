@@ -79,9 +79,10 @@ export function createChessScene(host: HTMLElement, options: { still: boolean; o
   let rich = !lite
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(34, 1, 0.5, 120)
-  // The same room as the poker table: one warm lamp, soft bounce, a ruby dusk.
-  scene.add(new THREE.HemisphereLight(0x8a84a8, 0x08060a, 0.55))
-  const lamp = new THREE.DirectionalLight(0xffdcae, 1.65)
+  // The same room as the poker table: one warm lamp, soft bounce, a little dusk.
+  // Kept even, so no piece burns out at the top or sinks into its square.
+  scene.add(new THREE.HemisphereLight(0xb4abc4, 0x1c1612, 0.95))
+  const lamp = new THREE.DirectionalLight(0xffe3c2, 1.55)
   lamp.position.set(-4, 8, 2.5)
   lamp.castShadow = !lite
   lamp.shadow.mapSize.set(2048, 2048)
@@ -89,14 +90,14 @@ export function createChessScene(host: HTMLElement, options: { still: boolean; o
   lamp.shadow.bias = -0.0004
   lamp.shadow.normalBias = 0.02
   lamp.shadow.radius = 3
-  const pool = new THREE.SpotLight(0xffd08a, 1.7, 0, Math.atan(5.2 / 9), 1, 0)
+  const pool = new THREE.SpotLight(0xffd9a0, 0.9, 0, Math.atan(5.2 / 9), 1, 0)
   pool.position.set(0, 9, 0.8)
   pool.target.position.set(0, 0, -0.4)
-  const dusk = new THREE.DirectionalLight(0x7a5cff, 1.6)
+  const dusk = new THREE.DirectionalLight(0x8d7ad8, 0.75)
   dusk.position.set(4, 3.5, -6)
   scene.add(lamp, pool, pool.target, dusk)
 
-  // Reflections for the polished pieces only.
+  // A soft room for the pieces to sit in; they barely reflect it.
   const pmrem = new THREE.PMREMGenerator(renderer)
   const room = new RoomEnvironment()
   const env = pmrem.fromScene(room, 0.04)
@@ -108,8 +109,8 @@ export function createChessScene(host: HTMLElement, options: { still: boolean; o
   const size = { rx: 4.5, rz: 3.95 }
   const table = new THREE.Group()
   scene.add(table)
-  const wood = standard({ color: 0x1c1436, roughness: 0.16, metalness: 0.55 })
-  const brass = standard({ color: BRASS, roughness: 0.18, metalness: 0.95, emissive: 0x3a2400 })
+  const wood = standard({ color: 0x1c1436, roughness: 0.55, metalness: 0.2 })
+  const brass = standard({ color: BRASS, roughness: 0.42, metalness: 0.8, emissive: 0x2a1a00 })
   const top = mesh(own(new THREE.CylinderGeometry(1, 0.96, 0.34, 72)), [wood, standard({ map: keep(felt()), roughness: 0.95 }), wood], false)
   top.scale.set(size.rx, 1, size.rz)
   top.position.y = -0.17
@@ -141,8 +142,8 @@ export function createChessScene(host: HTMLElement, options: { still: boolean; o
     }
   }
   const tile = own(new THREE.PlaneGeometry(S, S).rotateX(-Math.PI / 2))
-  const light = standard({ color: 0xbfa98c, roughness: 0.34, metalness: 0.05 })
-  const dark = standard({ color: 0x3a2466, roughness: 0.26, metalness: 0.2 })
+  const light = standard({ color: 0xa88d6c, roughness: 0.85, metalness: 0 })
+  const dark = standard({ color: 0x5d4882, roughness: 0.85, metalness: 0 })
   for (let col = 0; col < 8; col++) {
     for (let row = 0; row < 8; row++) {
       const square = mesh(tile, (col + row) % 2 ? dark : light, false)
@@ -202,7 +203,7 @@ export function createChessScene(host: HTMLElement, options: { still: boolean; o
     return new THREE.Vector3((file - 3.5) * S * flip, TOP, (3.5 - rank) * S * flip)
   }
   const spawn = (square: string, code: string) => {
-    const piece = makePiece(code, code[0] === mySide[0])
+    const piece = makePiece(code)
     piece.position.copy(spot(square))
     piece.scale.setScalar(PIECE)
     piece.userData.square = square
@@ -220,7 +221,7 @@ export function createChessScene(host: HTMLElement, options: { still: boolean; o
     graves.clear()
     for (const color of ['w', 'b'] as const) {
       takenOf(fen, color).forEach((type, n) => {
-        const piece = makePiece(`${color}:${type}`, color === mySide[0])
+        const piece = makePiece(`${color}:${type}`)
         piece.position.copy(graveSpot(color, n))
         piece.scale.setScalar(0.58)
         graves.add(piece)

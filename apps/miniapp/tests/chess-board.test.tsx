@@ -18,7 +18,7 @@ it('draws a distinct piece for every type and colour', () => {
   for (const color of ['white', 'black'] as const) {
     for (const type of types) {
       const { container, unmount } = render(<Piece type={type} color={color} />)
-      drawn.add(container.innerHTML.replace(/metal-\w+/g, 'metal'))
+      drawn.add(container.innerHTML.replace(/piece-\w+/g, 'piece'))
       unmount()
     }
   }

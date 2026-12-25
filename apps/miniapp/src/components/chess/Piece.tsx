@@ -1,4 +1,4 @@
-// Chess pieces drawn in code: polished gold against black obsidian with a ruby edge.
+// Chess pieces drawn in code: matte ivory against charcoal slate.
 import { useId } from 'react'
 import type { ChessColor, ChessPieceType } from '../../types/chess.js'
 
@@ -16,26 +16,26 @@ const BODY: Record<ChessPieceType, string> = {
 /** The cuts and eyes that turn a silhouette into its piece. */
 const DETAIL: Partial<Record<ChessPieceType, string>> = {
   knight: 'M40 30 a3 3 0 1 0 0.1 0 Z M57 25 C68 33 70 49 64 63 M27 48 l4 -2',
-  bishop: 'M57 28 L45 41',
+  bishop: 'M60 26 L43 43',
   rook: 'M36 48 H64',
 }
 
-const METAL: Record<ChessColor, { stops: [number, string][]; edge: string; detail: string }> = {
+const LOOK: Record<ChessColor, { stops: [number, string][]; edge: string; detail: string }> = {
   white: {
-    stops: [[0, '#a5700f'], [0.28, '#fff6cc'], [0.48, '#f6c552'], [0.76, '#c38a1c'], [1, '#7a4d07']],
-    edge: '#2c1a00',
-    detail: '#4a2e00',
+    stops: [[0, '#f7ecd2'], [0.6, '#eadab6'], [1, '#d2ba8f']],
+    edge: '#4a2a12',
+    detail: '#87461d',
   },
   black: {
-    stops: [[0, '#0b090e'], [0.28, '#77707f'], [0.46, '#2a2530'], [0.8, '#0e0c11'], [1, '#050406']],
-    edge: '#ff4d6a',
-    detail: '#ff8597',
+    stops: [[0, '#4b465c'], [0.6, '#353143'], [1, '#262331']],
+    edge: '#e4cfa4',
+    detail: '#e4cfa4',
   },
 }
 
 export function Piece({ type, color }: { type: ChessPieceType; color: ChessColor }) {
-  const id = `metal-${useId().replace(/:/g, '')}`
-  const { stops, edge, detail } = METAL[color]
+  const id = `piece-${useId().replace(/:/g, '')}`
+  const { stops, edge, detail } = LOOK[color]
   return (
     <svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden style={{ display: 'block', pointerEvents: 'none' }}>
       <defs>
@@ -44,7 +44,7 @@ export function Piece({ type, color }: { type: ChessPieceType; color: ChessColor
         </linearGradient>
       </defs>
       <path d={`${BODY[type]} ${BASE}`} fill={`url(#${id})`} stroke={edge} strokeWidth="2.4" strokeLinejoin="round" />
-      {DETAIL[type] && <path d={DETAIL[type]} fill="none" stroke={detail} strokeWidth="2.8" strokeLinecap="round" />}
+      {DETAIL[type] && <path d={DETAIL[type]} fill="none" stroke={detail} strokeWidth={type === 'bishop' ? 5.5 : 3.2} strokeLinecap="round" />}
     </svg>
   )
 }
