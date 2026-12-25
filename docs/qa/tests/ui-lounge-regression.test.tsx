@@ -225,7 +225,7 @@ describe('QA UI Regression: WebGL Fallback, Full-Row Menu Rule, Poker/Chess Loun
     // Paid table join replaces row inline with Confirm in Keplr (no modal) and locks menu via fieldset
     await waitFor(() => expect(screen.getByRole('button', { name: /1.*ATOM.*Join/i })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: /1.*ATOM.*Join/i }))
-    expect(screen.getByText('Confirm in Keplr')).toBeInTheDocument()
+    expect(screen.getByText('Waiting for Keplr…')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByRole('button', { name: 'Chess' })).toBeDisabled()
     expect(screen.getByRole('button', { name: /New table/i })).toBeDisabled()

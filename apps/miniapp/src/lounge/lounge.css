@@ -322,7 +322,8 @@ label.lg-row:hover { filter: brightness(1.1); }
   background: #3b1c34;
   color: #ff9db1;
 }
-.lg-row--paying { cursor: default; box-shadow: inset 0 0 0 2px var(--lg-sun), 0 0 22px rgba(255, 194, 71, 0.3); }
+.lg-row--paying, .lg-row--wait { box-shadow: inset 0 0 0 2px var(--lg-sun), 0 0 22px rgba(255, 194, 71, 0.3); }
+.lg-row--paying { cursor: default; }
 .lg-row--paying .lg-spinner { width: 34px; height: 34px; margin: 5px; }
 
 @keyframes lg-shine { 0%, 55% { translate: -160% 0; } 85%, 100% { translate: 440% 0; } }

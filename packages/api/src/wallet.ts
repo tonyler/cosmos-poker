@@ -209,6 +209,130 @@ export async function ingestWalletTx(
   })
 }
 
+export interface PendingWalletTicket {
+  memo: string
+  sender: string
+  depositAddress: string
+  amountUatom: string
+  expiresAt: string
+  chainId: string
+  denom: string
+  sponsor: string
+  gas: string
+  gasFee: string
+  feegrantStatus: 'pending' | 'active' | 'failed' | 'expired'
+  feegrantError: string | null
+  gameType: WalletGame
+  gameId: string
+}
+
+export async function hasPendingTicket(pool: Pool, userId: string): Promise<boolean> {
+  await pool.query(
+    `UPDATE wallet_tickets SET status='expired'
+     WHERE user_id=$1 AND status='pending' AND expires_at<=now()`,
+    [userId],
+  )
+  const { rowCount } = await pool.query(
+    `SELECT 1 FROM wallet_tickets
+     WHERE user_id=$1 AND status='pending' AND expires_at>now()
+     LIMIT 1`,
+    [userId],
+  )
+  return (rowCount ?? 0) > 0
+}
+
+export async function getPendingTicket(
+  pool: Pool,
+  userId: string,
+  p?: WalletPolicy,
+): Promise<PendingWalletTicket | null> {
+  const {
+    rows: [row],
+  } = await pool.query<{
+    memo: string
+    sender: string
+    amount_uatom: string
+    expires_at: Date | string
+    game_type: WalletGame | null
+    game_id: string | null
+    sng_id: string | null
+    chess_id: string | null
+    feegrant_status: 'pending' | 'active' | 'failed' | 'expired' | null
+    feegrant_error: string | null
+  }>(
+    `SELECT t.memo, t.sender, t.amount::text AS amount_uatom, t.expires_at,
+            t.game_type, COALESCE(t.game_id, t.sng_id, t.chess_id) AS game_id,
+            t.sng_id, t.chess_id,
+            g.status AS feegrant_status, g.error AS feegrant_error
+     FROM wallet_tickets t
+     LEFT JOIN wallet_feegrants g ON g.ticket = t.memo
+     WHERE t.user_id = $1 AND t.status = 'pending' AND t.expires_at > now()
+     ORDER BY t.expires_at DESC
+     LIMIT 1`,
+    [userId],
+  )
+  if (!row || !row.game_id) return null
+
+  let scope: {
+    depositAddress: string
+    chainId: string
+    denom: string
+    sponsor: string
+    gas: string
+    gasFee: string
+  } | null = p
+    ? {
+        depositAddress: p.address,
+        chainId: p.chainId,
+        denom: p.denom,
+        sponsor: p.sponsor,
+        gas: p.gas,
+        gasFee: p.gasFee,
+      }
+    : null
+
+  if (!scope) {
+    const {
+      rows: [cursor],
+    } = await pool.query<{
+      address: string
+      chain_id: string
+      denom: string
+      sponsor: string
+      gas: string
+      gas_fee: string
+    }>(`SELECT address, chain_id, denom, sponsor, gas::text, gas_fee::text FROM wallet_cursor LIMIT 1`)
+    if (!cursor) return null
+    scope = {
+      depositAddress: cursor.address,
+      chainId: cursor.chain_id,
+      denom: cursor.denom,
+      sponsor: cursor.sponsor,
+      gas: cursor.gas,
+      gasFee: cursor.gas_fee,
+    }
+  }
+
+  const gameType: WalletGame = row.game_type ?? (row.sng_id ? 'poker' : 'chess')
+  const expiresAt = row.expires_at instanceof Date ? row.expires_at.toISOString() : new Date(row.expires_at).toISOString()
+  return {
+    memo: row.memo,
+    sender: row.sender,
+    depositAddress: scope.depositAddress,
+    amountUatom: row.amount_uatom,
+    expiresAt,
+    chainId: scope.chainId,
+    denom: scope.denom,
+    sponsor: scope.sponsor,
+    gas: scope.gas,
+    gasFee: scope.gasFee,
+    feegrantStatus: row.feegrant_status ?? 'pending',
+    feegrantError: row.feegrant_error ?? null,
+    gameType,
+    gameId: row.game_id,
+  }
+}
+
 export async function cancelTicket(
   pool: Pool,
   memo: string,

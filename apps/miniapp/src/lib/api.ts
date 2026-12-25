@@ -1,6 +1,8 @@
 import type { MeResponse, SngInfo, GameHistoryItem, HandHistoryResponse } from '../types.js'
-import type { WalletTicket } from './keplr.js'
+import type { PendingWalletTicket, WalletTicket } from './keplr.js'
 import { getApiBase } from './network.js'
+
+export type { PendingWalletTicket, WalletTicket }
 
 export class ApiError extends Error {
   constructor(message: string, public readonly status: number, public readonly code?: string) {
@@ -48,11 +50,79 @@ export interface ChainConfig {
   withdrawalFeeUatom: number
 }
 
+const CONFIG_CACHE_TTL_MS = 120_000
+let cachedReadyConfig: { value: ChainConfig; at: number } | null = null
+
+export function resetConfigCache() {
+  cachedReadyConfig = null
+}
+
+function sameEscrowConfig(a: ChainConfig, b: ChainConfig): boolean {
+  return (
+    a.chainId === b.chainId &&
+    a.denom === b.denom &&
+    a.bech32Prefix === b.bech32Prefix &&
+    a.rpcUrl === b.rpcUrl &&
+    a.walletEscrowAddress === b.walletEscrowAddress &&
+    a.walletFeeGranter === b.walletFeeGranter
+  )
+}
+
+async function resolveReadyConfig(opts: { configRetryMs?: number; configRetries?: number } = {}): Promise<ChainConfig> {
+  const retries = opts.configRetries ?? 2
+  const retryMs = opts.configRetryMs ?? 1500
+  let lastConfig: ChainConfig | undefined
+  let lastError: unknown
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const cfg = await api.config()
+      if (cfg.walletEscrowEnabled === true) return cfg
+      lastConfig = cfg
+      // If we recently observed a ready config with identical escrow endpoints/chain,
+      // avoid false rejection during a brief /api/config health blip.
+      if (
+        cachedReadyConfig &&
+        Date.now() - cachedReadyConfig.at <= CONFIG_CACHE_TTL_MS &&
+        sameEscrowConfig(cachedReadyConfig.value, cfg)
+      ) {
+        return cachedReadyConfig.value
+      }
+      // Only retry when escrow is configured on the server (momentary worker blip).
+      if (!cfg.walletEscrowAddress || !cfg.walletFeeGranter || !cfg.rpcUrl) return cfg
+    } catch (err) {
+      lastError = err
+      if (cachedReadyConfig && Date.now() - cachedReadyConfig.at <= CONFIG_CACHE_TTL_MS) {
+        return cachedReadyConfig.value
+      }
+    }
+    if (attempt < retries) {
+      await new Promise((resolve) => setTimeout(resolve, retryMs))
+    }
+  }
+  if (lastConfig) return lastConfig
+  throw lastError
+}
+
 export const api = {
   session: (initData: string) =>
     req<{ token: string }>('/api/session', { method: 'POST', body: JSON.stringify({ initData }) }),
 
-  config: () => req<ChainConfig>('/api/config'),
+  config: async () => {
+    const cfg = await req<ChainConfig>('/api/config', { cache: 'no-store' })
+    if (cfg.walletEscrowEnabled === true && cfg.rpcUrl && cfg.walletEscrowAddress && cfg.walletFeeGranter) {
+      cachedReadyConfig = { value: cfg, at: Date.now() }
+    }
+    return cfg
+  },
+
+  pendingWalletTicket: async (token: string): Promise<PendingWalletTicket | null> => {
+    const res = await req<{ pending: PendingWalletTicket | null }>('/api/wallet/pending', { token, cache: 'no-store' })
+    return res.pending ?? null
+  },
+
+  cancelWalletTicket: (token: string, memo: string) =>
+    req<{ ok: boolean }>('/api/wallet/' + encodeURIComponent(memo), { method: 'DELETE', token, keepalive: true }),
 
   walletChallenge: (address: string) =>
     req<{ message: string }>('/api/session/wallet/challenge', { method: 'POST', body: JSON.stringify({ address }) }),
@@ -121,14 +191,15 @@ export async function fundTicket(
   id: string,
   ticket: WalletTicket,
   amount: bigint,
-  opts: { grantPollMs?: number; grantPollTries?: number } = {},
+  opts: { grantPollMs?: number; grantPollTries?: number; configRetryMs?: number; configRetries?: number; connectTimeoutMs?: number } = {},
 ) {
   const path = '/api/wallet/' + encodeURIComponent(ticket.memo)
+  const releasePending = () => api.cancelWalletTicket(token, ticket.memo).catch(() => {})
   // Wait for the isolated sponsor worker to confirm the player's short-lived x/feegrant
   // before opening Keplr so the user never signs a tx that would fail fee sponsorship.
   if (ticket.feegrantStatus && ticket.feegrantStatus !== 'active') {
     if (ticket.feegrantStatus === 'failed' || ticket.feegrantStatus === 'expired') {
-      await req(path, { method: 'DELETE', token }).catch(() => {})
+      await releasePending()
       throw new Error('Sponsored gas grant unavailable. Please try again.')
     }
     const pollMs = opts.grantPollMs ?? 1500
@@ -143,7 +214,7 @@ export async function fundTicket(
       }>(path, { token, cache: 'no-store' }).catch(() => null)
       if (state && state.id !== id) throw new Error('Unexpected game. Do not send again.')
       if (state?.status && state.status !== 'pending') {
-        await req(path, { method: 'DELETE', token }).catch(() => {})
+        await releasePending()
         throw new Error('Ticket is no longer pending. Please try again.')
       }
       if (state?.feegrantStatus === 'active') {
@@ -151,23 +222,24 @@ export async function fundTicket(
         break
       }
       if (state?.feegrantStatus === 'failed' || state?.feegrantStatus === 'expired') {
-        await req(path, { method: 'DELETE', token }).catch(() => {})
+        await releasePending()
         throw new Error(state.feegrantError || 'Sponsored gas grant unavailable. Please try again.')
       }
       await new Promise((resolve) => setTimeout(resolve, pollMs))
     }
     if (!grantReady) {
-      await req(path, { method: 'DELETE', token }).catch(() => {})
+      await releasePending()
       throw new Error('Sponsored gas approval timed out. Please try again.')
     }
   }
   let signed = false
   try {
     const { sponsoredBuyIn } = await import('./keplr.js')
-    await sponsoredBuyIn(await api.config(),ticket,amount,() => { signed = true })
+    const cfg = await resolveReadyConfig(opts)
+    await sponsoredBuyIn(cfg, ticket, amount, () => { signed = true }, { connectTimeoutMs: opts.connectTimeoutMs })
   } catch (e) {
     if (!signed) {
-      await req(path,{ method:'DELETE',token }).catch(() => {})
+      await releasePending()
       throw e
     }
     // A broadcast error after signing is ambiguous. Check the original memo only.

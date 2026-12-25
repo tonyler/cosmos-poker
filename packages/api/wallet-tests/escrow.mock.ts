@@ -720,3 +720,278 @@ it('rejects stale RPC sequence or lagging height before signing, and checks getT
   freshSigner.getTx.mockResolvedValue({ code: 0, height: 151 })
   expect(await recoverPayment(pool, freshSigner, p, 153, async () => {})).toBe(true)
 })
+
+it('retries lagging load-balanced RPC nodes and treats persistent height lag as transient while keeping real errors fail-closed', async () => {
+  const { createWalletRpcFromClients } = await import('../../chain/src/wallet-rpc.js')
+  const { QueryBalanceResponse } = types('cosmjs-types/cosmos/bank/v1beta1/query.js')
+  const { QueryAllowanceResponse } = types('cosmjs-types/cosmos/feegrant/v1beta1/query.js')
+  const { BasicAllowance, AllowedMsgAllowance } = types('cosmjs-types/cosmos/feegrant/v1beta1/feegrant.js')
+
+  const validAllowanceBytes = QueryAllowanceResponse.encode({
+    allowance: {
+      granter: p.sponsor,
+      grantee: p.address,
+      allowance: {
+        typeUrl: AllowedMsgAllowance.typeUrl,
+        value: AllowedMsgAllowance.encode(
+          AllowedMsgAllowance.fromPartial({
+            allowedMessages: ['/cosmos.bank.v1beta1.MsgSend'],
+            allowance: {
+              typeUrl: BasicAllowance.typeUrl,
+              value: BasicAllowance.encode(
+                BasicAllowance.fromPartial({ spendLimit: [{ denom: p.denom, amount: '50000' }] }),
+              ).finish(),
+            },
+          }),
+        ).finish(),
+      },
+    },
+  }).finish()
+  const balanceBytes = (amt: string) =>
+    QueryBalanceResponse.encode({ balance: { denom: p.denom, amount: amt } }).finish()
+
+  const baseRpc = { getHeight: async () => 200, getIncomingTxs: async () => [] }
+  const freshStatus = () => ({
+    nodeInfo: { network: p.chainId },
+    syncInfo: { catchingUp: false, latestBlockHeight: 200, latestBlockTime: new Date() },
+  })
+
+  // 1) Transient wrong response height recovers on retry
+  let abciCalls = 0
+  const retryingRpc = createWalletRpcFromClients(
+    baseRpc,
+    { status: async () => freshStatus() },
+    {
+      queryAbci: async (path, _req, height) => {
+        abciCalls++
+        if (abciCalls === 1) return { height: (height ?? 0) - 1, value: new Uint8Array() }
+        if (path.includes('Allowance')) return { height: height!, value: validAllowanceBytes }
+        return { height: height!, value: balanceBytes('50000') }
+      },
+    },
+    p,
+    { maxAttempts: 3, retryDelayMs: 0 },
+  )
+  expect(await retryingRpc.getBalanceAt(p.address, 198)).toBe(50000n)
+  expect(abciCalls).toBe(2)
+
+  // 2) Persistent wrong height throws transient RPC error (never trips hard pause)
+  const wrongHeightRpc = createWalletRpcFromClients(
+    baseRpc,
+    { status: async () => freshStatus() },
+    { queryAbci: async () => ({ height: 197, value: new Uint8Array() }) },
+    p,
+    { maxAttempts: 2, retryDelayMs: 0 },
+  )
+  let wrongHeightErr: unknown
+  try {
+    await wrongHeightRpc.getBalanceAt(p.address, 198)
+  } catch (e) {
+    wrongHeightErr = e
+  }
+  expect(wrongHeightErr).toBeInstanceOf(Error)
+  expect((wrongHeightErr as Error).message).toMatch(/RPC temporarily unavailable/i)
+  expect(isTransientRpcError(wrongHeightErr)).toBe(true)
+
+  // 3) Lagging status node retries and recovers; persistent lag throws transient RPC error (NOT { ready: false })
+  let statusCalls = 0
+  const laggingRecoverRpc = createWalletRpcFromClients(
+    baseRpc,
+    {
+      status: async () => {
+        statusCalls++
+        return statusCalls === 1
+          ? { nodeInfo: { network: p.chainId }, syncInfo: { catchingUp: false, latestBlockHeight: 199, latestBlockTime: new Date() } }
+          : freshStatus()
+      },
+    },
+    {
+      queryAbci: async (path, _req, height) =>
+        path.includes('Allowance')
+          ? { height: height!, value: validAllowanceBytes }
+          : { height: height!, value: balanceBytes('50000') },
+    },
+    p,
+    { maxAttempts: 3, retryDelayMs: 0 },
+  )
+  expect(await laggingRecoverRpc.sponsorBudget(198)).toEqual({ ready: true, availableFee: 50000n })
+  expect(statusCalls).toBe(2)
+
+  const persistentLagRpc = createWalletRpcFromClients(
+    baseRpc,
+    {
+      status: async () => ({
+        nodeInfo: { network: p.chainId },
+        syncInfo: { catchingUp: false, latestBlockHeight: 199, latestBlockTime: new Date() },
+      }),
+    },
+    { queryAbci: async () => ({ height: 198, value: validAllowanceBytes }) },
+    p,
+    { maxAttempts: 2, retryDelayMs: 0 },
+  )
+  let lagErr: unknown
+  try {
+    await persistentLagRpc.sponsorBudget(198)
+  } catch (e) {
+    lagErr = e
+  }
+  expect(lagErr).toBeInstanceOf(Error)
+  expect((lagErr as Error).message).toMatch(/RPC temporarily unavailable: lagging node height/i)
+  expect(isTransientRpcError(lagErr)).toBe(true)
+
+  // 4) Hard failures remain fail-closed ({ ready: false, availableFee: 0n })
+  const wrongChainRpc = createWalletRpcFromClients(
+    baseRpc,
+    {
+      status: async () => ({
+        nodeInfo: { network: 'other-chain' },
+        syncInfo: { catchingUp: false, latestBlockHeight: 200, latestBlockTime: new Date() },
+      }),
+    },
+    { queryAbci: async () => ({ height: 198, value: validAllowanceBytes }) },
+    p,
+    { maxAttempts: 2, retryDelayMs: 0 },
+  )
+  expect(await wrongChainRpc.sponsorBudget(198)).toEqual({ ready: false, availableFee: 0n })
+
+  const catchingUpRpc = createWalletRpcFromClients(
+    baseRpc,
+    {
+      status: async () => ({
+        nodeInfo: { network: p.chainId },
+        syncInfo: { catchingUp: true, latestBlockHeight: 200, latestBlockTime: new Date() },
+      }),
+    },
+    { queryAbci: async () => ({ height: 198, value: validAllowanceBytes }) },
+    p,
+    { maxAttempts: 2, retryDelayMs: 0 },
+  )
+  expect(await catchingUpRpc.sponsorBudget(198)).toEqual({ ready: false, availableFee: 0n })
+
+  // 5) Small head lag behind cursor in walletTick is transient (preserves healthy_at, no alert)
+  const totals = await walletTotals(pool)
+  const balance = totals.received - totals.paid
+  const openPaused = async () =>
+    (await query("SELECT id FROM alerts WHERE reason='wallet_worker_paused' AND resolved_at IS NULL")).rows
+  const syncedRpc = { ...rpc, getHeight: async () => 160, getBalanceAt: async () => balance }
+  await walletTick(pool, p, syncedRpc, signer)
+  expect(await walletReady(pool, p)).toBe(true)
+  expect(await openPaused()).toHaveLength(0)
+
+  await expect(walletTick(pool, p, { ...syncedRpc, getHeight: async () => 158 }, signer)).rejects.toThrow(
+    /RPC temporarily unavailable: lagging head height/i,
+  )
+  expect(await walletReady(pool, p)).toBe(true)
+  expect(await openPaused()).toHaveLength(0)
+})
+
+it('serves GET /api/wallet/pending with full ticket schema and blocks duplicate POST /api/sngs & /api/chess without creating junk rows', async () => {
+  await query("UPDATE wallet_feegrants SET status='expired' WHERE status='pending'")
+  await query("UPDATE wallet_tickets SET status='expired' WHERE status='pending'")
+  await query('UPDATE wallet_cursor SET healthy_at=now()')
+
+  const app = Fastify()
+  await app.register(sngRoutes, { pool, wallet: p, depositAddress: net.DEPOSIT_ADDRESS })
+  await app.register(chessRoutes, { pool, wallet: p })
+  await app.register(walletRoutes, { pool, wallet: p })
+  try {
+    // 1) No pending ticket initially
+    const emptyRes = await app.inject({ method: 'GET', url: '/api/wallet/pending' })
+    expect(emptyRes.statusCode).toBe(200)
+    expect(emptyRes.headers['cache-control']).toBe('no-store')
+    expect(emptyRes.json()).toEqual({ pending: null })
+
+    // 2) Create paid poker SNG -> pending ticket returned with all fields
+    const createSng = await app.inject({
+      method: 'POST',
+      url: '/api/sngs',
+      payload: { buyInAtom: '0.000101', maxPlayers: 2 },
+    })
+    expect(createSng.statusCode).toBe(201)
+    const { id: sngId, ticket: t } = createSng.json()
+
+    await query("UPDATE wallet_feegrants SET status='active', error=NULL WHERE ticket=$1", [t.memo])
+
+    const pendingRes = await app.inject({ method: 'GET', url: '/api/wallet/pending' })
+    expect(pendingRes.statusCode).toBe(200)
+    expect(pendingRes.json()).toEqual({
+      pending: {
+        memo: t.memo,
+        sender: addr(1),
+        depositAddress: p.address,
+        amountUatom: '101',
+        expiresAt: expect.any(String),
+        chainId: p.chainId,
+        denom: p.denom,
+        sponsor: p.sponsor,
+        gas: p.gas,
+        gasFee: p.gasFee,
+        feegrantStatus: 'active',
+        feegrantError: null,
+        gameType: 'poker',
+        gameId: sngId,
+      },
+    })
+
+    // 3) Retry POST /api/sngs and POST /api/chess while pending -> 409 PENDING_WALLET_TICKET with ZERO junk rows created!
+    const sngsBefore = await count('sngs')
+    const chessBefore = await count('chess_matches')
+
+    const dupSng = await app.inject({
+      method: 'POST',
+      url: '/api/sngs',
+      payload: { buyInAtom: '0.000101', maxPlayers: 2 },
+    })
+    expect(dupSng.statusCode).toBe(409)
+    expect(dupSng.json().code).toBe('PENDING_WALLET_TICKET')
+    expect(await count('sngs')).toBe(sngsBefore)
+
+    const dupChess = await app.inject({
+      method: 'POST',
+      url: '/api/chess',
+      payload: { buyInAtom: '0.000101', timeControl: { initialTimeMs: 60000, incrementMs: 0 } },
+    })
+    expect(dupChess.statusCode).toBe(409)
+    expect(dupChess.json().code).toBe('PENDING_WALLET_TICKET')
+    expect(await count('chess_matches')).toBe(chessBefore)
+
+    // 4) Cancel pending ticket -> /api/wallet/pending returns null, paid chess creation succeeds and appears as pending
+    expect((await app.inject({ method: 'DELETE', url: '/api/wallet/' + t.memo })).statusCode).toBe(200)
+    expect((await app.inject({ method: 'GET', url: '/api/wallet/pending' })).json()).toEqual({ pending: null })
+
+    const createChess = await app.inject({
+      method: 'POST',
+      url: '/api/chess',
+      payload: { buyInAtom: '0.000101', timeControl: { initialTimeMs: 60000, incrementMs: 0 } },
+    })
+    expect(createChess.statusCode).toBe(201)
+    const { id: chessId, ticket: ct } = createChess.json()
+    const pendingChess = (await app.inject({ method: 'GET', url: '/api/wallet/pending' })).json()
+    expect(pendingChess.pending).toMatchObject({
+      memo: ct.memo,
+      gameType: 'chess',
+      gameId: chessId,
+      feegrantStatus: 'pending',
+    })
+
+    // 5) Expired pending ticket is ignored by GET /api/wallet/pending and does not block a new paid SNG
+    await app.inject({ method: 'DELETE', url: '/api/wallet/' + ct.memo })
+    const expiredSng = await poker(2)
+    await query(
+      `INSERT INTO wallet_tickets(memo,game_type,game_id,sng_id,user_id,sender,amount,expires_at)
+       VALUES ($1,'poker',$2,$2,$3,$4,'101',now() - interval '1 second')`,
+      ['M' + 'e'.repeat(32), expiredSng, ids[1], addr(1)],
+    )
+    expect((await app.inject({ method: 'GET', url: '/api/wallet/pending' })).json()).toEqual({ pending: null })
+    const afterExpire = await app.inject({
+      method: 'POST',
+      url: '/api/sngs',
+      payload: { buyInAtom: '0.000101', maxPlayers: 2 },
+    })
+    expect(afterExpire.statusCode).toBe(201)
+    await app.inject({ method: 'DELETE', url: '/api/wallet/' + afterExpire.json().ticket.memo })
+    await sng.cancelSng(pool, expiredSng, 'test cleanup', true)
+  } finally {
+    await app.close()
+  }
+})

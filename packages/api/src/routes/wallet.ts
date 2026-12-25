@@ -1,15 +1,24 @@
 import type { FastifyPluginAsync } from 'fastify'
-import { cancelTicket } from '../wallet.js'
+import type { WalletPolicy } from '@poker/chain'
+import { cancelTicket, getPendingTicket } from '../wallet.js'
 import type { Pool } from 'pg'
 import { authenticate, authedRateLimitKey } from '../plugins/auth.js'
 
-export const walletRoutes: FastifyPluginAsync<{ pool: Pool }> = async (app, { pool }) => {
+export const walletRoutes: FastifyPluginAsync<{ pool: Pool; wallet?: WalletPolicy }> = async (
+  app,
+  { pool, wallet },
+) => {
   const options = {
     preHandler: [authenticate],
     config: {
       rateLimit: { max: 60, timeWindow: '1 minute', keyGenerator: authedRateLimitKey },
     },
   }
+  app.get('/api/wallet/pending', options, async (req, reply) => {
+    const pending = await getPendingTicket(pool, req.user!.id, wallet)
+    reply.header('Cache-Control', 'no-store')
+    return { pending }
+  })
   app.get('/api/wallet/:memo', options, async (req, reply) => {
     const { memo } = req.params as { memo: string }
     const {

@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync, FastifyReply } from 'fastify'
 import type { Pool } from 'pg'
-import { issueTicket, walletReady } from '../wallet.js'
+import { hasPendingTicket, issueTicket, walletReady } from '../wallet.js'
 import type { WalletPolicy } from '@poker/chain'
 import { authenticate, optionalAuthenticate, authedRateLimitKey } from '../plugins/auth.js'
 import * as chessMatch from '@poker/chess-match'
@@ -91,6 +91,12 @@ export const chessRoutes: FastifyPluginAsync<{ pool: Pool; wallet?: WalletPolicy
         }
         if (buyInUatom > 0n && !await walletReady(pool,wallet)) {
           return reply.status(503).send({ error: 'Paid games unavailable', code: 'WALLET_CLOSED' })
+        }
+        if (buyInUatom > 0n && await hasPendingTicket(pool, userId)) {
+          return reply.status(409).send({
+            error: 'Another paid entry is awaiting confirmation. Do not send twice.',
+            code: 'PENDING_WALLET_TICKET',
+          })
         }
         const { id } = await chessMatch.createMatch(pool, userId, buyInUatom, {
           initialTimeMs: tc.initialTimeMs,

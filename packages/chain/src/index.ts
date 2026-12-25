@@ -100,7 +100,8 @@ export async function startWithdrawalWorker(): Promise<void> {
 export { validAccount, walletPolicy, inspectReceipt, receiptAction } from './wallet.js'
 export type { WalletPolicy } from './wallet.js'
 export { balanced, walletTotals, recoverPayment, sendNextPayment } from './wallet-payments.js'
-export { allowanceLimit, coversSend, createWalletRpc } from './wallet-rpc.js'
+export { allowanceLimit, coversSend, createWalletRpc, createWalletRpcFromClients } from './wallet-rpc.js'
+export type { WalletRpcOptions, WalletRpcQueryClient, WalletRpcStatusClient } from './wallet-rpc.js'
 export {
   MSG_SEND_TYPE_URL,
   MSG_GRANT_ALLOWANCE_TYPE_URL,

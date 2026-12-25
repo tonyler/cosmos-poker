@@ -19,7 +19,7 @@ export function Row({ title, info, lead, end, onClick, disabled, tone, label, pr
   end?: ReactNode
   onClick?: () => void
   disabled?: boolean
-  tone?: 'main' | 'danger' | 'back'
+  tone?: 'main' | 'danger' | 'back' | 'wait'
   label?: string
   pressed?: boolean
 }) {
@@ -74,7 +74,7 @@ export function PayingRow() {
   return (
     <div className="lg-row lg-row--paying" role="status">
       <span className="lg-row-lead"><span className="lg-spinner" aria-hidden /></span>
-      <strong className="lg-row-title">Confirm in Keplr</strong>
+      <strong className="lg-row-title">Waiting for Keplr…</strong>
     </div>
   )
 }

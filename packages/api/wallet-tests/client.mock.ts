@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createRequire } from 'node:module'
-import { api, atomicBuyIn, fundTicket } from '../../../apps/miniapp/src/lib/api.js'
+import { api, atomicBuyIn, fundTicket, resetConfigCache } from '../../../apps/miniapp/src/lib/api.js'
 import { requireMainnet, sponsoredBuyIn, validateWalletTicket } from '../../../apps/miniapp/src/lib/keplr.js'
 import { chessApi } from '../../../apps/miniapp/src/lib/chessApi.js'
 
@@ -37,6 +37,7 @@ const getOfflineSignerAuto = vi.fn()
 const send = vi.fn()
 const fetchMock = vi.fn()
 beforeEach(() => {
+  resetConfigCache()
   vi.stubGlobal('fetch', fetchMock)
   getOfflineSignerAuto.mockResolvedValue({ signDirect: sign })
   vi.stubGlobal('window', {
@@ -192,4 +193,120 @@ it('sets preferNoSetFee and preferNoSetMemo during sponsored signing and restore
   await expect(sponsoredBuyIn(config, ticket, 101n, vi.fn())).rejects.toThrow('user rejected')
   expect(seenDuringReject).toEqual({ sign: { preferNoSetFee: true, preferNoSetMemo: true } })
   expect('defaultOptions' in wallet).toBe(false)
+})
+
+it('hardens Keplr Mobile WebViews: tolerates frozen defaultOptions, falls back to getOfflineSigner, normalizes bytes, and times out hung RPC', async () => {
+  // 1) Non-writable / frozen defaultOptions proxy must not throw before or after signing
+  const fallbackSign = vi.fn(async (_address: string, doc: any) => ({
+    signed: {
+      ...doc,
+      // Simulate a WebView bridge returning plain byte arrays instead of Uint8Array
+      bodyBytes: Array.from(doc.bodyBytes),
+      authInfoBytes: Array.from(doc.authInfoBytes),
+    },
+  }))
+  const getOfflineSigner = vi.fn(() => ({ signDirect: fallbackSign }))
+  const frozenWallet: Record<string, unknown> = {
+    enable: async () => {},
+    getKey: async () => ({ bech32Address: 'player' }),
+    // Simulate getOfflineSignerAuto failing or returning amino-only signer without signDirect
+    getOfflineSignerAuto: vi.fn(async () => ({ signAmino: vi.fn() })),
+    getOfflineSigner,
+  }
+  Object.defineProperty(frozenWallet, 'defaultOptions', {
+    get: () => Object.freeze({ sign: Object.freeze({ preferNoSetFee: false }) }),
+    configurable: false,
+  })
+  vi.stubGlobal('window', { keplr: frozenWallet })
+
+  const onSigned = vi.fn()
+  await sponsoredBuyIn(config, ticket, 101n, onSigned)
+  expect(onSigned).toHaveBeenCalledTimes(1)
+  expect(getOfflineSigner).toHaveBeenCalledWith('cosmoshub-4', { preferNoSetFee: true, preferNoSetMemo: true })
+  expect(fallbackSign).toHaveBeenCalledTimes(1)
+  expect(send).toHaveBeenCalledTimes(1)
+
+  // 2) Hung SigningStargateClient.connectWithSigner times out, triggers DELETE with keepalive:true, and disconnects late client
+  let resolveLateClient!: (c: any) => void
+  const lateDisconnect = vi.fn()
+  vi.spyOn(SigningStargateClient, 'connectWithSigner').mockImplementationOnce(
+    () => new Promise((resolve) => { resolveLateClient = resolve }),
+  )
+  fetchMock
+    .mockResolvedValueOnce(response(config))
+    .mockResolvedValueOnce(response({ ok: true }))
+  await expect(fundTicket('token', 'game', ticket, 101n, { connectTimeoutMs: 15 })).rejects.toThrow(/timed out/i)
+  expect(fetchMock.mock.calls[1][0]).toBe('/api/wallet/' + ticket.memo)
+  expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: 'DELETE', keepalive: true })
+  resolveLateClient({ disconnect: lateDisconnect })
+  await new Promise((r) => setTimeout(r, 5))
+  expect(lateDisconnect).toHaveBeenCalledTimes(1)
+})
+
+it('survives brief /api/config blips via cache or retry, rejects changed escrow addresses, and exposes pending/cancel helpers', async () => {
+  // 1) Warm cache with healthy config, then simulate a 6s /api/config blip (walletEscrowEnabled: false, same addresses)
+  fetchMock.mockResolvedValueOnce(response(config))
+  await api.config()
+
+  fetchMock.mockImplementation(async (url, options) => {
+    if (url === '/api/config') return response({ ...config, walletEscrowEnabled: false })
+    if (url === '/api/wallet/' + ticket.memo && !options?.method) return response({ status: 'held', id: 'game' })
+    throw new Error('Unexpected request: ' + url)
+  })
+  await fundTicket('token', 'game', ticket, 101n, { configRetryMs: 1, configRetries: 1 })
+  expect(send).toHaveBeenCalledTimes(1)
+
+  // 2) Security invariant: if /api/config returns a DIFFERENT escrow address while walletEscrowEnabled: false, NEVER trust cache!
+  send.mockClear()
+  fetchMock.mockReset()
+  fetchMock
+    .mockResolvedValueOnce(response({ ...config, walletEscrowEnabled: false, walletEscrowAddress: 'attacker' }))
+    .mockResolvedValueOnce(response({ ...config, walletEscrowEnabled: false, walletEscrowAddress: 'attacker' }))
+    .mockResolvedValueOnce(response({ ok: true }))
+  await expect(
+    fundTicket('token', 'game', ticket, 101n, { configRetryMs: 1, configRetries: 1 }),
+  ).rejects.toThrow(/Invalid or expired sponsored buy-in/)
+  expect(send).not.toHaveBeenCalled()
+  const deleteCall = fetchMock.mock.calls.find((c) => c[1]?.method === 'DELETE')
+  expect(deleteCall?.[1]).toMatchObject({ method: 'DELETE', keepalive: true })
+
+  // 3) Cold cache recovers if /api/config flips back to enabled on retry
+  resetConfigCache()
+  fetchMock.mockReset()
+  let cfgTries = 0
+  fetchMock.mockImplementation(async (url, options) => {
+    if (url === '/api/config') {
+      cfgTries++
+      return response({ ...config, walletEscrowEnabled: cfgTries >= 2 })
+    }
+    if (url === '/api/wallet/' + ticket.memo && !options?.method) return response({ status: 'held', id: 'game' })
+    throw new Error('Unexpected request: ' + url)
+  })
+  await fundTicket('token', 'game', ticket, 101n, { configRetryMs: 1, configRetries: 2 })
+  expect(cfgTries).toBe(2)
+  expect(send).toHaveBeenCalledTimes(1)
+
+  // 4) api.pendingWalletTicket & api.cancelWalletTicket helpers
+  fetchMock.mockReset()
+  const pendingPayload = {
+    ...ticket,
+    feegrantStatus: 'active' as const,
+    feegrantError: null,
+    gameType: 'poker',
+    gameId: 'game-123',
+  }
+  fetchMock
+    .mockResolvedValueOnce(response({ pending: pendingPayload }))
+    .mockResolvedValueOnce(response({ pending: null }))
+    .mockResolvedValueOnce(response({ ok: true }))
+
+  expect(await api.pendingWalletTicket('tok')).toEqual(pendingPayload)
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/wallet/pending')
+  expect(fetchMock.mock.calls[0][1]).toMatchObject({ cache: 'no-store' })
+
+  expect(await api.pendingWalletTicket('tok')).toBeNull()
+
+  expect(await api.cancelWalletTicket('tok', ticket.memo)).toEqual({ ok: true })
+  expect(fetchMock.mock.calls[2][0]).toBe('/api/wallet/' + ticket.memo)
+  expect(fetchMock.mock.calls[2][1]).toMatchObject({ method: 'DELETE', keepalive: true })
 })

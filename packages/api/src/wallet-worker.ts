@@ -358,7 +358,14 @@ export async function walletTick(
       'SELECT height FROM wallet_cursor WHERE chain_id=$1 AND denom=$2 AND address=$3 AND sponsor=$4 AND confirmations=$5 AND start_height=$6 AND gas=$7 AND gas_fee=$8',
       scope,
     )
-    if (!cursor || Number(cursor.height) > final) throw new Error('Wallet scope or chain height mismatch')
+    if (!cursor) throw new Error('Wallet scope or chain height mismatch')
+    const cursorHeight = Number(cursor.height)
+    if (cursorHeight > final) {
+      if (cursorHeight - final <= 10) {
+        throw new Error(`RPC temporarily unavailable: lagging head height ${final} behind cursor ${cursorHeight}`)
+      }
+      throw new Error('Wallet scope or chain height mismatch')
+    }
     // Search a bounded overlap to catch delayed indexing, dedup by receipt hash.
     const through = Math.min(final, Number(cursor.height) + 1000)
     const after = Math.max(p.startHeight - 1, Number(cursor.height) - 20)

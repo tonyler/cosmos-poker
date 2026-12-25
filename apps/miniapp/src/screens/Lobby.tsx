@@ -5,6 +5,7 @@ import { api } from '../lib/api.js'
 import { keplr, signInWithKeplr } from '../lib/keplr.js'
 import { gameById, GAMES } from '../games/registry.js'
 import { Hero, Row, Tile } from '../lounge/ui.js'
+import { PendingEntry } from '../components/lobby/PendingEntry.js'
 import { useWalletEscrow } from '../lounge/useWalletEscrow.js'
 
 const GITHUB_URL = 'https://github.com/tonyler/cosmos-poker'
@@ -88,6 +89,7 @@ export function Lobby() {
                 disabled={connecting} onClick={() => void connectWallet()}
               />
             )}
+            <PendingEntry />
             <game.Lobby paidOpen={paidOpen} />
           </main>
 

@@ -118,7 +118,7 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
   // ── Routes ────────────────────────────────────────────────────────────────
   await fastify.register(healthRoutes, { pool: sngPool, wallet: config.walletPolicy })
   await fastify.register(sessionRoutes, { appConfig: config, pool: sngPool })
-  await fastify.register(walletRoutes, { pool: sngPool })
+  await fastify.register(walletRoutes, { pool: sngPool, wallet: config.walletPolicy })
   await fastify.register(meRoutes, { appConfig: config, pool: sngPool })
   await fastify.register(ledgerRoutes)
   await fastify.register(adminRoutes, { pool: sngPool, adminToken: config.ADMIN_TOKEN })

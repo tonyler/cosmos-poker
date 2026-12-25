@@ -1,4 +1,4 @@
-import { issueTicket, walletReady } from '../wallet.js'
+import { hasPendingTicket, issueTicket, walletReady } from '../wallet.js'
 import type { WalletPolicy } from '@poker/chain'
 import type { FastifyPluginAsync } from 'fastify'
 import type { Pool } from 'pg'
@@ -138,6 +138,12 @@ export const sngRoutes: FastifyPluginAsync<SngRouteOpts> = async (fastify, {
 
       if (buyInUatom > 0n && !await walletReady(pool,wallet)) {
         return reply.status(503).send({ error: 'Paid games unavailable', code: 'WALLET_CLOSED' })
+      }
+      if (buyInUatom > 0n && await hasPendingTicket(pool, userId)) {
+        return reply.status(409).send({
+          error: 'Another paid entry is awaiting confirmation. Do not send twice.',
+          code: 'PENDING_WALLET_TICKET',
+        })
       }
       const created = await sng.createSngWithBuyIn(pool, buyInUatom, {
         allowBots: addBots, maxPlayers, walletCreator: buyInUatom > 0n ? userId : undefined,

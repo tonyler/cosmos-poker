@@ -56,7 +56,7 @@ it('asks for the Keplr confirmation once when paid tables are open', async () =>
   fireEvent.click(screen.getByRole('button', { name: /Join/ }))
 
   // No popup: the row itself waits for Keplr, and the rest of the menu is locked.
-  expect(screen.getByText('Confirm in Keplr')).toBeVisible()
+  expect(screen.getByText('Waiting for Keplr…')).toBeVisible()
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.queryByRole('button', { name: /Join/ })).toBeNull()
   expect(screen.getByRole('button', { name: 'Chess' })).toBeDisabled()

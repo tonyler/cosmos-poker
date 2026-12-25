@@ -19,7 +19,8 @@ export interface Keplr {
   enable(chainId: string): Promise<void>
   getKey(chainId: string): Promise<KeplrKey>
   signArbitrary(chainId: string, signer: string, data: string): Promise<KeplrSignature>
-  getOfflineSignerAuto(chainId: string, signOptions?: KeplrSignOptions): Promise<unknown>
+  getOfflineSignerAuto?(chainId: string, signOptions?: KeplrSignOptions): Promise<unknown>
+  getOfflineSigner?(chainId: string, signOptions?: KeplrSignOptions): unknown
   defaultOptions?: {
     sign?: KeplrSignOptions
     [key: string]: unknown
@@ -74,6 +75,14 @@ export interface WalletTicket {
   gas: string
   gasFee: string
   feegrantStatus?: 'pending' | 'active' | 'failed' | 'expired'
+  feegrantError?: string | null
+}
+
+export interface PendingWalletTicket extends WalletTicket {
+  feegrantStatus: 'pending' | 'active' | 'failed' | 'expired'
+  feegrantError: string | null
+  gameType: string
+  gameId: string
 }
 
 export function validateWalletTicket(config: ChainConfig, t: WalletTicket, expected: bigint, address: string) {
@@ -87,11 +96,56 @@ export function validateWalletTicket(config: ChainConfig, t: WalletTicket, expec
       !(Date.parse(t.expiresAt) > Date.now())) throw new Error('Invalid or expired sponsored buy-in')
 }
 
-const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v,i) => v === b[i])
+function toBytes(value: unknown): Uint8Array | null {
+  if (value instanceof Uint8Array) return value
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+  if (Array.isArray(value)) return Uint8Array.from(value as number[])
+  return null
+}
+
+const sameBytes = (a: Uint8Array, b: unknown) => {
+  const bytes = toBytes(b)
+  return bytes !== null && a.length === bytes.length && a.every((v, i) => v === bytes[i])
+}
+
+function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  message: string,
+  onLateResolve?: (value: T) => void,
+): Promise<T> {
+  let timedOut = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true
+      reject(new Error(message))
+    }, ms)
+  })
+  const tracked = promise.then(
+    (value) => {
+      if (timedOut) onLateResolve?.(value)
+      return value
+    },
+    (err) => {
+      if (timedOut) return undefined as unknown as T
+      throw err
+    },
+  )
+  return Promise.race([tracked, timeout]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer)
+  })
+}
 
 /** Never submit modified fees, edited memos or a wallet switch. Only direct
  * signing can preserve the fee-grant document byte-for-byte. */
-export async function sponsoredBuyIn(config: ChainConfig, t: WalletTicket, expected: bigint, onSigned: () => void) {
+export async function sponsoredBuyIn(
+  config: ChainConfig,
+  t: WalletTicket,
+  expected: bigint,
+  onSigned: () => void,
+  opts: { connectTimeoutMs?: number } = {},
+) {
   requireMainnet(config)
   const wallet = keplr()
   if (!wallet || !config.rpcUrl) throw new Error('Keplr is required for paid games')
@@ -99,43 +153,103 @@ export async function sponsoredBuyIn(config: ChainConfig, t: WalletTicket, expec
   validateWalletTicket(config,t,expected,(await wallet.getKey(config.chainId)).bech32Address)
   const { SigningStargateClient, assertIsDeliverTxSuccess } = await import('@cosmjs/stargate')
   type Direct = Extract<Parameters<typeof SigningStargateClient.connectWithSigner>[1], { signDirect: unknown }>
-  const prevDefaultOptions = wallet.defaultOptions
-  const hadDefaultOptions = Object.prototype.hasOwnProperty.call(wallet, 'defaultOptions')
-  wallet.defaultOptions = {
-    ...prevDefaultOptions,
-    sign: {
-      ...prevDefaultOptions?.sign,
-      preferNoSetFee: true,
-      preferNoSetMemo: true,
-    },
+  const signOptions: KeplrSignOptions = { preferNoSetFee: true, preferNoSetMemo: true }
+
+  // Mobile WebView wallet proxies sometimes expose non-writable/frozen defaultOptions.
+  let restoreDefaultOptions: (() => void) | undefined
+  try {
+    const prevDefaultOptions = wallet.defaultOptions
+    const hadDefaultOptions = Object.prototype.hasOwnProperty.call(wallet, 'defaultOptions')
+    wallet.defaultOptions = {
+      ...prevDefaultOptions,
+      sign: {
+        ...prevDefaultOptions?.sign,
+        preferNoSetFee: true,
+        preferNoSetMemo: true,
+      },
+    }
+    restoreDefaultOptions = () => {
+      if (hadDefaultOptions) wallet.defaultOptions = prevDefaultOptions
+      else delete wallet.defaultOptions
+    }
+  } catch {
+    try {
+      const current = wallet.defaultOptions
+      if (current && typeof current === 'object') {
+        const prevSign = current.sign
+        const hadSign = Object.prototype.hasOwnProperty.call(current, 'sign')
+        current.sign = { ...prevSign, preferNoSetFee: true, preferNoSetMemo: true }
+        restoreDefaultOptions = () => {
+          if (hadSign) current.sign = prevSign
+          else delete current.sign
+        }
+      }
+    } catch {
+      // Frozen proxy: signOptions passed to getOfflineSignerAuto/getOfflineSigner still apply.
+    }
   }
+
   let client: Awaited<ReturnType<typeof SigningStargateClient.connectWithSigner>> | undefined
   try {
-    const signer = await wallet.getOfflineSignerAuto(config.chainId, {
-      preferNoSetFee: true,
-      preferNoSetMemo: true,
-    }) as Direct
-    if (typeof signer.signDirect !== 'function') throw new Error('Direct wallet signing required')
+    let signer: Direct | undefined
+    if (typeof wallet.getOfflineSignerAuto === 'function') {
+      try {
+        const candidate = await wallet.getOfflineSignerAuto(config.chainId, signOptions) as Direct | undefined
+        if (candidate && typeof candidate.signDirect === 'function') signer = candidate
+      } catch {
+        // Fall back to getOfflineSigner below when available.
+      }
+    }
+    if (!signer && typeof wallet.getOfflineSigner === 'function') {
+      const candidate = await Promise.resolve(wallet.getOfflineSigner(config.chainId, signOptions)) as Direct | undefined
+      if (candidate && typeof candidate.signDirect === 'function') signer = candidate
+    }
+    if (!signer || typeof signer.signDirect !== 'function') throw new Error('Direct wallet signing required')
     const guarded: Direct = {
       getAccounts: () => signer.getAccounts(),
       async signDirect(address, doc) {
         const body = Uint8Array.from(doc.bodyBytes), auth = Uint8Array.from(doc.authInfoBytes)
-        const result = await signer.signDirect(address, doc)
-        if (address !== t.sender || doc.chainId !== t.chainId || result.signed.chainId !== t.chainId ||
-            !sameBytes(auth,result.signed.authInfoBytes) || !sameBytes(body,result.signed.bodyBytes) ||
-            Date.parse(t.expiresAt) <= Date.now()) throw new Error('Wallet changed the sponsored transfer or ticket expired')
+        const normalizedDoc = { ...doc, bodyBytes: Uint8Array.from(body), authInfoBytes: Uint8Array.from(auth) }
+        const result = await signer.signDirect(address, normalizedDoc)
+        const signedBody = toBytes(result?.signed?.bodyBytes)
+        const signedAuth = toBytes(result?.signed?.authInfoBytes)
+        if (address !== t.sender || doc.chainId !== t.chainId || result?.signed?.chainId !== t.chainId ||
+            !signedAuth || !signedBody || !sameBytes(auth, signedAuth) || !sameBytes(body, signedBody) ||
+            Date.parse(t.expiresAt) <= Date.now()) {
+          throw new Error('Wallet changed the sponsored transfer or ticket expired')
+        }
         onSigned()
+        if (result.signed.bodyBytes !== signedBody || result.signed.authInfoBytes !== signedAuth) {
+          return {
+            ...result,
+            signed: { ...result.signed, bodyBytes: signedBody, authInfoBytes: signedAuth },
+          }
+        }
         return result
       },
     }
-    client = await SigningStargateClient.connectWithSigner(config.rpcUrl, guarded)
-    if (await client.getChainId() !== COSMOS_HUB_CHAIN_ID) throw new Error('Wrong chain')
+    const connectTimeoutMs = opts.connectTimeoutMs ?? 20_000
+    client = await withTimeout(
+      SigningStargateClient.connectWithSigner(config.rpcUrl, guarded),
+      connectTimeoutMs,
+      'RPC connection timed out. Please try again.',
+      (lateClient) => { lateClient.disconnect() },
+    )
+    const chainId = await withTimeout(
+      client.getChainId(),
+      connectTimeoutMs,
+      'RPC chain check timed out. Please try again.',
+    )
+    if (chainId !== COSMOS_HUB_CHAIN_ID) throw new Error('Wrong chain')
     const result = await client.sendTokens(t.sender,t.depositAddress,[{denom:t.denom,amount:t.amountUatom}],
       { gas:t.gas, amount:[{denom:t.denom,amount:t.gasFee}], granter:t.sponsor },t.memo)
     assertIsDeliverTxSuccess(result)
   } finally {
-    if (hadDefaultOptions) wallet.defaultOptions = prevDefaultOptions
-    else delete wallet.defaultOptions
+    try {
+      restoreDefaultOptions?.()
+    } catch {
+      // Ignore read-only/non-configurable proxy cleanup errors.
+    }
     client?.disconnect()
   }
 }
