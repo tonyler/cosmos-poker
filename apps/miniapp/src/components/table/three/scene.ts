@@ -77,6 +77,8 @@ const v = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
 
 const CARD_W = 0.76
 const CARD_H = 1.07
+// How far a winning board card rises.
+const LIFT = 0.28
 const CHIP_R = 0.2
 const CHIP_H = 0.058
 const SUITS = { s: '♠', h: '♥', d: '♦', c: '♣' } as const
@@ -283,7 +285,8 @@ export function createTableScene(host: HTMLElement, options: { still: boolean } 
   table.add(deck)
 
   // ── Spots ────────────────────────────────────────────────────────────────
-  const boardZ = () => -0.05 * size.rz
+  // Nearer than the middle: the far bets and the pot need the room behind it.
+  const boardZ = () => 0.08 * size.rz
   const boardSpot = (i: number) => v((i - 2) * (CARD_W + 0.085), 0.14, boardZ())
   const potSpot = () => v(0, 0, boardZ() - CARD_H / 2 - 0.72)
   const deckSpot = () => v(-size.rx * 0.6, 0, boardZ() - CARD_H - 0.45)
@@ -445,7 +448,9 @@ export function createTableScene(host: HTMLElement, options: { still: boolean } 
     spots[model.meId] = project(myBetSpot())
     const corners = [-1, 1].flatMap((side) => [-1, 1].map((edge) => project(boardSpot(edge < 0 ? 0 : 4).add(v((edge * CARD_W) / 2, 0, (side * CARD_H) / 2)))))
     const xs = corners.map((c) => c.x)
-    const ys = corners.map((c) => c.y)
+    // The top counts a raised card too, so labels above the board never touch one.
+    const raised = [0, 4].map((i) => project(boardSpot(i).add(v(0, LIFT, -CARD_H / 2))))
+    const ys = [...corners, ...raised].map((c) => c.y)
     const board = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) }
     options.onAnchors({ board, seats, chins, bets: spots, pot: project(potSpot()), deck: project(deckSpot()), stack: project(myStackSpot) })
   }
@@ -679,7 +684,7 @@ export function createTableScene(host: HTMLElement, options: { still: boolean } 
         halo.visible = lit
         face.color.setScalar(next.best.length && !lit ? 0.3 : 0.8)
         face.emissiveIntensity = next.best.length && !lit ? 0.01 : 0.07
-        card.position.y = boardSpot(i).y + (lit ? 0.28 : 0)
+        card.position.y = boardSpot(i).y + (lit ? LIFT : 0)
       })
     })
 

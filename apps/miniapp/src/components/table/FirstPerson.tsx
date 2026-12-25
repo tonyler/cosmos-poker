@@ -18,6 +18,7 @@ import './table3d.css'
 // Height kept for the action rows; short screens use slimmer rows.
 const RAIL = 172
 const SHORT_RAIL = 158
+const WAGER_H = 22
 // Rough size of a seat label (with and without the shown hand above it) and where it may sit.
 const ROOMY = { w: 92, h: 56, shown: 120, edge: 56, minTop: 64, minShownTop: 126, tableTop: 74 }
 const COMPACT = { w: 76, h: 52, shown: 86, edge: 40, minTop: 56, minShownTop: 128, tableTop: 60 }
@@ -269,6 +270,22 @@ export function FirstPerson(props: FirstPersonProps) {
     </b>
   ))
 
+  // Bet labels never sit on the community cards or on the pot label above them.
+  const wagerAt = (spot: Screen, amount: number) => {
+    const { board } = anchors!
+    const half = amount.toLocaleString().length * 4 + 8
+    let x = spot.x
+    let y = spot.y + 12
+    const pot = { x: anchors!.pot.x, half: potTotal.toLocaleString().length * (compact ? 6 : 7.5) + 14, top: board.top - (compact ? 32 : 38) }
+    if (x + half > board.left && x - half < board.right && y + WAGER_H > board.top && y < board.bottom) y = board.bottom + 6
+    else if (potTotal > 0 && y < board.top && y + WAGER_H > pot.top && Math.abs(x - pot.x) < pot.half + half) {
+      // A side bet steps out beside the pot; the one facing me goes above it.
+      if (Math.abs(x - pot.x) < 8) y = pot.top - WAGER_H - 2
+      else x = pot.x + Math.sign(x - pot.x) * (pot.half + half + 2)
+    }
+    return { left: x, top: y }
+  }
+
   const mine = view.myHoleCards
   const folded = me?.status === 'folded'
   const scale = cardW / 52
@@ -290,16 +307,21 @@ export function FirstPerson(props: FirstPersonProps) {
         const badge = shown ? { text: compact ? shown.handName.split(',')[0]! : shown.handName, tone: winner ? 'allin' : 'dim' } : badgeOf(player, acting)
         const name = nameMap[player.userId] ?? player.userId.slice(0, 8)
         // Far seats show their hand under the chin, so the cat's face stays in view.
-        const x = clampX(spot.x)
+        // A wide hand name needs more room from the screen edge.
+        // So does the wider plate of whoever is to act.
+        const edge = shown && !compact ? 78 : acting && compact ? seat.edge + 6 : seat.edge
+        const x = Math.min(width - edge, Math.max(edge, spot.x))
         const chin = !compact && Boolean(shown) && spot.y < 170
-        // On phones a side seat's shown hand hangs lower, clear of the seat behind it.
-        const low = compact && shown && (spot.x < 76 || spot.x > width - 76) ? 28 : 0
+        // On phones a side seat hangs a little lower, more with its hand shown, clear of the seat behind it.
+        const low = compact && (spot.x < 76 || spot.x > width - 76) ? (shown ? (opponents.length > 3 ? 64 : 28) : 10) : 0
         const top = chin ? anchors.chins[player.userId]!.y : Math.max(shown ? seat.minShownTop : seat.minTop, spot.y + low)
         // A side seat that would land on the community cards sits just under them instead.
         const height = shown ? seat.shown : seat.h
         const [from, to] = chin ? [top, top + height] : [top - height, top]
         const { board } = anchors
-        const covers = x + seat.w / 2 > board.left && x - seat.w / 2 < board.right && to > board.top && from < board.bottom
+        // A hand name can be wider than the plate.
+        const half = (shown ? seat.w + 8 : seat.w) / 2
+        const covers = x + half > board.left && x - half < board.right && to > board.top && from < board.bottom
         const below = chin || covers
         return (
           <div
@@ -338,7 +360,7 @@ export function FirstPerson(props: FirstPersonProps) {
       })}
 
       {anchors && potTotal > 0 && !(awarded && cue.potLeave === null) && (
-        <div className="t3-pot" data-testid="pot" data-leaving={cue.potLeave !== null} style={{ left: anchors.pot.x, top: Math.max(anchors.pot.y, anchors.board.top + 24), transitionDelay: `${cue.potLeave ?? 0}ms` }}>
+        <div className="t3-pot" data-testid="pot" data-leaving={cue.potLeave !== null} style={{ left: anchors.pot.x, top: anchors.board.top - 4, transitionDelay: `${cue.potLeave ?? 0}ms` }}>
           <AnimatedNumber value={potTotal} delayMs={still ? 0 : cue.potCount} />
         </div>
       )}
@@ -346,7 +368,7 @@ export function FirstPerson(props: FirstPersonProps) {
       {anchors && players.filter((p) => p.currentBet > 0).map((p) => {
         const spot = anchors.bets[p.userId]
         return spot && (
-          <span key={`${p.userId}-${view.street}-${p.currentBet}`} className="t3-wager" style={{ left: spot.x, top: spot.y + 12, animationDelay: `${still ? 0 : cue.bet[p.userId] ?? 0}ms` }}>
+          <span key={`${p.userId}-${view.street}-${p.currentBet}`} className="t3-wager" style={{ ...wagerAt(spot, p.currentBet), animationDelay: `${still ? 0 : cue.bet[p.userId] ?? 0}ms` }}>
             {p.currentBet.toLocaleString()}
           </span>
         )

@@ -115,8 +115,11 @@
 
 .t3-plate {
   position: relative;
-  display: grid;
-  justify-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  column-gap: 3px;
   min-width: 66px;
   max-width: 92px;
   padding: 3px 9px 4px;
@@ -126,11 +129,16 @@
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
   line-height: 1.15;
 }
-.t3-plate > svg { position: absolute; left: -12px; top: 50%; margin-top: -13px; }
+/* The clock takes its own place beside the name, never over it, the stack or the blind badge. */
+.t3-seat[data-acting='true'] .t3-plate { max-width: 108px; }
+.t3-plate > svg { order: -3; width: 14px; height: 14px; }
+/* Breaks the line after the name (and the clock beside it). */
+.t3-plate::after { content: ''; order: -2; flex-basis: 100%; }
 .t3-seat[data-acting='true'] .t3-plate { border-color: var(--t3-mint); box-shadow: 0 0 0 1px var(--t3-mint), 0 0 24px rgba(25, 230, 140, 0.75); }
 .t3-seat[data-winner='true'] .t3-plate { border-color: #ffe39a; background: var(--t3-metal); box-shadow: 0 0 26px rgba(244, 185, 52, 0.75); color: #221503; }
 .t3-seat[data-winner='true'] :is(.t3-name, .t3-stack) { color: #221503; }
-.t3-name { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 600; color: #b9b1bf; }
+.t3-name { order: -2; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 600; color: #b9b1bf; }
+.t3-plate > svg ~ .t3-name { max-width: calc(100% - 17px); }
 .t3-stack { color: #ffd978; font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 .t3-role {
@@ -174,7 +182,7 @@
   white-space: nowrap;
   z-index: 2;
 }
-.t3-pot { margin-top: -18px; translate: 0 -100%; padding: 0 14px; box-shadow: 0 0 26px rgba(244, 185, 52, 0.55); color: #ffe29a; font-size: 23px; font-weight: 800; line-height: 1.25; text-shadow: 0 0 12px rgba(244, 185, 52, 0.8); transition: opacity 0.12s; }
+.t3-pot { translate: 0 -100%; padding: 0 14px; box-shadow: 0 0 26px rgba(244, 185, 52, 0.55); color: #ffe29a; font-size: 23px; font-weight: 800; line-height: 1.25; text-shadow: 0 0 12px rgba(244, 185, 52, 0.8); transition: opacity 0.12s; }
 .t3-pot[data-leaving='true'] { opacity: 0; }
 .t3-wager { font-size: 16px; animation: t3-pop 0.25s backwards; }
 
@@ -203,10 +211,13 @@
 }
 
 /* Phones: small labels, so five seats sit side by side without covering each other or the cats. */
-.t3[data-compact='true'] .t3-plate { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 3px; min-width: 58px; max-width: 76px; padding: 2px 4px 3px; border-radius: 7px; }
-.t3[data-compact='true'] .t3-name { order: -2; flex-basis: 100%; font-size: 11px; text-align: center; }
+.t3[data-compact='true'] .t3-plate { min-width: 58px; max-width: 76px; padding: 2px 4px 3px; border-radius: 7px; }
+.t3[data-compact='true'] .t3-name { font-size: 11px; text-align: center; }
 .t3[data-compact='true'] .t3-stack { font-size: 15px; }
 .t3[data-compact='true'] .t3-plate .t3-role { position: static; order: -1; min-width: 14px; height: 14px; font-size: 9px; }
+.t3[data-compact='true'] .t3-plate > svg { width: 13px; height: 13px; }
+/* A little wider on your turn to act, so the clock does not clip the name. */
+.t3[data-compact='true'] .t3-seat[data-acting='true'] .t3-plate { max-width: 88px; }
 .t3[data-compact='true'] .t3-badge { max-width: 76px; padding: 0 6px; font-size: 11px; line-height: 15px; }
 .t3[data-compact='true'] .t3-badge[data-hand] { max-width: 80px; padding: 0 3px; font-size: 10px; }
 .t3[data-compact='true'] .t3-shown { zoom: 0.6; margin-bottom: -4px; }
@@ -220,6 +231,8 @@
   .t3[data-compact='true'] .t3-plate { column-gap: 2px; min-width: 52px; max-width: 66px; padding: 2px 1px 3px; }
   .t3[data-compact='true'] .t3-plate .t3-role { min-width: 12px; padding: 0 2px; }
   .t3[data-compact='true'] .t3-pot { font-size: 16px; }
+  .t3[data-compact='true'] .t3-mine { gap: 4px; padding: 1px 6px; }
+  .t3[data-compact='true'] .t3-seat[data-acting='true'] .t3-plate { max-width: 76px; }
   .t3[data-compact='true'] .t3-name { font-size: 10px; }
   .t3[data-compact='true'] .t3-stack { font-size: 13px; }
   .t3[data-compact='true'] .t3-shown { zoom: 0.54; }
