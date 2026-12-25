@@ -74,7 +74,7 @@ export function HandHistory() {
   const hands = data && myUserId ? parseHands(data.events, myUserId) : []
 
   return (
-    <div className="lg lg-page" data-screen="hand-history">
+    <div className="lg lg-page">
       <BackHeader title="Hand history" onBack={() => setScreen('result')} />
       <div className="lg-body">
         <div className="lg-col">

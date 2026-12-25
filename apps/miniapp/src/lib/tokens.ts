@@ -5,10 +5,10 @@
 //       Sundae-inspired glassmorphism + warm casino gold.
 export const T = {
   // Room: deep purple-black void, like SundaeSwap's #110a1f
-  base:          '#0a080c',
-  roomVoid:      '#050406',
-  surface:       '#17141c',
-  surfaceRaised: '#221d29',
+  base:          '#171129',
+  roomVoid:      '#120e20',
+  surface:       '#221b38',
+  surfaceRaised: '#2c2349',
   modalBg:       'rgba(5, 4, 6, 0.97)',
   glass:         'rgba(16, 14, 19, 0.72)',
   cardBg:        'rgba(23, 20, 28, 0.65)',
@@ -80,10 +80,10 @@ export const T = {
   bbBorder:  '#e06060',
   bbText:    '#fff0ee',
 
-  // Fonts: one rounded family everywhere (same as the lounge)
-  syne: "'Rubik', system-ui, sans-serif",
-  sans: "'Rubik', system-ui, sans-serif",
-  mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
+  // Fonts: Fredoka for titles and numbers, Nunito for text (same as the lounge)
+  syne: "'Fredoka', system-ui, sans-serif",
+  sans: "'Nunito', system-ui, sans-serif",
+  mono: "'Fredoka', system-ui, sans-serif",
 
   // Shadows: softer, more atmospheric
   shadowPill:   '0 4px 24px rgba(0, 0, 0, 0.45)',

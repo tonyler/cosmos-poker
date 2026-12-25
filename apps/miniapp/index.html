@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self' wss: https:; img-src 'self' data: https:; frame-ancestors 'none';">
 <title>MEOW</title>
-<meta name="theme-color" content="#0a080c">
+<meta name="theme-color" content="#171129">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Roboto+Slab:wght@800&family=Rubik:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
@@ -17,27 +17,27 @@
 :root { --safe-top: 0px; }
 @supports (-webkit-touch-callout: none) { :root { --safe-top: env(safe-area-inset-top); } }
 html, body, #root { height: 100%; width: 100%; overflow: hidden; }
-body { background: #050406; font-family: 'Rubik', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+body { background: #120e20; font-family: 'Nunito', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 /* Universal press feedback */
 button:not(:disabled) { transition: transform 0.09s ease, opacity 0.09s ease; }
-button:enabled:active:not(:disabled) { transform: scale(0.94); opacity: 0.78; }
+button:enabled:active:not(:disabled) { transform: scale(0.96); opacity: 0.88; }
 @media (prefers-reduced-motion: reduce) {
   button:not(:disabled) { transition: opacity 0.09s ease; }
   button:enabled:active:not(:disabled) { transform: none; }
 }
 input[type='range'].poker-slider {
   -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 999px;
-  background: linear-gradient(90deg, rgba(229, 23, 63, 0.35), rgba(244, 192, 78, 0.65)); outline: none;
+  background: linear-gradient(90deg, rgba(156, 131, 255, 0.5), rgba(255, 138, 76, 0.85)); outline: none;
 }
 input[type='range'].poker-slider::-webkit-slider-thumb {
   -webkit-appearance: none; appearance: none; width: 24px; height: 24px; border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #f5d276, #dca732 65%, #8a6412);
-  border: 2px solid #ffffff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65); cursor: pointer;
+  background: #ff8a4c;
+  border: 3px solid #fff6ee; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65); cursor: pointer;
 }
 input[type='range'].poker-slider::-moz-range-thumb {
   width: 24px; height: 24px; border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #f5d276, #dca732 65%, #8a6412);
-  border: 2px solid #ffffff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65); cursor: pointer;
+  background: #ff8a4c;
+  border: 3px solid #fff6ee; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65); cursor: pointer;
 }
 </style>
 </head>

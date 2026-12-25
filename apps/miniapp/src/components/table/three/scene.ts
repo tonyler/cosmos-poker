@@ -102,7 +102,7 @@ function faceTexture(card: Card) {
     g.fillStyle = SUIT_INK[suit]
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    g.font = '800 172px "Roboto Slab", Georgia, serif'
+    g.font = '700 180px "Fredoka", system-ui, sans-serif'
     g.fillText(rank, w / 2, 112)
     g.font = '190px system-ui, sans-serif'
     g.fillText(`${SUITS[suit]}\uFE0E`, w / 2, 262)
@@ -165,7 +165,7 @@ export function createTableScene(host: HTMLElement, options: { still: boolean } 
   const pool = new THREE.SpotLight(0xffd08a, 1.7, 0, Math.atan(5.2 / 9), 1, 0)
   pool.position.set(0, 9, 0.8)
   pool.target.position.set(0, 0, -0.4)
-  const dusk = new THREE.DirectionalLight(0xff2a55, 1.5)
+  const dusk = new THREE.DirectionalLight(0x7a5cff, 1.7)
   dusk.position.set(4, 3.5, -6)
   scene.add(lamp, pool, pool.target, dusk)
 
@@ -186,7 +186,7 @@ export function createTableScene(host: HTMLElement, options: { still: boolean } 
   const table = new THREE.Group()
   scene.add(table)
   const feltMaterial = standard({ map: keep(felt()), roughness: 0.95 })
-  const wood = standard({ color: 0x0c080a, roughness: 0.16, metalness: 0.55 })
+  const wood = standard({ color: 0x1c1436, roughness: 0.16, metalness: 0.55 })
   const brass = standard({ color: BRASS, roughness: 0.18, metalness: 0.95, emissive: 0x3a2400 })
   const drum = own(new THREE.CylinderGeometry(1, 0.96, 0.34, 72))
   const top = mesh(drum, [wood, feltMaterial, wood], false)
@@ -913,7 +913,7 @@ export function createTableScene(host: HTMLElement, options: { still: boolean } 
   }
   canvas.addEventListener('webglcontextlost', lost)
   // Card faces need the game font; redraw them once it has loaded.
-  void document.fonts?.load('800 100px "Roboto Slab"').then(() => {
+  void document.fonts?.load('700 100px "Fredoka"').then(() => {
     if (dead) return
     for (const [card, texture] of faces) {
       texture.image = faceTexture(card).image

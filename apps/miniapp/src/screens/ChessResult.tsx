@@ -65,7 +65,7 @@ export function ChessResult() {
 
   if (!match?.result) {
     return (
-      <div className="lg lg-page" data-screen="chess-result">
+      <div className="lg lg-page">
         <div className="lg-body">
           <div className="lg-col">
             {matchId && <p role="status" className="lg-status lg-outcome">{error ?? 'Loading result…'}</p>}
@@ -94,7 +94,7 @@ export function ChessResult() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="lg lg-page" data-screen="chess-result">
+      <div className="lg lg-page">
         {iWon && <GoldSparks />}
         <div className="lg-body">
           <div className="lg-col">

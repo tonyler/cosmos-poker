@@ -136,7 +136,7 @@ export function ChessScreen() {
 
   if (!chessView) {
     return (
-      <div className="lg lg-page" data-screen="chess">
+      <div className="lg lg-page">
         <div className="lg-splash">
           <span className="lg-spinner" aria-hidden />
           <p role="status" className="lg-status">{settlementPending ? 'Finalizing…' : 'Connecting…'}</p>
@@ -165,7 +165,7 @@ export function ChessScreen() {
   const boardOff = socketStatus !== 'connected' || settlementPending || retiring
 
   return (
-    <div className="lg lg-page lg-chess" data-screen="chess" data-3d={table.view3d || undefined}>
+    <div className="lg lg-page lg-chess" data-3d={table.view3d || undefined}>
       {table.view3d && (
         // The same cat every time you meet the same player.
         <ChessTable3D view={chessView} onMove={handleMove} disabled={boardOff} opponentId={userIds[oppColor] || chessMatchId} area={areaRef} onFail={table.fail} />

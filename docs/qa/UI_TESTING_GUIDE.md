@@ -66,4 +66,4 @@ Automated DOM checks catch bounding-box overlaps and clipping, while visual insp
 2. **Seat Plates:** Does the TimerRing overlap `SB`/`BB`/`D` role badges or player names?
 3. **Hole Cards & Action Bar:** Are hole cards cleanly separated from the bottom action bar, raise slider, and chip stack?
 4. **3D Chess Framing:** Are all 64 squares, pieces, clocks, captured pieces, move strip, and opponent cat clearly visible and unclipped on both White and Black POV?
-5. **Typography & Polish:** Are Rubik fonts active, contrast crisp, zero em dashes, zero AI-slop explainer modals, and zero unexpected scrollbars?
+5. **Typography & Polish:** Are Fredoka/Nunito fonts active (sentence case, no heavy serif), contrast crisp, zero em dashes, zero AI-slop explainer modals, and zero unexpected scrollbars?

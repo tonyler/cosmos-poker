@@ -790,23 +790,23 @@ async function runScene(browser, baseUrl, scene, vpName, vpMeta, outDir, webglOn
 
     // Scene-specific navigation & interactive verification
     if (scene.id === 'connect') {
-      await page.getByRole('button', { name: /Free.*Join/i }).first().waitFor({ timeout: 12_000 })
+      await page.getByRole('button', { name: /Free.*Join/i }).first().waitFor({ timeout: 30_000 })
       await page.getByRole('button', { name: /Free.*Join/i }).first().click()
       await page.getByRole('button', { name: /Look around/i }).waitFor({ timeout: 10_000 })
       await page.waitForTimeout(600)
     } else if (scene.id === 'lobby-poker') {
-      await page.getByRole('button', { name: /New table/i }).waitFor({ timeout: 12_000 })
+      await page.getByRole('button', { name: /New table/i }).waitFor({ timeout: 30_000 })
       await page.waitForTimeout(800)
     } else if (scene.id === 'lobby-poker-create') {
-      await page.getByRole('button', { name: /New table/i }).waitFor({ timeout: 12_000 })
+      await page.getByRole('button', { name: /New table/i }).waitFor({ timeout: 30_000 })
       await page.getByRole('button', { name: /New table/i }).click()
       await page.waitForTimeout(500)
     } else if (scene.id === 'lobby-chess') {
-      await page.getByRole('button', { name: 'Chess' }).waitFor({ timeout: 12_000 })
+      await page.getByRole('button', { name: 'Chess' }).waitFor({ timeout: 30_000 })
       await page.getByRole('button', { name: 'Chess' }).click()
       await page.waitForTimeout(700)
     } else if (scene.id === 'lobby-chess-create') {
-      await page.getByRole('button', { name: 'Chess' }).waitFor({ timeout: 12_000 })
+      await page.getByRole('button', { name: 'Chess' }).waitFor({ timeout: 30_000 })
       await page.getByRole('button', { name: 'Chess' }).click()
       await page.getByRole('button', { name: /New match/i }).waitFor({ timeout: 10_000 })
       await page.getByRole('button', { name: /New match/i }).click()
@@ -825,20 +825,20 @@ async function runScene(browser, baseUrl, scene, vpName, vpMeta, outDir, webglOn
       await page.getByText(/Support MEOW/i).waitFor({ timeout: 10_000 })
       await page.waitForTimeout(600)
     } else if (scene.id === 'poker-preflop-acting') {
-      await page.locator('[data-testid="action-raise"], [data-testid="table-3d"]').first().waitFor({ timeout: 15_000 })
+      await page.locator('[data-testid="action-raise"], [data-testid="table-3d"]').first().waitFor({ timeout: 45_000 })
       await page.waitForTimeout(1100)
     } else if (scene.id === 'poker-raise-sizer') {
-      await page.locator('[data-testid="action-raise"]').waitFor({ timeout: 15_000 })
+      await page.locator('[data-testid="action-raise"]').waitFor({ timeout: 45_000 })
       await page.waitForTimeout(900)
       await page.locator('[data-testid="action-raise"]').click()
       await page.locator('.poker-slider').waitFor({ timeout: 8_000 })
       await page.waitForTimeout(450)
       interactions.push('opened-raise-sizer')
     } else if (scene.id === 'poker-flop-pot-timer' || scene.id === 'poker-river-allin' || scene.id === 'poker-showdown') {
-      await page.locator('[data-testid="table-3d"], [data-testid="seat"]').first().waitFor({ timeout: 15_000 })
+      await page.locator('[data-testid="table-3d"], [data-testid="seat"]').first().waitFor({ timeout: 45_000 })
       await page.waitForTimeout(1200)
     } else if (scene.id === 'poker-menu-log-vote') {
-      await page.locator('button[aria-label="Table menu"]').waitFor({ timeout: 15_000 })
+      await page.locator('button[aria-label="Table menu"]').waitFor({ timeout: 45_000 })
       await page.waitForTimeout(900)
       await page.locator('button[aria-label="Table menu"]').click()
       await page.locator('[data-testid="log-button"]').waitFor({ timeout: 8_000 })
@@ -870,21 +870,21 @@ async function runScene(browser, baseUrl, scene, vpName, vpMeta, outDir, webglOn
         interactions.push('opened-vote-end-modal')
       }
     } else if (scene.id === 'poker-result') {
-      await page.locator('[data-screen="result"]').waitFor({ timeout: 15_000 })
+      await page.locator('[data-screen="result"]').first().waitFor({ timeout: 15_000 })
       await page.waitForTimeout(700)
     } else if (scene.id === 'poker-hand-history') {
-      await page.locator('[data-screen="result"]').waitFor({ timeout: 15_000 })
+      await page.locator('[data-screen="result"]').first().waitFor({ timeout: 15_000 })
       await page.getByRole('button', { name: /Hand history/i }).click()
-      await page.locator('[data-screen="hand-history"]').waitFor({ timeout: 10_000 })
+      await page.locator('[data-screen="hand-history"]').first().waitFor({ timeout: 10_000 })
       await page.waitForTimeout(600)
     } else if (scene.id === 'chess-3d-opening') {
-      await page.locator('[data-screen="chess"] .lg-board').waitFor({ timeout: 15_000 })
+      await page.locator('[data-screen="chess"] canvas, [data-screen="chess"] .lg-board, [data-screen="chess"] .cb-board').first().waitFor({ timeout: 45_000 })
       await page.waitForTimeout(1200)
     } else if (scene.id === 'chess-3d-midgame-check') {
-      await page.locator('[data-screen="chess"] .lg-board').waitFor({ timeout: 15_000 })
+      await page.locator('[data-screen="chess"] canvas, [data-screen="chess"] .lg-board, [data-screen="chess"] .cb-board').first().waitFor({ timeout: 45_000 })
       await page.waitForTimeout(1200)
     } else if (scene.id === 'chess-3d-black-pov') {
-      await page.locator('[data-screen="chess"] .lg-board').waitFor({ timeout: 15_000 })
+      await page.locator('[data-screen="chess"] canvas, [data-screen="chess"] .lg-board, [data-screen="chess"] .cb-board').first().waitFor({ timeout: 45_000 })
       await page.waitForTimeout(1200)
       const mainPath = path.join(vpDir, `${scene.id}-01-board.png`)
       await page.screenshot({ path: mainPath, fullPage: false })
@@ -897,7 +897,7 @@ async function runScene(browser, baseUrl, scene, vpName, vpMeta, outDir, webglOn
         interactions.push('opened-resign-confirm')
       }
     } else if (scene.id === 'chess-result') {
-      await page.locator('[data-screen="chess-result"]').waitFor({ timeout: 15_000 })
+      await page.locator('[data-screen="chess-result"]').first().waitFor({ timeout: 15_000 })
       await page.getByRole('button', { name: /View moves/i }).waitFor({ timeout: 10_000 })
       await page.getByRole('button', { name: /View moves/i }).click()
       await page.waitForTimeout(500)

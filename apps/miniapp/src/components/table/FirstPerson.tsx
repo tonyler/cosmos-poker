@@ -5,6 +5,7 @@ import { useReducedMotion } from 'framer-motion'
 import type { ActionType, ClientPlayerView, ClientView, WsStatus } from '../../types.js'
 import { ActionBar } from './ActionBar.js'
 import { TimerRing } from './TimerRing.js'
+import { Ambient } from '../../lounge/Ambient.js'
 import { AnimatedNumber } from '../ui/AnimatedNumber.js'
 import { CardFace } from '../ui/Card.js'
 import { FlippingCard } from '../ui/FlippingCard.js'
@@ -20,7 +21,7 @@ const RAIL = 172
 const SHORT_RAIL = 158
 const WAGER_H = 22
 // Rough size of a seat label (with and without the shown hand above it) and where it may sit.
-const ROOMY = { w: 92, h: 56, shown: 120, edge: 56, minTop: 64, minShownTop: 126, tableTop: 74 }
+const ROOMY = { w: 122, h: 56, shown: 124, edge: 68, minTop: 64, minShownTop: 126, tableTop: 74 }
 const COMPACT = { w: 76, h: 52, shown: 86, edge: 40, minTop: 56, minShownTop: 128, tableTop: 60 }
 
 interface FirstPersonProps {
@@ -292,6 +293,7 @@ export function FirstPerson(props: FirstPersonProps) {
 
   return (
     <div ref={root} className="t3" data-testid="table-3d" data-landscape={landscape} data-compact={compact}>
+      <Ambient />
       <div ref={host} className="t3-canvas" />
       <p className="t3-sr">
         Board: {view.communityCards.join(' ') || 'empty'}. Your cards: {mine.join(' ') || 'none'}.

@@ -92,7 +92,7 @@ export function createChessScene(host: HTMLElement, options: { still: boolean; o
   const pool = new THREE.SpotLight(0xffd08a, 1.7, 0, Math.atan(5.2 / 9), 1, 0)
   pool.position.set(0, 9, 0.8)
   pool.target.position.set(0, 0, -0.4)
-  const dusk = new THREE.DirectionalLight(0xff2a55, 1.4)
+  const dusk = new THREE.DirectionalLight(0x7a5cff, 1.6)
   dusk.position.set(4, 3.5, -6)
   scene.add(lamp, pool, pool.target, dusk)
 
@@ -108,7 +108,7 @@ export function createChessScene(host: HTMLElement, options: { still: boolean; o
   const size = { rx: 4.5, rz: 3.95 }
   const table = new THREE.Group()
   scene.add(table)
-  const wood = standard({ color: 0x0c080a, roughness: 0.16, metalness: 0.55 })
+  const wood = standard({ color: 0x1c1436, roughness: 0.16, metalness: 0.55 })
   const brass = standard({ color: BRASS, roughness: 0.18, metalness: 0.95, emissive: 0x3a2400 })
   const top = mesh(own(new THREE.CylinderGeometry(1, 0.96, 0.34, 72)), [wood, standard({ map: keep(felt()), roughness: 0.95 }), wood], false)
   top.scale.set(size.rx, 1, size.rz)
@@ -142,7 +142,7 @@ export function createChessScene(host: HTMLElement, options: { still: boolean; o
   }
   const tile = own(new THREE.PlaneGeometry(S, S).rotateX(-Math.PI / 2))
   const light = standard({ color: 0xbfa98c, roughness: 0.34, metalness: 0.05 })
-  const dark = standard({ color: 0x4a0f1e, roughness: 0.26, metalness: 0.2 })
+  const dark = standard({ color: 0x3a2466, roughness: 0.26, metalness: 0.2 })
   for (let col = 0; col < 8; col++) {
     for (let row = 0; row < 8; row++) {
       const square = mesh(tile, (col + row) % 2 ? dark : light, false)
@@ -154,14 +154,14 @@ export function createChessScene(host: HTMLElement, options: { still: boolean; o
   const labels = (mine: 'white' | 'black') => canvasTexture(1024, 1024, (g, w) => {
     g.clearRect(0, 0, w, w)
     g.fillStyle = '#e2b45a'
-    g.font = '700 30px "Rubik", system-ui, sans-serif'
+    g.font = '600 32px "Fredoka", system-ui, sans-serif'
     g.textAlign = 'center'
     g.textBaseline = 'middle'
     const px = w / (EDGE * 2)
     for (let i = 0; i < 8; i++) {
       const along = (EDGE + (i - 3.5) * S) * px
       const rim = (EDGE + HALF + 0.14) * px
-      g.fillText((mine === 'white' ? FILES : 'hgfedcba')[i]!.toUpperCase(), along, rim)
+      g.fillText((mine === 'white' ? FILES : 'hgfedcba')[i]!, along, rim)
       g.fillText((mine === 'white' ? '87654321' : '12345678')[i]!, rim, along)
     }
   })
@@ -537,7 +537,7 @@ export function createChessScene(host: HTMLElement, options: { still: boolean; o
   }
   canvas.addEventListener('webglcontextlost', lost)
   // The edge letters want the game font; redraw them once it has loaded.
-  void document.fonts?.load('700 30px "Rubik"').then(() => {
+  void document.fonts?.load('600 32px "Fredoka"').then(() => {
     if (dead || !model) return
     labelMaterial.map = keep(labels(mySide))
     labelMaterial.needsUpdate = true

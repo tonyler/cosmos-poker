@@ -76,8 +76,8 @@ export function CardFace({ card, size = 'sm' }: { card: Card; size?: CardSize })
       }}
     >
       <span style={{
-        fontFamily: "'Roboto Slab', Georgia, serif",
-        fontWeight: 800,
+        fontFamily: "'Fredoka', system-ui, sans-serif",
+        fontWeight: 600,
         fontSize: w * (ten ? 0.52 : 0.6),
         lineHeight: 0.9,
         letterSpacing: ten ? '-0.08em' : 0,

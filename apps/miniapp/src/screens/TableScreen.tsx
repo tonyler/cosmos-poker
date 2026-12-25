@@ -87,7 +87,7 @@ export function TableScreen() {
   const setNameMapStore = useStore((s) => s.setNameMap)
   const setPhotoMapStore = useStore((s) => s.setPhotoMap)
 
-  const [nameMap, setNameMap] = useState<Record<string, string>>({})
+  const [nameMap, setNameMap] = useState<Record<string, string>>(() => useStore.getState().nameMap)
   const [photoMap, setPhotoMap] = useState<Record<string, string | null>>({})
   const socketRef = useRef<SocketManager | null>(null)
   const lastSeqRef = useRef(lastSeq)
@@ -145,6 +145,8 @@ export function TableScreen() {
             flat[id] = u.displayName ?? u.username ?? u.firstName ?? id.slice(0, 8)
             photos[id] = u.customPhoto ?? u.photoUrl ?? null
           }
+          // Events can follow `ready` before React renders: the log needs the names now.
+          nameMapRef.current = flat
           setNameMap(flat)
           setNameMapStore(flat)
           setPhotoMap(photos)

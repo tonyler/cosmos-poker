@@ -22,7 +22,7 @@ export function LoungeStage({ view }: { view: LoungeView }) {
     let cancelled = false
     const timer = setTimeout(() => {
       // The cards are painted on a canvas, so their font has to arrive first.
-      void Promise.all([import('./scene.js'), document.fonts?.load('800 100px "Roboto Slab"').catch(() => [])]).then(([{ createLoungeScene }]) => {
+      void Promise.all([import('./scene.js'), document.fonts?.load('700 100px "Fredoka"').catch(() => [])]).then(([{ createLoungeScene }]) => {
         if (cancelled || !host.current) return
         scene.current = createLoungeScene(host.current, { view: latest.current, still, onLost: () => setLive(false) })
         setLive(true)

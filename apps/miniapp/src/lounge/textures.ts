@@ -99,7 +99,7 @@ export function cardFace(rank: string, suit: Suit) {
     const corner = () => {
       g.fillStyle = color
       g.textAlign = 'center'
-      g.font = '800 88px "Roboto Slab", Georgia, serif'
+      g.font = '700 92px "Fredoka", system-ui, sans-serif'
       g.fillText(rank, 66, 112)
       suitPath(g, suit, 66, 156, 30)
     }
@@ -220,7 +220,7 @@ export function checkerboard() {
     const size = w / 8
     for (let row = 0; row < 8; row++) {
       for (let col = 0; col < 8; col++) {
-        g.fillStyle = (row + col) % 2 ? '#5b2f45' : '#ead9b8'
+        g.fillStyle = (row + col) % 2 ? '#4a2f86' : '#efe2c6'
         g.fillRect(col * size, row * size, size, size)
       }
     }

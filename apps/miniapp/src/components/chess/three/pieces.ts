@@ -60,8 +60,8 @@ export function createPieceKit(own: Own, env: THREE.Texture | null, lite: boolea
       accent: metal({ color: 0xffe9ae, metalness: 0.8, roughness: 0.22, envMapIntensity: 0.7 }),
     },
     b: {
-      body: rim(metal({ color: 0x141019, metalness: 0.6, roughness: 0.18, envMapIntensity: 0.75 }), '1.0, 0.08, 0.22', 0.6),
-      accent: metal({ color: 0xd4123c, metalness: 0.6, roughness: 0.25, emissive: 0x4a0010 }),
+      body: rim(metal({ color: 0x141019, metalness: 0.6, roughness: 0.18, envMapIntensity: 0.75 }), '0.55, 0.38, 1.0', 0.65),
+      accent: metal({ color: 0x8b63ff, metalness: 0.6, roughness: 0.25, emissive: 0x1e0a4a }),
     },
   }
 

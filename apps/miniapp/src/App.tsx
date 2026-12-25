@@ -10,6 +10,7 @@ import { Toast } from './components/ui/Toast.js'
 import { Connect } from './screens/Connect.js'
 import { ProfileSettings } from './screens/ProfileSettings.js'
 import { savedSession } from './lib/keplr.js'
+import { Ambient } from './lounge/Ambient.js'
 import { LoungeStage } from './lounge/LoungeStage.js'
 // Dev fixtures loaded dynamically so they're tree-shaken from production builds.
 // The promise resolves before first render because the IS_DEV useEffect awaits it.
@@ -210,17 +211,18 @@ export function App() {
 
   return (
     <div
-      className={lounge ? 'lg' : undefined}
+      className={screen === 'table' ? undefined : 'lg'}
       data-screen={screen}
       style={{
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
-        background: lounge ? undefined : T.base,
+        background: screen === 'table' ? T.base : undefined,
         overflow: 'hidden',
         position: 'relative',
       }}
     >
+      {screen !== 'table' && <Ambient />}
       {lounge && <LoungeStage view={view} />}
       {/* Dev panel */}
       {IS_DEV && (

@@ -1,0 +1,25 @@
+/* Only transform and opacity move, so a phone draws it for almost nothing. */
+.amb { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+
+/* Three soft lights that breathe and wander. */
+.amb b { position: absolute; width: 90vmax; height: 90vmax; border-radius: 50%; will-change: transform; animation: amb-drift 17s ease-in-out infinite alternate; }
+.amb b:nth-of-type(1) { left: -45vmax; top: -40vmax; background: radial-gradient(closest-side, rgba(146, 108, 255, 0.34), transparent); }
+.amb b:nth-of-type(2) { right: -50vmax; top: 5vmax; background: radial-gradient(closest-side, rgba(255, 112, 140, 0.19), transparent); animation-duration: 23s; animation-delay: -8s; }
+.amb b:nth-of-type(3) { left: -20vmax; bottom: -55vmax; background: radial-gradient(closest-side, rgba(40, 214, 178, 0.2), transparent); animation-duration: 29s; animation-delay: -15s; }
+
+.amb span { position: absolute; bottom: -40px; display: grid; place-items: center; color: #c9bbff; opacity: 0; animation: amb-rise linear infinite; }
+.amb span svg { width: 100%; height: 100%; }
+.amb i { width: 100%; height: 100%; border-radius: 50%; background: #ffd27a; box-shadow: 0 0 10px 2px rgba(255, 194, 71, 0.7); }
+.amb i[data-shape='ring'] { border: 2px solid #c9bbff; background: none; box-shadow: none; }
+
+@keyframes amb-drift { to { transform: translate(9vmax, 7vmax) scale(1.16); } }
+@keyframes amb-rise {
+  0% { transform: translate(0, 0) rotate(0deg); opacity: 0; }
+  12%, 75% { opacity: 0.2; }
+  100% { transform: translate(var(--sway), -105vh) rotate(160deg); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .amb b, .amb span { animation: none; }
+  .amb span { display: none; }
+}

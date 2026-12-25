@@ -117,7 +117,7 @@ export function Result() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="lg lg-page" data-screen="result">
+      <div className="lg lg-page">
         {won && <GoldSparks />}
         <div className="lg-body">
           <div className="lg-col">

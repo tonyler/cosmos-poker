@@ -59,10 +59,10 @@ function build(table: THREE.Group, textures: THREE.Texture[], software: boolean)
   }
 
   // ── Table ────────────────────────────────────────────────────────────────
-  const wood = lacquer(0x0c090b, 0.25)
+  const wood = lacquer(0x1c1436, 0.25)
   const top = standard({ map: keep(felt()), roughness: 0.95, envMapIntensity: 0.3 })
   add(mesh(new THREE.CylinderGeometry(3.45, 3.3, 0.34, 96), [wood, top, wood]), 0, -0.17, 0).castShadow = false
-  const rim = add(mesh(new THREE.TorusGeometry(3.5, 0.2, 24, 128), lacquer(0x120b0d, 0.2)), 0, -0.02, 0)
+  const rim = add(mesh(new THREE.TorusGeometry(3.5, 0.2, 24, 128), lacquer(0x2a1d52, 0.2)), 0, -0.02, 0)
   rim.rotation.x = Math.PI / 2
   for (const [radius, tube, y] of [[3.29, 0.035, 0.015], [3.71, 0.022, -0.05]]) {
     add(mesh(new THREE.TorusGeometry(radius, tube, 12, 128), brass), 0, y, 0).rotation.x = Math.PI / 2
@@ -156,7 +156,7 @@ function build(table: THREE.Group, textures: THREE.Texture[], software: boolean)
   const ear = new THREE.ConeGeometry(0.038, 0.085, 4)
   const collar = new THREE.TorusGeometry(0.075, 0.018, 8, 28)
   const light = lacquer(0xf1e4c8, 0.3)
-  const dark = lacquer(0x1a0c20, 0.25)
+  const dark = lacquer(0x2c1856, 0.25)
 
   const catHeadPiece = (piece: THREE.Group, material: THREE.Material, y: number, scale: number) => {
     const head = add(mesh(skull, material), 0, y, 0, piece)
@@ -248,7 +248,7 @@ export function createLoungeScene(host: HTMLElement, options: {
   lamp.shadow.camera.near = 4
   lamp.shadow.camera.far = 18
   scene.add(lamp)
-  const moon = new THREE.DirectionalLight(0xff2a55, 1.4)
+  const moon = new THREE.DirectionalLight(0x7a5cff, 1.6)
   moon.position.set(-6, 3, -4)
   scene.add(moon)
   const ember = new THREE.PointLight(0xff6a45, 9, 12, 2)

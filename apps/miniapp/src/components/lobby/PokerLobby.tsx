@@ -17,6 +17,20 @@ const STAKES: { value: Stakes; label: string }[] = [
 ]
 const entryCost = (sng: SngInfo) => BigInt(sng.buyIn) + BigInt(sng.fee)
 
+/** The table at a glance: a little felt with its seats, lit where someone sits. */
+function MiniTable({ seats, taken, mine }: { seats: number; taken: number; mine: boolean }) {
+  return (
+    <svg className="lg-mini" viewBox="0 0 48 48">
+      <circle className="lg-felt" cx="24" cy="24" r="13" />
+      {mine && <circle className="lg-chipdot" cx="24" cy="24" r="5" />}
+      {Array.from({ length: seats }, (_, i) => {
+        const turn = (i / seats) * 2 * Math.PI
+        return <circle key={i} className="lg-seat" data-taken={i < taken || undefined} cx={24 - 19 * Math.sin(turn)} cy={24 + 19 * Math.cos(turn)} r="4" />
+      })}
+    </svg>
+  )
+}
+
 function TableRow({ sng, loading, paying, paidOpen, isAdmin, onRegister, onOpen, onCancel }: {
   sng: SngInfo
   loading: boolean
@@ -50,7 +64,7 @@ function TableRow({ sng, loading, paying, paidOpen, isAdmin, onRegister, onOpen,
     <li>
       {paying ? <PayingRow /> : (
         <Row
-          lead={sng.myRegistered ? <Tile icon="spade" /> : free ? <Tile icon="club" color="mint" /> : <Tile icon="diamond" color="coral" />}
+          lead={<MiniTable seats={sng.maxPlayers} taken={sng.registeredCount} mine={Boolean(sng.myRegistered)} />}
           title={free
             ? <span className="lg-price lg-price--free">Free</span>
             : (
@@ -60,9 +74,6 @@ function TableRow({ sng, loading, paying, paidOpen, isAdmin, onRegister, onOpen,
               </span>
             )}
           info={<>
-            <span className="lg-seats" aria-hidden>
-              {Array.from({ length: sng.maxPlayers }, (_, i) => <i key={i} data-taken={i < sng.registeredCount || undefined} />)}
-            </span>
             <span className="lg-sr">{sng.registeredCount}/{sng.maxPlayers} players</span>
             {sng.botsEnabled && <><Icon name="bot" size={18} /><span className="lg-sr">Bots</span></>}
           </>}

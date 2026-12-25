@@ -46,7 +46,7 @@ export function Wallet() {
   }, [token])
 
   return (
-    <div className="lg lg-page" data-screen="history">
+    <div className="lg lg-page">
       <BackHeader title="History" onBack={() => setScreen('lobby')} />
       <div className="lg-body">
         <div className="lg-col">

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
 import { useStore } from '../store/index.js'
 import { api } from '../lib/api.js'
 import { keplr, signInWithKeplr } from '../lib/keplr.js'
@@ -20,6 +21,7 @@ export function Lobby() {
   const paying = useStore((s) => s.paying)
   const paidOpen = useWalletEscrow()
   const [connecting, setConnecting] = useState(false)
+  const still = useReducedMotion() ?? false
   const game = gameById(lobbyGame)
 
   useEffect(() => {
@@ -68,7 +70,8 @@ export function Lobby() {
         <nav className="lg-tabs" aria-label="Game">
           {GAMES.map(({ id, label }) => (
             <button key={id} type="button" aria-pressed={game.id === id} onClick={() => setLobbyGame(id)}>
-              {label}
+              {game.id === id && <motion.i layoutId="lg-tab" aria-hidden transition={still ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 32 }} />}
+              <span>{label}</span>
             </button>
           ))}
         </nav>
