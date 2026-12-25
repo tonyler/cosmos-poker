@@ -11,7 +11,7 @@
   --t3-line: rgba(244, 192, 78, 0.38);
   --t3-metal: linear-gradient(180deg, #fff0bd 0%, #f6c552 38%, #d99a22 62%, #f3c45a 100%);
   --t3-glass: linear-gradient(180deg, rgba(44, 40, 50, 0.94), rgba(16, 14, 19, 0.96));
-  --t3-font: 'Barlow Condensed', system-ui, sans-serif;
+  --t3-font: 'Rubik', system-ui, sans-serif;
 }
 
 .t3 button, .t3-menu button, .t3-rows button, .t3-sheet button {
@@ -41,7 +41,7 @@
   color: var(--t3-ivory);
 }
 
-.t3-blinds { display: flex; align-items: baseline; gap: 12px; letter-spacing: 0.06em; font: 800 22px var(--t3-font); font-variant-numeric: tabular-nums; }
+.t3-blinds { display: flex; align-items: baseline; gap: 12px; font: 800 22px var(--t3-font); font-variant-numeric: tabular-nums; }
 .t3-blinds time { font-size: 14px; color: var(--t3-muted); }
 
 .t3-drop {
@@ -73,8 +73,6 @@
   color: var(--t3-ivory);
   font-size: 19px;
   font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
   text-align: left;
 }
 .t3-item:disabled { opacity: 0.45; cursor: default; }
@@ -132,7 +130,7 @@
 .t3-seat[data-acting='true'] .t3-plate { border-color: var(--t3-mint); box-shadow: 0 0 0 1px var(--t3-mint), 0 0 24px rgba(25, 230, 140, 0.75); }
 .t3-seat[data-winner='true'] .t3-plate { border-color: #ffe39a; background: var(--t3-metal); box-shadow: 0 0 26px rgba(244, 185, 52, 0.75); color: #221503; }
 .t3-seat[data-winner='true'] :is(.t3-name, .t3-stack) { color: #221503; }
-.t3-name { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #b9b1bf; }
+.t3-name { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 600; color: #b9b1bf; }
 .t3-stack { color: #ffd978; font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 .t3-role {
@@ -153,9 +151,9 @@
 .t3-role[data-role='sb'] { background: #cfd3dc; }
 .t3-role[data-role='bb'] { background: #e5173f; color: #fff; }
 
-.t3-badge { max-width: 116px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 8px; border-radius: 4px; font-size: 13px; font-weight: 700; letter-spacing: 0.08em; line-height: 17px; text-transform: uppercase; background: var(--t3-tile); color: var(--t3-muted); }
+.t3-badge { max-width: 116px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 8px; border-radius: 4px; font-size: 13px; font-weight: 700; line-height: 17px; background: var(--t3-tile); color: var(--t3-muted); }
 /* Hand names are long: no caps or tracking, so the rank stays visible. */
-.t3-badge[data-hand] { max-width: 150px; letter-spacing: 0; text-transform: none; }
+.t3-badge[data-hand] { max-width: 150px; }
 .t3-badge[data-tone='call'] { background: var(--t3-mint); color: var(--t3-ink); }
 .t3-badge[data-tone='raise'] { background: var(--t3-sun); color: var(--t3-ink); }
 .t3-badge[data-tone='allin'] { background: #e5173f; box-shadow: 0 0 14px rgba(229, 23, 63, 0.9); color: #fff; }
@@ -202,6 +200,29 @@
   white-space: nowrap;
   opacity: 0;
   animation: t3-float ease-out forwards;
+}
+
+/* Phones: small labels, so five seats sit side by side without covering each other or the cats. */
+.t3[data-compact='true'] .t3-plate { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 3px; min-width: 58px; max-width: 76px; padding: 2px 4px 3px; border-radius: 7px; }
+.t3[data-compact='true'] .t3-name { order: -2; flex-basis: 100%; font-size: 11px; text-align: center; }
+.t3[data-compact='true'] .t3-stack { font-size: 15px; }
+.t3[data-compact='true'] .t3-plate .t3-role { position: static; order: -1; min-width: 14px; height: 14px; font-size: 9px; }
+.t3[data-compact='true'] .t3-badge { max-width: 76px; padding: 0 6px; font-size: 11px; line-height: 15px; }
+.t3[data-compact='true'] .t3-badge[data-hand] { max-width: 80px; padding: 0 3px; font-size: 10px; }
+.t3[data-compact='true'] .t3-shown { zoom: 0.6; margin-bottom: -4px; }
+.t3[data-compact='true'] .t3-wager { padding: 0 7px; border-radius: 6px; font-size: 13px; }
+.t3[data-compact='true'] .t3-pot { padding: 0 11px; font-size: 19px; }
+.t3[data-compact='true'] .t3-mine { padding: 1px 9px; font-size: 16px; }
+/* The push chevron sits closer to my chips, clear of the side bets. */
+.t3[data-compact='true'] .t3-push[data-armed='true']::before { top: 0; }
+.t3[data-compact='true'] .t3-push[data-armed='true']::after { top: 14px; }
+@media (max-width: 340px) {
+  .t3[data-compact='true'] .t3-plate { column-gap: 2px; min-width: 52px; max-width: 66px; padding: 2px 1px 3px; }
+  .t3[data-compact='true'] .t3-plate .t3-role { min-width: 12px; padding: 0 2px; }
+  .t3[data-compact='true'] .t3-pot { font-size: 16px; }
+  .t3[data-compact='true'] .t3-name { font-size: 10px; }
+  .t3[data-compact='true'] .t3-stack { font-size: 13px; }
+  .t3[data-compact='true'] .t3-shown { zoom: 0.54; }
 }
 
 /* ── My side of the table ─────────────────────────────────────────────── */
@@ -289,7 +310,7 @@
   z-index: 5;
   display: flex;
   justify-content: center;
-  gap: 8px;
+  gap: 4px;
   padding: 0;
   background: none;
   translate: -50% 0;
@@ -297,15 +318,13 @@
   transform-origin: 50% 100%;
   transition: transform 0.18s cubic-bezier(0.3, 1.5, 0.5, 1);
 }
-.t3 .t3-hole[data-peek='true'] { transform: perspective(520px) rotateX(0deg) translateY(-18px) scale(1.14); }
+.t3 .t3-hole[data-peek='true'] { transform: perspective(520px) rotateX(0deg) translateY(-18px) scale(1.4); }
 .t3-hole[data-folded='true'] { opacity: 0.6; }
 .t3-hole[data-folded='true'][data-peek='true'] { opacity: 1; }
-.t3-hole > span { position: relative; filter: brightness(0.93) drop-shadow(0 8px 10px rgba(0, 0, 0, 0.5)); }
+.t3-hole > span { position: relative; filter: brightness(0.9) drop-shadow(0 5px 7px rgba(0, 0, 0, 0.5)); }
 .t3-hole > span:first-child { rotate: -5deg; }
 .t3-hole > span:nth-child(2) { rotate: 5deg; }
 .t3-hole > span > span { display: block; width: 52px; height: 72px; transform-origin: 0 0; }
-/* CardFace styles itself inline, hence the override. */
-.t3-hole [role='img'] { box-shadow: inset 0 0 0 2px #c9973a, 0 8px 20px rgba(0, 0, 0, 0.7), 0 0 16px rgba(244, 185, 52, 0.35) !important; }
 
 /* ── Actions ──────────────────────────────────────────────────────────── */
 .t3-rail {
@@ -341,8 +360,6 @@
   color: var(--t3-ivory);
   font: 700 21px var(--t3-font);
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
   text-align: left;
 }
 .t3-rows .t3-row:active { transform: translateY(2px); filter: brightness(0.9); }
@@ -383,7 +400,7 @@
 @keyframes t3-breathe { 50% { filter: brightness(1.12); } }
 
 .t3-seg { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--t3-line); border-radius: 10px; background: #0e0c12; }
-.t3-seg button { flex: 1; min-height: 40px; border-radius: 7px; background: none; color: var(--t3-muted); font-size: 18px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.t3-seg button { flex: 1; min-height: 40px; border-radius: 7px; background: none; color: var(--t3-muted); font-size: 18px; font-weight: 700; }
 .t3-seg button[aria-pressed='true'] { background: var(--t3-metal); color: #221503; }
 
 .t3-fine { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 6px 0 0; border-radius: 12px; background: var(--t3-tile); }
@@ -422,7 +439,7 @@
   font-family: var(--t3-font);
   box-shadow: 0 -14px 34px rgba(0, 0, 0, 0.55);
 }
-.t3-sheet-title { margin: 0; padding: 2px 18px 0; font-size: 22px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; text-align: center; }
+.t3-sheet-title { margin: 0; padding: 2px 18px 0; font-size: 22px; font-weight: 800; text-align: center; }
 .t3-sheet-list { display: flex; flex-direction: column; gap: 4px; min-height: 0; margin: 0; padding: 0 8px; overflow-y: auto; list-style: none; }
 .t3-sheet-list li { font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .t3-sheet-list .t3-street { align-self: center; margin-top: 6px; padding: 1px 12px; border-radius: 999px; background: var(--t3-tile); color: var(--t3-violet); font-weight: 700; }
@@ -433,7 +450,12 @@
 /* Short phones: a tighter rail leaves more table. */
 @media (max-height: 700px) {
   .t3-rows { gap: 5px; }
-  .t3-rows .t3-row { min-height: 46px; font-size: 19px; }
+  .t3-rows .t3-row { min-height: 44px; font-size: 18px; }
+  .t3-rows .t3-row.t3-go { min-height: 48px; }
+  .t3-seg button { min-height: 34px; }
+  .t3-fine { min-height: 44px; }
+  .t3-top { min-height: 40px; }
+  .t3-blinds { font-size: 19px; }
 }
 
 @keyframes t3-pop { from { opacity: 0; scale: 0.6; } }

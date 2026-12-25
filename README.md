@@ -27,7 +27,7 @@
 
 ## What is MEOW?
 
-MEOW is a non-profit, self-hostable tabletop gaming platform built for **Cosmos Hub** (`cosmoshub-4`). Players connect Keplr or Leap directly in the browser or Telegram Mini App, sit at real-time 3D poker and chess tables, and wager real ATOM with **100% pot payout (0% rake)** and gas sponsored through Cosmos `x/feegrant`.
+MEOW is a non-profit, self-hostable tabletop gaming platform built for **Cosmos Hub** (`cosmoshub-4`). Players connect Keplr or Leap directly in the browser on desktop or mobile, sit at real-time 3D poker and chess tables, and wager real ATOM with **100% pot payout (0% rake)** and gas sponsored through Cosmos `x/feegrant`.
 
 ### Key Features
 
@@ -69,9 +69,9 @@ Play across the felt table against a 3D tuxedo cat opponent with carved metallic
   <img src="docs/images/chess-3d-desktop.png" alt="MEOW 3D First-Person Chess board with cat opponent" width="100%" />
 </p>
 
-### Mobile & Telegram Mini App
+### Mobile Web Experience
 
-Responsive 3D rendering and one-thumb controls designed for phones and Telegram Mini Apps (320px and up).
+Responsive 3D rendering and one-thumb controls designed for phones and small screens (320px and up).
 
 <table>
   <tr>
@@ -146,7 +146,7 @@ pnpm --filter @poker/miniapp test
 
 ```
 +---------------------------------------------------------+
-|               Web App / Telegram Mini App               |
+|                   Web App (Desktop/Mobile)              |
 |         (React + Vite + Three.js WebGL + Zustand)       |
 +---------------------+----------------------+------------+
                       | HTTP/REST            | WebSocket
@@ -204,7 +204,7 @@ pnpm --filter @poker/miniapp test
 
 ## Cosmos Hub Escrow
 
-MEOW uses a dedicated **2-wallet Cosmos Hub escrow** model (`WALLET_ESCROW_ENABLED=true`) with zero smart-contract complexity and zero rake:
+MEOW uses a dedicated **2-wallet Cosmos Hub escrow** model (`WALLET_ESCROW_ENABLED=true`) with zero smart-contract complexity and zero rake. Paid buy-ins are held by the operator-managed escrow wallet (no smart contract, open-source software provided as-is with no warranty); players should only send buy-ins through the in-app Keplr prompt and never manually transfer funds to the escrow address.
 
 1. **Separated Wallets:**
    - `WALLET_ESCROW_ADDRESS` holds only player game pots and never pays gas, keeping `on_chain_balance === received - paid`.

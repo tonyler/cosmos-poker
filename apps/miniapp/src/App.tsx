@@ -11,8 +11,6 @@ import { Connect } from './screens/Connect.js'
 import { ProfileSettings } from './screens/ProfileSettings.js'
 import { savedSession } from './lib/keplr.js'
 import { LoungeStage } from './lounge/LoungeStage.js'
-import { MoneyInfo } from './lounge/MoneyInfo.js'
-import { Row, Tile } from './lounge/ui.js'
 // Dev fixtures loaded dynamically so they're tree-shaken from production builds.
 // The promise resolves before first render because the IS_DEV useEffect awaits it.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -29,24 +27,10 @@ const Wallet = lazy(() => import('./screens/Wallet.js').then(m => ({ default: m.
 
 const IS_DEV = import.meta.env.DEV
 const AUDIO_GESTURES = ['pointerup', 'touchend', 'click', 'keydown'] as const
-// v2: the money terms changed to operator custody, so everyone sees them again.
-const DISCLAIMER_KEY = 'meow:disclaimer-ack:v2'
 // Screens before a game share the lounge and its 3D table.
 const GAME_LOUNGE = Object.assign({}, ...GAMES.map((game) => game.loungeScreens)) as GameModule['loungeScreens']
 const LOUNGE_SCREENS = new Set<string>(['connect', 'lobby', 'settings', ...Object.keys(GAME_LOUNGE)])
 const GAME_SCREENS = GAMES.flatMap((game) => Object.entries(game.screens) as [string, ComponentType][])
-
-function Disclaimer({ onAccept }: { onAccept: () => void }) {
-  return (
-    <div className="lg-overlay">
-      <div className="lg-dialog" role="dialog" aria-modal="true" aria-label="Welcome to MEOW">
-        <h2>Welcome to MEOW</h2>
-        <MoneyInfo />
-        <Row tone="main" lead={<Tile icon="check" />} title="Got it" onClick={onAccept} />
-      </div>
-    </div>
-  )
-}
 
 // Quick crossfade: the next screen is usable almost at once.
 const screenVariants = {
@@ -62,14 +46,6 @@ export function App() {
     return () => {
       for (const gesture of AUDIO_GESTURES) window.removeEventListener(gesture, pokerSound.unlock, true)
     }
-  }, [])
-
-  const disclaimerVisible = useStore((s) => s.disclaimerVisible)
-  const hideDisclaimer = useStore((s) => s.hideDisclaimer)
-
-  // Show disclaimer on first visit
-  useEffect(() => {
-    try { if (!localStorage.getItem(DISCLAIMER_KEY)) useStore.getState().showDisclaimer() } catch {}
   }, [])
 
   const screen = useStore((s) => s.screen)
@@ -349,11 +325,6 @@ export function App() {
       </div>
 
       <Toast />
-      {/* Never over a game screen, which has dialogs of its own. */}
-      {disclaimerVisible && lounge && <Disclaimer onAccept={() => {
-        try { localStorage.setItem(DISCLAIMER_KEY, '1') } catch {}
-        hideDisclaimer()
-      }} />}
     </div>
   )
 }

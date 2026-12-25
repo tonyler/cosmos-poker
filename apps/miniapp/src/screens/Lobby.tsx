@@ -6,6 +6,8 @@ import { gameById, GAMES } from '../games/registry.js'
 import { Hero, Row, Tile } from '../lounge/ui.js'
 import { useWalletEscrow } from '../lounge/useWalletEscrow.js'
 
+const GITHUB_URL = 'https://github.com/tonyler/cosmos-poker'
+
 export function Lobby() {
   const token = useStore((s) => s.token)
   const me = useStore((s) => s.me)
@@ -13,7 +15,6 @@ export function Lobby() {
   const setToken = useStore((s) => s.setToken)
   const setScreen = useStore((s) => s.setScreen)
   const showToast = useStore((s) => s.showToast)
-  const showMoneyInfo = useStore((s) => s.showDisclaimer)
   const lobbyGame = useStore(s => s.lobbyGame)
   const setLobbyGame = useStore(s => s.setLobbyGame)
   const paying = useStore((s) => s.paying)
@@ -94,7 +95,7 @@ export function Lobby() {
                 title={profileDisplayName} label={`Profile: ${profileDisplayName}`} onClick={() => setScreen('settings')}
               />
             )}
-            <Row lead={<Tile icon="help" />} title="How money works" onClick={showMoneyInfo} />
+            <Row lead={<Tile icon="github" />} title="GitHub" onClick={() => window.open(GITHUB_URL, '_blank', 'noopener,noreferrer')} />
           </nav>
         </div>
       </div>

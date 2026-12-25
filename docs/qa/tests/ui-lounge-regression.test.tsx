@@ -113,7 +113,6 @@ beforeEach(() => {
     chessMatchId: null,
     paying: false,
     toast: null,
-    disclaimerVisible: false,
   })
 })
 
@@ -146,7 +145,7 @@ describe('QA UI Regression: WebGL Fallback, Full-Row Menu Rule, Poker/Chess Loun
     const { container } = render(<Connect onSignedIn={onSignedIn} />)
     expect(screen.getByRole('button', { name: /Get Keplr wallet/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Look around$/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /How money works/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /How money works/i })).toBeNull()
     expect(screen.queryByRole('button', { name: /What is Keplr/i })).toBeNull()
     assertOwnerMenuRules(container)
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -230,7 +229,8 @@ describe('QA UI Regression: WebGL Fallback, Full-Row Menu Rule, Poker/Chess Loun
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByRole('button', { name: 'Chess' })).toBeDisabled()
     expect(screen.getByRole('button', { name: /New table/i })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /How money works/i })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /How money works/i })).toBeNull()
+    expect(screen.getByRole('button', { name: /GitHub/i })).toBeDisabled()
     cleanup()
 
     // Chess lobby + New match form use full rows only and sr-only locked notice when paidOpen=false

@@ -63,11 +63,6 @@ interface AppStore {
   // A paid buy-in is waiting on Keplr and the chain: the menu is locked.
   paying: boolean
 
-  // Disclaimer
-  disclaimerVisible: boolean
-  showDisclaimer: () => void
-  hideDisclaimer: () => void
-
   // Actions
   setToken: (token: string) => void
   setMe: (me: MeResponse) => void
@@ -112,9 +107,6 @@ export const useStore = create<AppStore>((set, get) => ({
   chessMatchId: null,
   chessView: null,
   paying: false,
-  disclaimerVisible: false,
-  showDisclaimer: () => set({ disclaimerVisible: true }),
-  hideDisclaimer: () => set({ disclaimerVisible: false }),
 
   setChessMatch: (matchId) => set({ chessMatchId: matchId, chessView: null, lobbyGame: 'chess' }),
   replaceChessView: (view) => set({ chessView: view }),

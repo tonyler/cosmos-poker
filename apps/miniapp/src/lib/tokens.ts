@@ -80,9 +80,9 @@ export const T = {
   bbBorder:  '#e06060',
   bbText:    '#fff0ee',
 
-  // Fonts: condensed Barlow for display, Barlow for everything else (same as the lounge)
-  syne: "'Barlow Condensed', 'Barlow', system-ui, sans-serif",
-  sans: "'Barlow', system-ui, sans-serif",
+  // Fonts: one rounded family everywhere (same as the lounge)
+  syne: "'Rubik', system-ui, sans-serif",
+  sans: "'Rubik', system-ui, sans-serif",
   mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
 
   // Shadows: softer, more atmospheric

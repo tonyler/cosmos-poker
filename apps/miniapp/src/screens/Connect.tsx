@@ -8,7 +8,6 @@ import { Hero, Row, Tile } from '../lounge/ui.js'
 export function Connect({ onSignedIn }: { onSignedIn: (token: string) => void }) {
   const showToast = useStore((s) => s.showToast)
   const setScreen = useStore((s) => s.setScreen)
-  const showMoneyInfo = useStore((s) => s.showDisclaimer)
   const [busy, setBusy] = useState(false)
   const [installed, setInstalled] = useState(Boolean(keplr()))
   useEffect(() => {
@@ -47,7 +46,6 @@ export function Connect({ onSignedIn }: { onSignedIn: (token: string) => void })
           </main>
           <nav className="lg-panel" aria-label="Menu">
             <Row lead={<Tile icon="eye" color="mint" />} title="Look around" onClick={() => setScreen('lobby')} />
-            <Row lead={<Tile icon="help" />} title="How money works" onClick={showMoneyInfo} />
           </nav>
         </div>
       </div>

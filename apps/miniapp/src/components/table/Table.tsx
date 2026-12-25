@@ -153,7 +153,7 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
         position: 'relative',
       }}>
         {/* Top safe-area spacer so 6-max top seat never collides with phone notch */}
-        <div style={{ height: 'env(safe-area-inset-top)', flexShrink: 0 }} />
+        <div style={{ height: 'var(--safe-top, 0px)', flexShrink: 0 }} />
 
         <TableMenu
           blindLevel={view.blindLevel}

@@ -8,13 +8,16 @@
 <meta name="theme-color" content="#0a080c">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Roboto+Slab:wght@800&family=Barlow:wght@500;600;700;800&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Roboto+Slab:wght@800&family=Rubik:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+/* Only iOS needs the top notch inset. Android in-app browsers (Keplr) report one although they already sit below the status bar. */
+:root { --safe-top: 0px; }
+@supports (-webkit-touch-callout: none) { :root { --safe-top: env(safe-area-inset-top); } }
 html, body, #root { height: 100%; width: 100%; overflow: hidden; }
-body { background: #050406; font-family: 'Barlow', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+body { background: #050406; font-family: 'Rubik', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 /* Universal press feedback */
 button:not(:disabled) { transition: transform 0.09s ease, opacity 0.09s ease; }
 button:enabled:active:not(:disabled) { transform: scale(0.94); opacity: 0.78; }

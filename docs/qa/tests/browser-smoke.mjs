@@ -168,17 +168,14 @@ async function runProfile(name, url, { viewport, hasTouch, extraArgs, expectWebg
       return json({ error: 'Mocked 404' }, 404)
     })
 
-    // First visit: verify Disclaimer dialog appears (the single allowed modal), then dismiss via full-row "Got it"
+    // First visit: verify zero blocking modals/popups appear on entry
     await page.goto(url, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.lg-stage', { timeout: 10_000 })
     await page.waitForTimeout(700)
 
-    const disclaimerVisible = await page.getByRole('dialog').isVisible()
-    audits.push(await auditLayoutAndRules(page, 'disclaimer'))
-    await maybeShot(page, name, '01-disclaimer')
-
-    await page.getByRole('button', { name: 'Got it' }).click({ timeout: 10_000 })
-    await page.waitForTimeout(250)
+    const initialDialogs = await page.getByRole('dialog').count()
+    const howMoneyWorksCount = await page.getByRole('button', { name: /How money works/i }).count()
+    const githubBtnCount = await page.getByRole('button', { name: /GitHub/i }).count()
 
     const metrics = await page.evaluate(() => {
       const stage = document.querySelector('.lg-stage')
@@ -222,15 +219,7 @@ async function runProfile(name, url, { viewport, hasTouch, extraArgs, expectWebg
     audits.push(await auditLayoutAndRules(page, 'chess-new-match'))
     await maybeShot(page, name, '05-chess-new-match')
 
-    // 4. Open "How money works" modal (only dialog allowed)
-    await page.getByRole('button', { name: 'How money works' }).click({ timeout: 10_000 })
-    await page.waitForTimeout(200)
-    const modalVisible = await page.getByRole('dialog').isVisible()
-    audits.push(await auditLayoutAndRules(page, 'how-money-works'))
-    await page.getByRole('button', { name: 'Got it' }).click({ timeout: 10_000 })
-    await page.waitForTimeout(200)
-
-    // 5. Click a free Chess match while signed out -> opens Connect screen (no "What is Keplr?")
+    // 4. Click a free Chess match while signed out -> opens Connect screen (no "What is Keplr?" or modal)
     await page.getByRole('button', { name: /New match.*Back/i }).click({ timeout: 10_000 })
     await page.getByRole('button', { name: /Free.*Join/i }).click({ timeout: 10_000 })
     await page.getByRole('button', { name: /^Look around$/i }).waitFor({ state: 'visible', timeout: 10_000 })
@@ -245,18 +234,18 @@ async function runProfile(name, url, { viewport, hasTouch, extraArgs, expectWebg
     if (expectWebglFallback && metrics.dataLive !== 'false') {
       throw new Error(`${name}: expected data-live="false" when WebGL is disabled, got ${metrics.dataLive}`)
     }
-    if (!disclaimerVisible) throw new Error(`${name}: initial Disclaimer dialog did not appear`)
+    if (initialDialogs !== 0) throw new Error(`${name}: unexpected blocking modal/dialog on first visit (${initialDialogs})`)
+    if (howMoneyWorksCount !== 0) throw new Error(`${name}: unexpected "How money works" button still present`)
+    if (githubBtnCount !== 1) throw new Error(`${name}: expected 1 GitHub row button, found ${githubBtnCount}`)
     if (networkBtnCount !== 0) throw new Error(`${name}: unexpected Network switcher button present`)
     if (whatIsKeplrCount !== 0) throw new Error(`${name}: unexpected "What is Keplr?" button present`)
     if (!paidNotice || !chessPaidNotice) throw new Error(`${name}: missing locked Buy-in sr-only notice when walletEscrowEnabled=false`)
-    if (!modalVisible) throw new Error(`${name}: MoneyInfo dialog did not open`)
     if (!connectVisible) throw new Error(`${name}: signed-out join did not open Connect screen`)
 
     for (const a of audits) {
       if (a.docOverflow > 1) throw new Error(`${name}[${a.label}]: horizontal overflow detected (${a.docOverflow}px)`)
-      if (a.dialogs > 1 || a.overlays > 1) throw new Error(`${name}[${a.label}]: modal-over-modal detected (dialogs=${a.dialogs}, overlays=${a.overlays})`)
-      if (a.label !== 'disclaimer' && a.label !== 'how-money-works' && (a.dialogs > 0 || a.overlays > 0)) {
-        throw new Error(`${name}[${a.label}]: unexpected dialog/overlay outside Disclaimer/MoneyInfo`)
+      if (a.dialogs > 0 || a.overlays > 0) {
+        throw new Error(`${name}[${a.label}]: unexpected dialog/overlay detected (dialogs=${a.dialogs}, overlays=${a.overlays})`)
       }
       if (a.nonRowButtons.length > 0) {
         throw new Error(`${name}[${a.label}]: non-row buttons found: ${JSON.stringify(a.nonRowButtons)}`)

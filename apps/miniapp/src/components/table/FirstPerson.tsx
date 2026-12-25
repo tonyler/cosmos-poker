@@ -15,11 +15,12 @@ import { amountFromDrag, pushRange, snapPush, throwPower, type Push } from './th
 import type { Anchors, createTableScene, SceneModel, Screen } from './three/scene.js'
 import './table3d.css'
 
+// Height kept for the action rows; short screens use slimmer rows.
 const RAIL = 172
-// Rough size of a seat label, with and without the shown hand above it.
-const SEAT_W = 92
-const SEAT_H = 56
-const SHOWN_SEAT_H = 120
+const SHORT_RAIL = 158
+// Rough size of a seat label (with and without the shown hand above it) and where it may sit.
+const ROOMY = { w: 92, h: 56, shown: 120, edge: 56, minTop: 64, minShownTop: 126, tableTop: 74 }
+const COMPACT = { w: 76, h: 52, shown: 86, edge: 40, minTop: 56, minShownTop: 128, tableTop: 60 }
 
 interface FirstPersonProps {
   view: ClientView
@@ -120,15 +121,18 @@ export function FirstPerson(props: FirstPersonProps) {
   // ── Layout ───────────────────────────────────────────────────────────────
   const { width, height } = size
   const landscape = width >= 820 && width > height
-  const cardW = landscape ? 104 : Math.round(Math.min(92, Math.max(62, width * 0.2)))
+  const compact = width < 520
+  const seat = compact ? COMPACT : ROOMY
+  const rail = height < 640 ? SHORT_RAIL : RAIL
+  const cardW = landscape ? 88 : Math.round(Math.min(68, Math.max(46, width * 0.15)))
   const cardH = Math.round(cardW * 1.385)
-  const cardsX = landscape ? (width - 372) / 2 : width * 0.36
-  const cardsBottom = landscape ? 16 : RAIL - 6
+  const cardsX = landscape ? (width - 372) / 2 : width * 0.44
+  const cardsBottom = landscape ? 16 : rail - 2
   const stack = landscape
-    ? { x: cardsX - cardW * 2.3, y: height - cardH * 0.7 }
-    : { x: width * 0.8, y: height - RAIL - cardH * 0.42 }
-  const tableTop = 74
-  const tableBottom = landscape ? height - cardH - 28 : height - RAIL - cardH * 0.82
+    ? { x: cardsX - cardW * 2.3, y: height - cardH * 0.75 }
+    : { x: width * 0.81, y: height - rail - 46 }
+  // My cards rest over the near rim, so the table gets the height.
+  const tableBottom = landscape ? height - cardH - 28 : height - rail - cardH * 0.5
 
   useLayoutEffect(() => {
     const el = root.current
@@ -170,7 +174,7 @@ export function FirstPerson(props: FirstPersonProps) {
 
   useEffect(() => {
     if (!ready || !width || !height) return
-    scene.current?.resize({ width, height, top: tableTop, bottom: tableBottom, stack })
+    scene.current?.resize({ width, height, top: seat.tableTop, bottom: tableBottom, stack })
     // The numbers above all follow from the size.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, width, height])
@@ -249,7 +253,7 @@ export function FirstPerson(props: FirstPersonProps) {
   }
 
   // ── Drawing ──────────────────────────────────────────────────────────────
-  const clampX = (x: number) => Math.min(width - 56, Math.max(56, x))
+  const clampX = (x: number) => Math.min(width - seat.edge, Math.max(seat.edge, x))
   const awarded = view.roundAwards?.reduce((sum, a) => sum + a.amount, 0) ?? 0
   const potTotal = awarded || view.potTotal
   const revealedOf = (userId: string) => view.revealedHands?.find((h) => h.userId === userId)
@@ -270,7 +274,7 @@ export function FirstPerson(props: FirstPersonProps) {
   const scale = cardW / 52
 
   return (
-    <div ref={root} className="t3" data-testid="table-3d" data-landscape={landscape}>
+    <div ref={root} className="t3" data-testid="table-3d" data-landscape={landscape} data-compact={compact}>
       <div ref={host} className="t3-canvas" />
       <p className="t3-sr">
         Board: {view.communityCards.join(' ') || 'empty'}. Your cards: {mine.join(' ') || 'none'}.
@@ -282,17 +286,20 @@ export function FirstPerson(props: FirstPersonProps) {
         const acting = view.actingUserId === player.userId
         const shown = revealedOf(player.userId)
         const winner = winnerIds.has(player.userId)
-        const badge = shown ? { text: shown.handName, tone: winner ? 'allin' : 'dim' } : badgeOf(player, acting)
+        // Phones show the hand's kind only; its ranks are on the cards.
+        const badge = shown ? { text: compact ? shown.handName.split(',')[0]! : shown.handName, tone: winner ? 'allin' : 'dim' } : badgeOf(player, acting)
         const name = nameMap[player.userId] ?? player.userId.slice(0, 8)
         // Far seats show their hand under the chin, so the cat's face stays in view.
         const x = clampX(spot.x)
-        const chin = Boolean(shown) && spot.y < 170
-        const top = chin ? anchors.chins[player.userId]!.y : Math.max(shown ? 126 : 64, spot.y)
+        const chin = !compact && Boolean(shown) && spot.y < 170
+        // On phones a side seat's shown hand hangs lower, clear of the seat behind it.
+        const low = compact && shown && (spot.x < 76 || spot.x > width - 76) ? 28 : 0
+        const top = chin ? anchors.chins[player.userId]!.y : Math.max(shown ? seat.minShownTop : seat.minTop, spot.y + low)
         // A side seat that would land on the community cards sits just under them instead.
-        const height = shown ? SHOWN_SEAT_H : SEAT_H
+        const height = shown ? seat.shown : seat.h
         const [from, to] = chin ? [top, top + height] : [top - height, top]
         const { board } = anchors
-        const covers = x + SEAT_W / 2 > board.left && x - SEAT_W / 2 < board.right && to > board.top && from < board.bottom
+        const covers = x + seat.w / 2 > board.left && x - seat.w / 2 < board.right && to > board.top && from < board.bottom
         const below = chin || covers
         return (
           <div
@@ -331,7 +338,7 @@ export function FirstPerson(props: FirstPersonProps) {
       })}
 
       {anchors && potTotal > 0 && !(awarded && cue.potLeave === null) && (
-        <div className="t3-pot" data-testid="pot" data-leaving={cue.potLeave !== null} style={{ left: anchors.pot.x, top: anchors.pot.y, transitionDelay: `${cue.potLeave ?? 0}ms` }}>
+        <div className="t3-pot" data-testid="pot" data-leaving={cue.potLeave !== null} style={{ left: anchors.pot.x, top: Math.max(anchors.pot.y, anchors.board.top + 24), transitionDelay: `${cue.potLeave ?? 0}ms` }}>
           <AnimatedNumber value={potTotal} delayMs={still ? 0 : cue.potCount} />
         </div>
       )}

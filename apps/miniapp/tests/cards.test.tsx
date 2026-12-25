@@ -22,7 +22,7 @@ describe('cards', () => {
   it('draws the rank and a vector suit (never a glyph that iOS could turn into emoji)', () => {
     const { container } = render(<CardFace card="Th" />)
     expect(container.textContent).toBe('10')
-    expect(container.querySelectorAll('svg path')).toHaveLength(2)
+    expect(container.querySelectorAll('svg path')).toHaveLength(1)
     expect(container.querySelector('path')!.getAttribute('fill')).toBe(SUIT_COLOR.h)
   })
 })

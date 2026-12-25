@@ -82,7 +82,7 @@ const CHIP_H = 0.058
 const SUITS = { s: '♠', h: '♥', d: '♦', c: '♣' } as const
 const SUIT_INK = { s: '#0f0f14', h: '#c8102e', d: '#1257c9', c: '#08773a' } as const
 const ANGLES: Record<number, number[]> = {
-  1: [90], 2: [56, 124], 3: [34, 90, 146], 4: [20, 66, 114, 160], 5: [12, 52, 90, 128, 168],
+  1: [90], 2: [56, 124], 3: [34, 90, 146], 4: [16, 62, 118, 164], 5: [8, 47, 90, 133, 172],
 }
 
 const easeOut = (k: number) => 1 - (1 - k) ** 3

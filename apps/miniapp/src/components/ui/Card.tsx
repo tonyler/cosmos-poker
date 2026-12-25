@@ -58,42 +58,34 @@ export function CardFace({ card, size = 'sm' }: { card: Card; size?: CardSize })
   const { rank, suit } = cardParts(card)
   const color = SUIT_COLOR[suit]!
   const ten = rank === '10'
+  // Same face as the cards lying on the 3D table: ivory, a gold edge, one rank over one suit.
   return (
     <div
       role="img"
       aria-label={card}
       style={{
         ...shell(w, h),
-        background: 'linear-gradient(165deg, #ffffff 0%, #f7f8fc 58%, #e9ecf5 100%)',
-        boxShadow: 'inset 0 1px 0 #ffffff, inset 0 0 0 1px rgba(15,23,42,0.10), 0 2px 0 #cbd5e1, 0 6px 14px rgba(0,0,0,0.48)',
+        borderRadius: Math.min(CARD_RADIUS, Math.round(w * 0.13)),
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: h * 0.04,
+        background: 'linear-gradient(160deg, #fffdf6 0%, #e6dccb 100%)',
+        boxShadow: 'inset 0 0 0 1px rgba(201,151,58,0.85), 0 3px 9px rgba(0,0,0,0.5)',
       }}
     >
-      {/* Subtle diagonal specular sheen across the cardstock */}
-      <div
-        aria-hidden
-        style={{
-          position: 'absolute',
-          inset: 0,
-          background: 'linear-gradient(125deg, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0) 44%)',
-          pointerEvents: 'none',
-        }}
-      />
-      <div style={{ position: 'absolute', left: w * 0.1, top: h * 0.06, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: h * 0.015 }}>
-        <span style={{
-          fontFamily: "'Roboto Slab', Georgia, serif",
-          fontWeight: 800,
-          fontSize: w * (ten ? 0.37 : 0.43),
-          lineHeight: 1,
-          letterSpacing: ten ? '-0.06em' : '-0.02em',
-          color,
-        }}>
-          {rank}
-        </span>
-        <Suit suit={suit} size={w * 0.26} />
-      </div>
-      <div style={{ position: 'absolute', right: w * 0.09, bottom: h * 0.07 }}>
-        <Suit suit={suit} size={w * 0.48} />
-      </div>
+      <span style={{
+        fontFamily: "'Roboto Slab', Georgia, serif",
+        fontWeight: 800,
+        fontSize: w * (ten ? 0.52 : 0.6),
+        lineHeight: 0.9,
+        letterSpacing: ten ? '-0.08em' : 0,
+        color,
+      }}>
+        {rank}
+      </span>
+      <Suit suit={suit} size={w * 0.5} />
     </div>
   )
 }

@@ -106,3 +106,17 @@ it('shows retry after a failed load and refreshes tables after a failed join', a
   expect(useStore.getState().screen).toBe('lobby')
   expect(useStore.getState().toast?.message).toBe('Table is full')
 })
+
+it('greets a first visit with no popup, only a GitHub row that opens a new tab', async () => {
+  useStore.setState({ token: null, me: null })
+  vi.mocked(api.sngs).mockResolvedValue([])
+  const open = vi.spyOn(window, 'open').mockReturnValue(null)
+  render(<Lobby />)
+
+  await screen.findByText('No open tables')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.queryByRole('button', { name: /money/i })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /GitHub/ }))
+  expect(open).toHaveBeenCalledWith('https://github.com/tonyler/cosmos-poker', '_blank', 'noopener,noreferrer')
+  open.mockRestore()
+})

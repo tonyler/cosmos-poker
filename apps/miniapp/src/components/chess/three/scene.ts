@@ -154,7 +154,7 @@ export function createChessScene(host: HTMLElement, options: { still: boolean; o
   const labels = (mine: 'white' | 'black') => canvasTexture(1024, 1024, (g, w) => {
     g.clearRect(0, 0, w, w)
     g.fillStyle = '#e2b45a'
-    g.font = '700 30px "Barlow Condensed", system-ui, sans-serif'
+    g.font = '700 30px "Rubik", system-ui, sans-serif'
     g.textAlign = 'center'
     g.textBaseline = 'middle'
     const px = w / (EDGE * 2)
@@ -537,7 +537,7 @@ export function createChessScene(host: HTMLElement, options: { still: boolean; o
   }
   canvas.addEventListener('webglcontextlost', lost)
   // The edge letters want the game font; redraw them once it has loaded.
-  void document.fonts?.load('700 30px "Barlow Condensed"').then(() => {
+  void document.fonts?.load('700 30px "Rubik"').then(() => {
     if (dead || !model) return
     labelMaterial.map = keep(labels(mySide))
     labelMaterial.needsUpdate = true
