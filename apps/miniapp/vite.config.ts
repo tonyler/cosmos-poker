@@ -34,16 +34,14 @@ function kitScriptsPlugins(): Plugin[] {
   ]
 }
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig(() => ({
   plugins: [react(), ...kitScriptsPlugins()],
   base: './',
   server: {
     port: 5173,
   },
-  define: mode === 'production' ? {
-    'import.meta.env.VITE_WS_URL': JSON.stringify('wss://tonyler.is-not-a.dev/poker/ws'),
-    'import.meta.env.VITE_API_BASE': JSON.stringify('/poker'),
-  } : {},
+  // ponytail: WS_URL and API_BASE are now runtime-dynamic via network switcher (lib/network.ts)
+  define: {},
   build: {
     assetsDir: 'app',
     modulePreload: false,
@@ -51,7 +49,8 @@ export default defineConfig(({ mode }) => ({
       output: {
         manualChunks(id) {
           if (id.includes('preload-helper')) return 'preload'
-          if (id.includes('node_modules/three') || id.includes('node_modules/@react-three')) return 'vendor-three'
+          // Kept apart so the lobby table downloads three.js alone, without the React renderer.
+          if (id.includes('node_modules/three/')) return 'vendor-three'
           if (id.includes('node_modules/framer-motion')) return 'vendor-motion'
           if (id.includes('node_modules/react-dom') || id.includes('node_modules/react/') || id.includes('node_modules/scheduler')) return 'vendor-react'
         },

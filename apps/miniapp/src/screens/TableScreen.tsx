@@ -4,6 +4,7 @@ import { pokerSound } from '../lib/sound.js'
 import { SocketManager } from '../lib/socket.js'
 import { useStore } from '../store/index.js'
 import { api } from '../lib/api.js'
+import { getWsUrl } from '../lib/network.js'
 import { Table } from '../components/table/Table.js'
 import { T } from '../lib/tokens.js'
 import type { ActionType, ServerMsg, WsEvent } from '../types.js'
@@ -52,7 +53,7 @@ function appendLogEntry(e: WsEvent, nameMap: Record<string, string>, add: (s: st
     const outcome = handName
       ? ` with ${handName}`
       : reason === 'all_other_players_folded'
-        ? ' — all other players folded'
+        ? ', others folded'
         : ''
     add(`${name(e.userId)} wins ${amount.toLocaleString()}${outcome}`)
   } else if (e.type === 'player_eliminated' && e.userId) {
@@ -61,7 +62,8 @@ function appendLogEntry(e: WsEvent, nameMap: Record<string, string>, add: (s: st
   }
 }
 
-const WS_URL: string = (typeof import.meta !== 'undefined' && (import.meta as { env?: { VITE_WS_URL?: string } }).env?.VITE_WS_URL) || 'ws://localhost:4000'
+// ponytail: WS URL is now runtime-dynamic via network switcher
+const WS_URL = () => getWsUrl()
 
 export function TableScreen() {
   const token = useStore((s) => s.token)!
@@ -164,7 +166,7 @@ export function TableScreen() {
             setTimeout(() => {
               if (missingTableSinceRef.current === since) {
                 clearTable()
-                showToast('This table is no longer active. You can join another one.')
+                showToast('Table closed')
                 setScreen('lobby')
               }
             }, 5_000)
@@ -195,7 +197,7 @@ export function TableScreen() {
 
   useEffect(() => {
     const socket = new SocketManager(
-      WS_URL,
+      WS_URL(),
       token,
       handleMessage,
       (status) => {

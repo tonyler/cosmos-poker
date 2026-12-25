@@ -424,4 +424,51 @@ describe('SNG', () => {
     }
     expect(netDelta).toBe(0n)
   })
+
+  it('4-max simultaneous bust pays 2nd place (35%) to the larger starting stack (B=800 over C=200, D=100)', async () => {
+    const { createTable, applyAction } = await import('@poker/table')
+    const template = await createTemplate(pool, makeTemplateSpec({
+      max_players: 4,
+      buyin_uatom: 1_000_000n,
+      fee_uatom: 0n,
+    }))
+    const sng = await createSng(pool, template.id)
+    const users = await Promise.all([
+      createFundedUser(5_000_000n),
+      createFundedUser(5_000_000n),
+      createFundedUser(5_000_000n),
+      createFundedUser(5_000_000n),
+    ])
+    for (const u of users) await register(pool, sng.id, u.id)
+    await assignSeats(pool, sng.id)
+    const [A, B, C, D] = users.map(u => u.id) as [string, string, string, string]
+
+    let st = createTable({
+      sngId: sng.id,
+      seats: [
+        { seatIndex: 0, userId: A, startingChips: 2000 },
+        { seatIndex: 1, userId: B, startingChips: 800 },
+        { seatIndex: 2, userId: C, startingChips: 200 },
+        { seatIndex: 3, userId: D, startingChips: 100 },
+      ],
+      blindStructure: [{ level: 0, smallBlind: 10, bigBlind: 20, ante: 0, durationMs: 600_000 }],
+      buttonSeat: 3,
+      turnTimeoutMs: 30_000,
+    }, 0, [['As', 'Ah'], ['Ks', 'Kh'], ['Qs', 'Qh'], ['Js', 'Jh']])
+    while (st.status === 'running' && st.actingUserId) {
+      const r = applyAction(st, { userId: st.actingUserId, action: 'allin' }, 1)
+      if (!r.ok) throw new Error(r.reason)
+      st = r.state
+    }
+
+    await recordResults(pool, sng.id, st.finishPlacements)
+    const detail = await getSng(pool, sng.id)
+    const byUser = Object.fromEntries(
+      detail!.registrations.map(r => [r.user_id, { place: r.finish_place, payout: r.payout_uatom }]),
+    )
+    expect(byUser[A]).toEqual({ place: 1, payout: 2_600_000n })
+    expect(byUser[B]).toEqual({ place: 2, payout: 1_400_000n })
+    expect(byUser[C]).toEqual({ place: 3, payout: 0n })
+    expect(byUser[D]).toEqual({ place: 4, payout: 0n })
+  })
 })

@@ -2,34 +2,11 @@ import { useState, useEffect, useRef } from 'react'
 import { useStore } from '../store/index.js'
 import { api } from '../lib/api.js'
 import { formatAtom, ordinal } from '../lib/atoms.js'
-import { Screen } from '../components/ui/kit.js'
+import { BackHeader } from '../lounge/ui.js'
 import type { GameHistoryItem } from '../types.js'
-import { T } from '../lib/tokens.js'
-
-// ponytail: kept for backwards compat — still referenced by existing tests
-export function atomToUatom(atomStr: string): bigint | null {
-  const parts = atomStr.trim().split('.')
-  if (parts.length > 2 || !parts[0] || !/^\d+$/.test(parts[0])) return null
-  if (parts[1] !== undefined && !/^\d+$/.test(parts[1])) return null
-  const whole = BigInt(parts[0])
-  const fracStr = (parts[1] ?? '').slice(0, 6).padEnd(6, '0')
-  return whole * 1_000_000n + BigInt(fracStr)
-}
 
 function day(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-}
-
-function Line({ left, sub, right, color }: { left: string; sub: string; right: string; color: string }) {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0', borderBottom: `1px solid ${T.borderRow}` }}>
-      <div>
-        <div style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.textPrimary }}>{left}</div>
-        <div style={{ fontFamily: T.sans, fontSize: 12, color: T.textDim, marginTop: 2 }}>{sub}</div>
-      </div>
-      <div style={{ fontFamily: T.mono, fontVariantNumeric: 'tabular-nums', fontSize: 14, fontWeight: 500, color }}>{right}</div>
-    </div>
-  )
 }
 
 function gameLine(g: GameHistoryItem) {
@@ -40,9 +17,9 @@ function gameLine(g: GameHistoryItem) {
   const left = g.status === 'finished'
     ? (g.finishPlace === 1 ? 'Won' : g.finishPlace ? ordinal(g.finishPlace) : 'Finished')
     : g.status === 'cancelled' ? 'Cancelled' : 'Playing'
-  if (cost === 0n) return { left, sub: date, right: 'Free', color: T.textDim }
+  if (cost === 0n) return { left, date, right: 'Free', tone: 'muted' }
   const sign = net > 0n ? '+' : net < 0n ? '−' : ''
-  return { left, sub: date, right: `${sign}${formatAtom(String(net < 0n ? -net : net))}`, color: net > 0n ? T.textGreen : net < 0n ? T.textRed : T.textDim }
+  return { left, date, right: `${sign}${formatAtom(String(net < 0n ? -net : net))}`, tone: net > 0n ? 'mint' : net < 0n ? 'coral' : 'muted' }
 }
 
 export function Wallet() {
@@ -69,21 +46,28 @@ export function Wallet() {
   }, [token])
 
   return (
-    <Screen onBack={() => setScreen('lobby')} title="History">
-      {loadError && (
-        <div role="alert" style={{ color: T.textMuted, fontFamily: T.sans, fontSize: 14, textAlign: 'center', paddingTop: 32 }}>
-          Couldn't load history. It will retry automatically.
+    <div className="lg lg-page" data-screen="history">
+      <BackHeader title="History" onBack={() => setScreen('lobby')} />
+      <div className="lg-body">
+        <div className="lg-col">
+          {loadError && <p role="alert" className="lg-error">Couldn't load history. Retrying…</p>}
+          {!loadError && games.length === 0 && <p className="lg-status">No games yet</p>}
+          {games.length > 0 && (
+            <ul className="lg-lines">
+              {games.map((g) => {
+                const { left, date, right, tone } = gameLine(g)
+                return (
+                  <li key={g.id}>
+                    <span className="lg-name">{left}</span>
+                    <span className="lg-chip">{date}</span>
+                    <span className="lg-amount" data-tone={tone}>{right}</span>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </div>
-      )}
-      {!loadError && games.length === 0 && (
-        <div style={{ color: T.textDim, fontFamily: T.sans, fontSize: 14, textAlign: 'center', paddingTop: 32 }}>
-          No games yet
-        </div>
-      )}
-      {games.map((g) => {
-        const { left, sub, right, color } = gameLine(g)
-        return <Line key={g.id} left={left} sub={sub} right={right} color={color} />
-      })}
-    </Screen>
+      </div>
+    </div>
   )
 }

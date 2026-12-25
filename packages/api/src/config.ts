@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ATOM_DENOM, COSMOS_ADDRESS_PREFIX, COSMOS_HUB_CHAIN_ID } from '@poker/chain'
+import { walletPolicy, type WalletPolicy, ATOM_DENOM, COSMOS_ADDRESS_PREFIX, COSMOS_HUB_CHAIN_ID } from '@poker/chain'
 
 const schema = z.object({
   DATABASE_URL: z.string().min(1),
@@ -37,19 +37,29 @@ const schema = z.object({
   CHAIN_ID: z.string().default(COSMOS_HUB_CHAIN_ID),
   BECH32_PREFIX: z.string().default(COSMOS_ADDRESS_PREFIX),
   DENOM: z.string().default(ATOM_DENOM),
-  /** CosmWasm escrow contract address. When set, paid games use on-chain escrow
-   *  instead of memo-based deposits. Deploy on a CosmWasm chain (Neutron, etc.). */
-  ESCROW_CONTRACT: z.string().optional(),
+  /** Human-readable token name shown in the UI (e.g. ATOM, HUAHUA). Derived from DENOM if not set. */
+  COIN_DENOM: z.string().optional(),
+  /** Human-readable chain name for Keplr suggestion (e.g. "Cosmos Hub", "Chihuahua"). */
+  CHAIN_NAME: z.string().optional(),
+  /** Gas price string for CosmWasm txs (e.g. "0.025uatom", "750uhuahua"). */
+  GAS_PRICE: z.string().optional(),
+  /** External testnet faucet URL. Strictly forbidden on cosmoshub-4. */
+  FAUCET_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
+  /** Amount the faucet credits to the ledger (in smallest denom unit). */
+  FAUCET_CREDIT_AMOUNT: z.coerce.bigint().optional(),
+  /** Deprecated CosmWasm contract env var — always rejected at startup. */
+  ESCROW_CONTRACT: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
   MIN_WITHDRAWAL_UATOM: z.coerce.number().int().positive().default(20_000),
   WITHDRAWAL_FEE_UATOM: z.coerce.number().int().nonnegative().default(2_500),
   MAX_PENDING_PER_USER: z.coerce.number().int().positive().default(3),
   /** Only enable withdrawal requests when the signing worker is configured. */
   WITHDRAWALS_ENABLED: z.enum(['true', 'false']).transform(v => v === 'true').default('false'),
+  WITHDRAWAL_MNEMONIC: z.preprocess(v => v === '' ? undefined : v, z.string().optional()),
   /** Skip balance checks so anyone can register for SNGs without a deposit. For testing only. */
   FREE_PLAY: z.enum(['true', 'false']).transform(v => v === 'true').default('false'),
 })
 
-export type Config = z.infer<typeof schema>
+export type Config = z.infer<typeof schema> & { walletPolicy?: WalletPolicy }
 
 /** Validate env vars at startup. Crashes loudly on missing/invalid values. */
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -59,13 +69,18 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     console.error(result.error.flatten().fieldErrors)
     process.exit(1)
   }
-  if (result.data.WITHDRAWALS_ENABLED && result.data.FREE_PLAY) {
-    console.error('[config] FREE_PLAY must be false when WITHDRAWALS_ENABLED is true')
+  const isMainnet = result.data.CHAIN_ID === COSMOS_HUB_CHAIN_ID
+  if (isMainnet && result.data.FREE_PLAY) {
+    console.error('[config] FREE_PLAY must not be enabled on mainnet')
     process.exit(1)
   }
-  if (result.data.NODE_ENV === 'production' && result.data.FREE_PLAY) {
-    console.error('[config] FREE_PLAY must not be enabled in production')
+  if (isMainnet && result.data.FAUCET_URL) {
+    console.error('[config] FAUCET_URL must never be enabled on cosmoshub-4')
     process.exit(1)
   }
-  return result.data
+  if (result.data.ESCROW_CONTRACT) {
+    console.error('[config] ESCROW_CONTRACT (CosmWasm) has been retired; use wallet escrow instead')
+    process.exit(1)
+  }
+  return { ...result.data, walletPolicy: walletPolicy(env, result.data) }
 }

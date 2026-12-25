@@ -25,8 +25,7 @@ import { createSngService, getPayoutAddresses } from '@poker/sng'
 import { createChessMatchService } from '@poker/chess-match'
 import { initRedis } from '@poker/auth'
 import { init as initLedger } from '@poker/ledger'
-import { requestWithdrawal, createEscrowClient } from '@poker/chain'
-import type { EscrowClient } from '@poker/chain'
+import { requestWithdrawal } from '@poker/chain'
 
 const DATABASE_URL = process.env['DATABASE_URL']
 const REDIS_URL = process.env['REDIS_URL']
@@ -44,11 +43,6 @@ if (!MGMT_SECRET || MGMT_SECRET.trim().length < 16) {
   process.exit(1)
 }
 
-const ESCROW_CONTRACT = process.env['ESCROW_CONTRACT'] ?? ''
-const RPC_URL = process.env['RPC_URL'] ?? ''
-const DENOM = process.env['DENOM'] ?? 'uatom'
-const BECH32_PREFIX = process.env['BECH32_PREFIX'] ?? 'cosmos'
-
 const LOG_LEVEL = process.env['LOG_LEVEL'] ?? 'info'
 const MAX_MANAGEMENT_BODY_BYTES = 64 * 1024
 // ponytail: cap individual auto-payouts at 100 ATOM to limit blast radius
@@ -65,22 +59,11 @@ const redis = new Redis(REDIS_URL)
 initRedis(REDIS_URL)
 initLedger({ connectionString: DATABASE_URL })
 
-// Optional escrow client for on-chain settlement
-let escrow: EscrowClient | undefined
-if (ESCROW_CONTRACT && RPC_URL) {
-  escrow = await createEscrowClient({
-    rpcUrl: RPC_URL,
-    contractAddress: ESCROW_CONTRACT,
-    denom: DENOM,
-    mnemonic: process.env['WITHDRAWAL_MNEMONIC'],
-    bech32Prefix: BECH32_PREFIX,
-  })
-}
-
 const baseSngService = createSngService(pool)
 const sngService = {
   ...baseSngService,
   triggerAutoPayouts: async (sngId: string) => {
+    if (process.env.WALLET_ESCROW_ENABLED === 'true' || process.env.LEGACY_SETTLEMENT_ENABLED !== 'true') return
     // Load payout amounts from settled registrations
     const { rows: placements } = await pool.query<{ user_id: string; payout_uatom: string }>(
       `SELECT user_id, payout_uatom FROM sng_registrations
@@ -89,35 +72,11 @@ const sngService = {
     )
     if (placements.length === 0) return // free game or already processed
 
-    // Check if this is an escrow game
-    const { rows: [sngRow] } = await pool.query<{ escrow_contract: string | null; escrow_seed: string | null }>(
-      `SELECT escrow_contract, escrow_seed FROM sngs WHERE id = $1`, [sngId],
+    // Never auto-payout wallet-escrow or legacy contract rows through legacy withdrawals.
+    const { rows: [sngRow] } = await pool.query<{ wallet_creator: string | null; escrow_contract: string | null }>(
+      `SELECT wallet_creator, escrow_contract FROM sngs WHERE id = $1`, [sngId],
     )
-
-    if (sngRow?.escrow_contract && escrow) {
-      // Escrow game: settle on contract — players claim themselves
-      try {
-        // Resolve cosmos addresses for winners
-        const addresses = await getPayoutAddresses(pool, sngId)
-        const escrowPayouts = placements
-          .map(p => {
-            const addr = addresses.get(p.user_id)
-            if (!addr) {
-              log.warn({ sngId, userId: p.user_id }, 'No cosmos address for escrow payout')
-              return null
-            }
-            return { address: addr, amount: p.payout_uatom }
-          })
-          .filter((p): p is { address: string; amount: string } => p !== null)
-
-        await escrow.settleGame(sngId, escrowPayouts, sngRow.escrow_seed ?? '')
-        await pool.query(`UPDATE sngs SET contract_settled = true WHERE id = $1`, [sngId])
-        log.info({ sngId, payoutCount: escrowPayouts.length }, 'Escrow game settled on contract')
-      } catch (err) {
-        log.error({ err, sngId }, 'Escrow settlement failed — manual review needed')
-      }
-      return
-    }
+    if (!sngRow || sngRow.wallet_creator || sngRow.escrow_contract) return
 
     // Legacy: custodial auto-payout via requestWithdrawal
     const addresses = await getPayoutAddresses(pool, sngId)
@@ -147,49 +106,7 @@ const sngService = {
     }
   },
 }
-const baseChessMatchService = createChessMatchService(pool)
-const chessMatchService = {
-  ...baseChessMatchService,
-  settleEscrow: async (matchId: string) => {
-    const { rows: [row] } = await pool.query<{
-      escrow_contract: string | null; escrow_seed: string | null;
-      result: string | null; winner_id: string | null;
-      creator_id: string; joiner_id: string; buyin_uatom: string;
-    }>(
-      `SELECT escrow_contract, escrow_seed, result, winner_id, creator_id, joiner_id, buyin_uatom
-       FROM chess_matches WHERE id = $1`, [matchId],
-    )
-    if (!row?.escrow_contract || !escrow) return
-
-    const buyin = BigInt(row.buyin_uatom)
-    if (buyin === 0n) return
-
-    // Resolve cosmos addresses for both players
-    const { rows: users } = await pool.query<{ id: string; cosmos_address: string | null }>(
-      `SELECT id, cosmos_address FROM users WHERE id = ANY($1)`,
-      [[row.creator_id, row.joiner_id]],
-    )
-    const addrMap = new Map(users.map(u => [u.id, u.cosmos_address]))
-
-    const payouts: { address: string; amount: string }[] = []
-    if (row.result === 'draw') {
-      // Split evenly; odd remainder to creator
-      const half = buyin
-      for (const uid of [row.creator_id, row.joiner_id]) {
-        const addr = addrMap.get(uid)
-        if (addr) payouts.push({ address: addr, amount: String(half) })
-      }
-    } else if (row.winner_id) {
-      const addr = addrMap.get(row.winner_id)
-      if (addr) payouts.push({ address: addr, amount: String(buyin * 2n) })
-    }
-
-    await escrow.settleGame(matchId, payouts, row.escrow_seed ?? '')
-    const { markContractSettled } = await import('@poker/chess-match')
-    await markContractSettled(pool, matchId)
-    log.info({ matchId, payoutCount: payouts.length }, 'Chess escrow game settled on contract')
-  },
-}
+const chessMatchService = createChessMatchService(pool)
 
 const gateway = new Gateway({ pool, redis, sngService, chessMatchService, log, port: WS_PORT })
 await new Promise<void>(res => gateway.wss.once('listening', res))
@@ -198,6 +115,7 @@ log.info({ port: WS_PORT }, 'Gateway WebSocket listening')
 // Recover any rooms that were running when the process last crashed
 await recoverRooms(pool, redis, sngService, log, gateway)
 await syncChessRooms(pool, redis, chessMatchService, log, gateway, true)
+await gateway.syncGameModules(true)
 
 // Then keep the rooms here matching their records (see syncRooms).
 let checking = false
@@ -207,6 +125,7 @@ const syncing = setInterval(() => {
   Promise.allSettled([
     syncRooms(pool, redis, sngService, log, gateway),
     syncChessRooms(pool, redis, chessMatchService, log, gateway),
+    gateway.syncGameModules(false),
   ])
     .then(results => {
       for (const result of results) {

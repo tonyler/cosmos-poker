@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import { getAvailableBalance, getHouseUserId, withSerializable } from '@poker/ledger'
+import { assertFunded, refundWallet, settleWallet, getAvailableBalance, getHouseUserId, withSerializable } from '@poker/ledger'
 import { createGame } from '@poker/chess'
 import type { ChessConfig, ChessResult } from '@poker/chess'
 
@@ -32,6 +32,7 @@ export interface ChessMatchRow {
   started_at:      Date | null
   finished_at:     Date | null
   cancelled_at:    Date | null
+  wallet_escrow: boolean
   escrow_contract: string | null
   contract_settled: boolean
   escrow_seed:     string | null
@@ -61,8 +62,6 @@ export interface ChessMatchService {
   recordResult(matchId: string, result: ChessResult, winnerId: string | null, reason?: string): Promise<void>
   completeRoom(matchId: string): Promise<void>
   failRoom(matchId: string): Promise<void>
-  /** Settle escrow game on-chain after result is recorded. No-op for non-escrow games. */
-  settleEscrow?(matchId: string): Promise<void>
 }
 
 // ── Row mapper ────────────────────────────────────────────────────────────────
@@ -87,6 +86,7 @@ function rowToMatch(row: any): ChessMatchRow {
     started_at:      row.started_at ?? null,
     finished_at:     row.finished_at ?? null,
     cancelled_at:    row.cancelled_at ?? null,
+    wallet_escrow: Boolean(row.wallet_escrow),
     escrow_contract: row.escrow_contract ?? null,
     contract_settled: Boolean(row.contract_settled),
     escrow_seed:     row.escrow_seed ?? null,
@@ -121,7 +121,7 @@ export async function createMatch(
   buyinUatom: bigint,
   timeControl: TimeControl,
   addBot = false,
-  opts?: { escrowContract?: string; escrowSeed?: string },
+  opts?: { walletEscrow?: boolean },
 ): Promise<{ id: string }> {
   if (buyinUatom < 0n || buyinUatom > 4_611_686_018_427_387_903n) {
     throw new ChessMatchError('Invalid chess buy-in amount', 'INVALID_BUYIN')
@@ -139,13 +139,13 @@ export async function createMatch(
     await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [creatorId])
     const conflict = await activeChessConflict(client, creatorId)
     if (conflict) throw new ChessMatchError(conflict, 'ACTIVE_MATCH')
-    if (buyinUatom > 0n && await getAvailableBalance(creatorId, client) < buyinUatom) {
+    if (!opts?.walletEscrow && buyinUatom > 0n && await getAvailableBalance(creatorId, client) < buyinUatom) {
       throw new ChessMatchError('Insufficient balance', 'INSUFFICIENT_BALANCE')
     }
     const { rows } = await client.query<{ id: string }>(
-      `INSERT INTO chess_matches (creator_id, buyin_uatom, time_control, bot_match, escrow_contract, escrow_seed)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-      [creatorId, String(buyinUatom), JSON.stringify(timeControl), addBot, opts?.escrowContract ?? null, opts?.escrowSeed ?? null],
+      `INSERT INTO chess_matches (creator_id, buyin_uatom, time_control, bot_match, wallet_escrow)
+       VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [creatorId, String(buyinUatom), JSON.stringify(timeControl), addBot, opts?.walletEscrow ?? false],
     )
     const { id } = rows[0]!
     if (addBot) {
@@ -159,7 +159,10 @@ export async function createMatch(
 /** List all open matches (waiting for a second player). */
 export async function listOpenMatches(pool: Pool): Promise<ChessMatchRow[]> {
   const { rows } = await pool.query(
-    `SELECT * FROM chess_matches WHERE status = 'open' ORDER BY created_at DESC LIMIT 100`,
+    `SELECT * FROM chess_matches m WHERE status = 'open'
+       AND fee_uatom=0 AND escrow_contract IS NULL AND (buyin_uatom=0 OR (wallet_escrow AND EXISTS (
+         SELECT 1 FROM wallet_tickets w WHERE w.chess_id=m.id AND w.status='held')))
+       ORDER BY created_at DESC LIMIT 100`,
   )
   return rows.map(rowToMatch)
 }
@@ -191,83 +194,92 @@ export async function joinMatch(
   userId: string,
   opts?: { skipBalanceCheck?: boolean },
 ): Promise<JoinResult> {
-  return withSerializable(pool, async (client) => {
-    // per-user advisory lock (same as sng pattern)
-    await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [userId])
+  return withSerializable(pool, client => joinMatchInTx(client, matchId, userId, opts))
+}
 
-    const { rows: [row] } = await client.query(
-      `SELECT * FROM chess_matches WHERE id = $1 FOR UPDATE`, [matchId],
-    )
-    if (!row) throw new ChessMatchError('Match not found', 'NOT_FOUND')
-    if (row.joiner_id === userId && (row.status === 'running' || row.status === 'finished')) {
-      return { started: false }
-    }
-    if (row.status !== 'open') {
-      throw new ChessMatchError('Match is not open', 'NOT_OPEN')
-    }
-    if (row.creator_id === userId || row.joiner_id === userId) {
-      throw new ChessMatchError('Already in this match', 'ALREADY_JOINED')
-    }
-    if (row.joiner_id !== null) {
-      throw new ChessMatchError('Match is already full', 'MATCH_FULL')
-    }
+export async function joinMatchInTx(
+  client: PoolClient, matchId: string, userId: string, opts?: { skipBalanceCheck?: boolean },
+): Promise<JoinResult> {
+  // per-user advisory lock (same as sng pattern)
+  await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [userId])
 
-    const conflict = await activeChessConflict(client, userId, matchId)
-    if (conflict) throw new ChessMatchError(conflict, 'ACTIVE_MATCH')
+  const { rows: [row] } = await client.query(
+    `SELECT * FROM chess_matches WHERE id = $1 FOR UPDATE`, [matchId],
+  )
+  if (!row) throw new ChessMatchError('Match not found', 'NOT_FOUND')
+  if (row.joiner_id === userId && (row.status === 'running' || row.status === 'finished')) {
+    return { started: false }
+  }
+  if (row.status !== 'open') {
+    throw new ChessMatchError('Match is not open', 'NOT_OPEN')
+  }
+  if (row.creator_id === userId || row.joiner_id === userId) {
+    throw new ChessMatchError('Already in this match', 'ALREADY_JOINED')
+  }
+  if (row.joiner_id !== null) {
+    throw new ChessMatchError('Match is already full', 'MATCH_FULL')
+  }
 
-    const buyin = BigInt(row.buyin_uatom)
-    const fee = BigInt(row.fee_uatom ?? 0)
-    // ponytail: escrow games handle funds on-chain, skip custodial ledger
-    const isEscrow = Boolean(row.escrow_contract) && opts?.skipBalanceCheck
+  const conflict = await activeChessConflict(client, userId, matchId)
+  if (conflict) throw new ChessMatchError(conflict, 'ACTIVE_MATCH')
 
-    if (!isEscrow && buyin + fee > 0n) {
-      const joinerAvail = await getAvailableBalance(userId, client)
-      if (joinerAvail < buyin + fee) {
-        throw new ChessMatchError('Insufficient balance', 'INSUFFICIENT_BALANCE')
-      }
-      const creatorAvail = await getAvailableBalance(row.creator_id, client)
-      if (creatorAvail < buyin + fee) {
-        throw new ChessMatchError('Creator has insufficient balance', 'INSUFFICIENT_BALANCE')
-      }
-    }
-
-    // Debit both players atomically (skip for escrow — funds are on-chain)
-    if (!isEscrow && buyin + fee > 0n) {
-      const houseId = await getHouseUserId(client)
-      for (const uid of [row.creator_id, userId]) {
-        await client.query(
-          `INSERT INTO ledger_entries
-             (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
-           VALUES ($1, $2, 'buyin',     'chess_match_id', $3, $4),
-                  ($5, $6, 'entry_fee', 'chess_match_id', $3, $7)`,
-          [
-            uid, String(-(buyin + fee)), matchId, `chess_buyin:${matchId}:${uid}`,
-            houseId, String(fee), `chess_fee:${matchId}:${uid}`,
-          ],
-        )
-      }
-      // Balance guard: verify no player went negative after debits
-      const playerIds = [row.creator_id as string, userId]
-      const { rows: overdrawn } = await client.query<{ user_id: string }>(
-        `SELECT user_id FROM (
-          SELECT user_id, SUM(amount_uatom) as balance
-          FROM ledger_entries
-          WHERE user_id = ANY($1)
-          GROUP BY user_id
-          HAVING SUM(amount_uatom) < 0
-        ) neg`,
-        [playerIds],
-      )
-      if (overdrawn.length > 0) {
-        throw new ChessMatchError(
-          `Insufficient balance for players: ${overdrawn.map((r) => r.user_id).join(', ')}`,
-          'INSUFFICIENT_BALANCE',
-        )
-      }
-    }
-
+  const buyin = BigInt(row.buyin_uatom)
+  const fee = BigInt(row.fee_uatom ?? 0)
+  if (row.escrow_contract) {
+    throw new ChessMatchError('Legacy contract requires review', 'LEGACY_ESCROW')
+  }
+  if (row.wallet_escrow) {
+    await assertFunded(client, 'chess', matchId, [row.creator_id, userId], buyin)
     return startMatch(client, matchId, row.creator_id, userId, row.time_control, buyin * 2n)
-  })
+  }
+
+  if (!opts?.skipBalanceCheck && buyin + fee > 0n) {
+    const joinerAvail = await getAvailableBalance(userId, client)
+    if (joinerAvail < buyin + fee) {
+      throw new ChessMatchError('Insufficient balance', 'INSUFFICIENT_BALANCE')
+    }
+    const creatorAvail = await getAvailableBalance(row.creator_id, client)
+    if (creatorAvail < buyin + fee) {
+      throw new ChessMatchError('Creator has insufficient balance', 'INSUFFICIENT_BALANCE')
+    }
+  }
+
+  // Debit both players atomically
+  if (!opts?.skipBalanceCheck && buyin + fee > 0n) {
+    const houseId = await getHouseUserId(client)
+    for (const uid of [row.creator_id, userId]) {
+      await client.query(
+        `INSERT INTO ledger_entries
+           (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
+         VALUES ($1, $2, 'buyin',     'chess_match_id', $3, $4),
+                ($5, $6, 'entry_fee', 'chess_match_id', $3, $7)`,
+        [
+          uid, String(-(buyin + fee)), matchId, `chess_buyin:${matchId}:${uid}`,
+          houseId, String(fee), `chess_fee:${matchId}:${uid}`,
+        ],
+      )
+    }
+    // Balance guard: verify no player went negative after debits
+    const playerIds = [row.creator_id as string, userId]
+    const { rows: overdrawn } = await client.query<{ user_id: string }>(
+      `SELECT user_id FROM (
+        SELECT user_id, SUM(amount_uatom) as balance
+        FROM ledger_entries
+        WHERE user_id = ANY($1)
+        GROUP BY user_id
+        HAVING SUM(amount_uatom) < 0
+      ) neg`,
+      [playerIds],
+    )
+    if (overdrawn.length > 0) {
+      throw new ChessMatchError(
+        `Insufficient balance for players: ${overdrawn.map((r) => r.user_id).join(', ')}`,
+        'INSUFFICIENT_BALANCE',
+      )
+    }
+  }
+
+  return startMatch(client, matchId, row.creator_id, userId, row.time_control, buyin * 2n)
 }
 
 async function getBotUserId(client: PoolClient): Promise<string> {
@@ -328,6 +340,8 @@ export async function cancelMatch(
     if (row.status !== 'open') {
       throw new ChessMatchError('Cannot cancel a match that is not open', 'INVALID_STATUS')
     }
+    if (row.escrow_contract) throw new ChessMatchError('Legacy contract requires review', 'LEGACY_ESCROW')
+    if (row.wallet_escrow) await refundWallet(client, 'chess', matchId)
     await client.query(
       `UPDATE chess_matches SET status = 'cancelled', cancelled_at = now() WHERE id = $1`,
       [matchId],
@@ -371,10 +385,16 @@ export async function recordResult(
     }
 
     const prizePool = BigInt(row.prize_pool_uatom)
-    // ponytail: escrow games settle on-chain, skip custodial ledger entries
-    const isEscrow = Boolean(row.escrow_contract)
+    if (row.escrow_contract) {
+      throw new ChessMatchError('Legacy contract requires review', 'LEGACY_ESCROW')
+    }
 
-    if (!isEscrow && prizePool > 0n) {
+    if (row.wallet_escrow) {
+      const awards = winnerId ? new Map([[winnerId, prizePool]]) : new Map([
+        [row.creator_id, BigInt(row.buyin_uatom)], [row.joiner_id, BigInt(row.buyin_uatom)],
+      ])
+      await settleWallet(client, 'chess', matchId, awards, prizePool)
+    } else if (prizePool > 0n) {
       const houseId = await getHouseUserId(client)
       const buyin = BigInt(row.buyin_uatom)
 
@@ -433,11 +453,6 @@ export async function recordResult(
   })
 }
 
-/** Mark escrow as settled on-chain. */
-export async function markContractSettled(pool: Pool, matchId: string): Promise<void> {
-  await pool.query(`UPDATE chess_matches SET contract_settled = true WHERE id = $1`, [matchId])
-}
-
 /** Record a room as running in room_registry with game_type='chess'. */
 async function registerRoom(
   db: PoolClient,
@@ -491,7 +506,9 @@ export async function resolvePausedMatch(pool: Pool, matchId: string, action: 'r
       if (hasResult) throw new ChessMatchError('Settle the recorded result', 'INVALID_STATUS')
       const buyin = BigInt(match.buyin_uatom)
       const fee = BigInt(match.fee_uatom)
-      if (buyin + fee > 0n) {
+      if (match.escrow_contract) throw new ChessMatchError('Legacy contract requires review', 'LEGACY_ESCROW')
+      if (match.wallet_escrow) await refundWallet(client, 'chess', matchId)
+      else if (buyin + fee > 0n) {
         for (const id of [match.creator_id, match.joiner_id]) {
           await client.query(
             `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)

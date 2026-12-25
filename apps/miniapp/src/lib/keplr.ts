@@ -2,12 +2,11 @@ import { api } from './api.js'
 import type { ChainConfig } from './api.js'
 
 const COSMOS_HUB_CHAIN_ID = 'cosmoshub-4'
+const COSMOS_BECH32_PREFIX = 'cosmos'
 const ATOM_DENOM = 'uatom'
-// Cosmos Hub's average gas price from the Cosmos Chain Registry.
-const DEPOSIT_GAS_PRICE = '0.025uatom'
 
-/** Keplr, on the web app (outside Telegram). A Telegram account never needs
- * it: it plays from a stored balance and withdraws to any address. */
+/** Keplr, on the web app. Paid games use sponsored direct transfers to the
+ * dedicated Cosmos Hub escrow wallet. */
 
 interface KeplrKey { bech32Address: string }
 interface KeplrSignature { pub_key: { type: string; value: string }; signature: string }
@@ -20,19 +19,23 @@ export interface Keplr {
 
 export const keplr = (): Keplr | undefined => (window as unknown as { keplr?: Keplr }).keplr
 
-function requireMainnet(config: ChainConfig) {
-  if (config.chainId !== COSMOS_HUB_CHAIN_ID || config.bech32Prefix !== 'cosmos' || config.denom !== ATOM_DENOM) {
+export function requireMainnet(config: ChainConfig) {
+  if (
+    config.chainId !== COSMOS_HUB_CHAIN_ID ||
+    config.denom !== ATOM_DENOM ||
+    (config.bech32Prefix !== undefined && config.bech32Prefix !== COSMOS_BECH32_PREFIX)
+  ) {
     throw new Error('MEOW requires Cosmos Hub mainnet')
   }
 }
 
 /** Where the web app keeps its session between visits (Telegram doesn't need it). */
-// ponytail: token in localStorage is XSS-exfiltrable; httpOnly cookies need API refactor
-const SESSION_KEY = 'atom-poker:session'
+// The name keeps existing sign-ins from before the single-network app.
+const sessionKey = () => 'meow:session:mainnet'
 export const savedSession = {
-  get: (): string | null => { try { return localStorage.getItem(SESSION_KEY) } catch { return null } },
-  set: (token: string) => { try { localStorage.setItem(SESSION_KEY, token) } catch { /* private mode: this visit only */ } },
-  clear: () => { try { localStorage.removeItem(SESSION_KEY) } catch { /* nothing saved */ } },
+  get: (): string | null => { try { return localStorage.getItem(sessionKey()) } catch { return null } },
+  set: (token: string) => { try { localStorage.setItem(sessionKey(), token) } catch { /* private mode: this visit only */ } },
+  clear: () => { try { localStorage.removeItem(sessionKey()) } catch { /* nothing saved */ } },
 }
 
 /** Connect Keplr and sign in: the wallet signs a one-time message (no
@@ -50,28 +53,62 @@ export async function signInWithKeplr(config: ChainConfig): Promise<string> {
   return token
 }
 
-/** Deposit from the connected wallet: a transfer to the platform's deposit
- * address with the account's memo. Returns the transaction hash; the balance
- * updates once the chain watcher sees it. */
-export async function depositWithKeplr(config: ChainConfig, from: string, amountUatom: bigint, memo: string): Promise<string> {
+export interface WalletTicket {
+  memo: string
+  sender: string
+  depositAddress: string
+  amountUatom: string
+  expiresAt: string
+  chainId: string
+  denom: string
+  sponsor: string
+  gas: string
+  gasFee: string
+  feegrantStatus?: 'pending' | 'active' | 'failed' | 'expired'
+}
+
+export function validateWalletTicket(config: ChainConfig, t: WalletTicket, expected: bigint, address: string) {
+  requireMainnet(config)
+  if (config.walletEscrowEnabled !== true || !config.rpcUrl || !t.sender || !t.sponsor || !t.depositAddress ||
+      t.sender !== address || t.chainId !== COSMOS_HUB_CHAIN_ID || t.denom !== ATOM_DENOM ||
+      t.depositAddress !== config.walletEscrowAddress || t.sponsor !== config.walletFeeGranter ||
+      new Set([t.sender,t.depositAddress,t.sponsor]).size !== 3 ||
+      expected <= 0n || t.amountUatom !== String(expected) || !/^M[0-9a-f]{32}$/.test(t.memo) ||
+      !/^[1-9][0-9]*$/.test(t.gasFee) || !/^[1-9][0-9]*$/.test(t.gas) ||
+      !(Date.parse(t.expiresAt) > Date.now())) throw new Error('Invalid or expired sponsored buy-in')
+}
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v,i) => v === b[i])
+
+/** Never submit modified fees, edited memos or a wallet switch. Only direct
+ * signing can preserve the fee-grant document byte-for-byte. */
+export async function sponsoredBuyIn(config: ChainConfig, t: WalletTicket, expected: bigint, onSigned: () => void) {
   requireMainnet(config)
   const wallet = keplr()
-  if (!wallet) throw new Error('Keplr is not installed')
-  if (!config.rpcUrl) throw new Error('Deposits are not available')
+  if (!wallet || !config.rpcUrl) throw new Error('Keplr is required for paid games')
   await wallet.enable(config.chainId)
-  const { GasPrice, SigningStargateClient, assertIsDeliverTxSuccess } = await import('@cosmjs/stargate')
-  const signer = await wallet.getOfflineSignerAuto(config.chainId)
-  const client = await SigningStargateClient.connectWithSigner(
-    config.rpcUrl,
-    signer as Parameters<typeof SigningStargateClient.connectWithSigner>[1],
-    { gasPrice: GasPrice.fromString(DEPOSIT_GAS_PRICE) },
-  )
-  try {
-    if (await client.getChainId() !== COSMOS_HUB_CHAIN_ID) throw new Error('Deposit RPC must point to Cosmos Hub mainnet')
-    const result = await client.sendTokens(from, config.depositAddress, [{ denom: ATOM_DENOM, amount: amountUatom.toString() }], 'auto', memo)
-    assertIsDeliverTxSuccess(result)
-    return result.transactionHash
-  } finally {
-    client.disconnect()
+  validateWalletTicket(config,t,expected,(await wallet.getKey(config.chainId)).bech32Address)
+  const { SigningStargateClient, assertIsDeliverTxSuccess } = await import('@cosmjs/stargate')
+  type Direct = Extract<Parameters<typeof SigningStargateClient.connectWithSigner>[1], { signDirect: unknown }>
+  const signer = await wallet.getOfflineSignerAuto(config.chainId) as Direct
+  if (typeof signer.signDirect !== 'function') throw new Error('Direct wallet signing required')
+  const guarded: Direct = {
+    getAccounts: () => signer.getAccounts(),
+    async signDirect(address, doc) {
+      const body = Uint8Array.from(doc.bodyBytes), auth = Uint8Array.from(doc.authInfoBytes)
+      const result = await signer.signDirect(address, doc)
+      if (address !== t.sender || doc.chainId !== t.chainId || result.signed.chainId !== t.chainId ||
+          !sameBytes(auth,result.signed.authInfoBytes) || !sameBytes(body,result.signed.bodyBytes) ||
+          Date.parse(t.expiresAt) <= Date.now()) throw new Error('Wallet changed the sponsored transfer or ticket expired')
+      onSigned()
+      return result
+    },
   }
+  const client = await SigningStargateClient.connectWithSigner(config.rpcUrl,guarded)
+  try {
+    if (await client.getChainId() !== COSMOS_HUB_CHAIN_ID) throw new Error('Wrong chain')
+    const result = await client.sendTokens(t.sender,t.depositAddress,[{denom:t.denom,amount:t.amountUatom}],
+      { gas:t.gas, amount:[{denom:t.denom,amount:t.gasFee}], granter:t.sponsor },t.memo)
+    assertIsDeliverTxSuccess(result)
+  } finally { client.disconnect() }
 }

@@ -202,6 +202,30 @@ describe('ClientView', () => {
     expect(view.revealedHands?.map(hand => hand.userId)).toEqual([p0.userId, p1.userId])
   })
 
+  it('does not reveal winner unshown hole cards when final hand ends by fold', () => {
+    const state = createTable(makeConfig(2), 0)
+    const p1 = state.players.find(p => p.userId === 'player1')!
+    const finishedByFold = {
+      ...state,
+      street: 'finished' as const,
+      status: 'finished' as const,
+      players: state.players.map(p =>
+        p.userId === 'player0'
+          ? { ...p, status: 'folded' as const, stack: 0, finishPlace: 2 }
+          : { ...p, status: 'eliminated' as const, stack: 2000, finishPlace: 1 },
+      ),
+      events: [
+        ...state.events,
+        { seq: state.events.length, type: 'pot_awarded', userId: p1.userId, payload: { amount: 30, reason: 'all_other_players_folded' }, at: 1 },
+      ],
+    }
+    const loserView = getViewFor(finishedByFold, 'player0')
+    expect(loserView.revealedHands).toBeUndefined()
+    for (const card of p1.holeCards) {
+      expect(JSON.stringify(loserView)).not.toContain(JSON.stringify(card))
+    }
+  })
+
   it('isActing is set correctly', () => {
     const config = makeConfig(3)
     const state = createTable(config, 0)

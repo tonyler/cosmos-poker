@@ -3,7 +3,6 @@ import { inject } from 'vitest'
 import pg from 'pg'
 import * as ledger from '@poker/ledger'
 import { createTemplate, createSngWithBuyIn, register, assignSeats, getSng, markEliminated, registerRoom, recordResults } from '../src/sng.js'
-import { createTournament, tickTournaments } from '../src/tournament.js'
 import { pausedGames, pausedGame, resolveGame } from '../src/review.js'
 
 pg.types.setTypeParser(20, BigInt)
@@ -112,61 +111,5 @@ describe('paused games', () => {
     // A result arriving afterwards (the table played on) pays nothing.
     await recordResults(pool, table.id, users.map((u, i) => ({ userId: u.id, place: i + 1 })))
     expect(await ledgerTotal()).toBe(0n)
-  })
-})
-
-describe('paused tournaments', () => {
-  async function runningTournament(players: number) {
-    const t = await createTournament(pool, 1_000_000n, new Date(Date.now() + 60_000))
-    const users = []
-    for (let i = 0; i < players; i++) {
-      const u = await fundedUser()
-      await register(pool, t.id, u.id)
-      users.push(u)
-    }
-    await tickTournaments(pool, { now: new Date(Date.now() + 120_000) })
-    const { rows: tables } = await pool.query<{ id: string }>(`SELECT id FROM sngs WHERE parent_id = $1 ORDER BY created_at, id`, [t.id])
-    for (const table of tables) {
-      const seats = await assignSeats(pool, table.id)
-      await registerRoom(pool, table.id, table.id, { seats })
-    }
-    return { t, users, tables }
-  }
-
-  it('one paused table pauses the tournament; refund returns every buy-in and closes every table', async () => {
-    const { t, users, tables } = await runningTournament(7)
-    await pool.query(`UPDATE room_registry SET status = 'needs_review' WHERE table_id = $1`, [tables[0]!.id])
-    const [game] = await pausedGames(pool)
-    expect(game).toMatchObject({ id: t.id, kind: 'tournament', players: 7 })
-    expect(game!.tables.map(x => x.id)).toEqual([tables[0]!.id])
-
-    const before = await Promise.all(users.map(u => balance(u.id)))
-    await resolveGame(pool, t.id, 'refund', 'tester')
-    expect(await Promise.all(users.map(u => balance(u.id)))).toEqual(before.map(b => b + 1_000_000n))
-    expect((await getSng(pool, t.id))!.status).toBe('cancelled')
-    for (const table of tables) expect(await roomStatus(table.id)).toBe('cancelled')
-    expect(await ledgerTotal()).toBe(0n)
-  })
-
-  it('settling the paused table lets the tournament carry on', async () => {
-    const { t, tables } = await runningTournament(7)
-    // Table 0 finished but its result failed to record; the tournament paused.
-    const seats = (await getSng(pool, tables[0]!.id))!.registrations
-    await pool.query(
-      `INSERT INTO hand_histories (sng_id, table_id, event_log, final_state, placements) VALUES ($1, $1, '[]', '{}', $2)`,
-      [tables[0]!.id, JSON.stringify(seats.map((s, i) => ({ userId: s.user_id, place: i + 1 })))],
-    )
-    await pool.query(`UPDATE sngs SET status = 'needs_review' WHERE id IN ($1, $2)`, [tables[0]!.id, t.id])
-
-    await resolveGame(pool, t.id, 'settle', 'tester')
-    expect((await getSng(pool, t.id))!.status).toBe('running')
-    expect((await getSng(pool, tables[0]!.id))!.status).toBe('finished')
-
-    // The other table finishes normally; the next tick seats the final.
-    const other = (await getSng(pool, tables[1]!.id))!.registrations
-    await recordResults(pool, tables[1]!.id, other.map((s, i) => ({ userId: s.user_id, place: i + 1 })))
-    await tickTournaments(pool)
-    const { rows: final } = await pool.query(`SELECT id FROM sngs WHERE parent_id = $1 AND round = 2`, [t.id])
-    expect(final).toHaveLength(1)
   })
 })

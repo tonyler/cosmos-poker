@@ -1,0 +1,159 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createRequire } from 'node:module'
+import { api, atomicBuyIn, fundTicket } from '../../../apps/miniapp/src/lib/api.js'
+import { requireMainnet, sponsoredBuyIn, validateWalletTicket } from '../../../apps/miniapp/src/lib/keplr.js'
+import { chessApi } from '../../../apps/miniapp/src/lib/chessApi.js'
+
+vi.mock('../../../apps/miniapp/src/lib/network.js', () => ({ getApiBase: () => '', getNetworkId: () => 'mock' }))
+const load = createRequire(new URL('../../../apps/miniapp/package.json', import.meta.url))
+const { SigningStargateClient } = load('@cosmjs/stargate')
+const config = {
+  walletEscrowEnabled: true,
+  chainId: 'cosmoshub-4',
+  denom: 'uatom',
+  rpcUrl: 'mock',
+  walletEscrowAddress: 'custody',
+  walletFeeGranter: 'operator',
+  coinDenom: 'ATOM',
+  chainName: 'Cosmos Hub',
+  depositAddress: 'legacy',
+  bech32Prefix: 'cosmos',
+  withdrawalFeeUatom: 0,
+}
+const ticket = {
+  memo: 'M' + 'b'.repeat(32),
+  sender: 'player',
+  depositAddress: 'custody',
+  amountUatom: '101',
+  chainId: 'cosmoshub-4',
+  denom: 'uatom',
+  sponsor: 'operator',
+  gasFee: '2500',
+  gas: '100000',
+  expiresAt: '2099-01-01T00:00:00Z',
+}
+const sign = vi.fn()
+const send = vi.fn()
+const fetchMock = vi.fn()
+beforeEach(() => {
+  vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('window', {
+    keplr: {
+      enable: async () => {},
+      getKey: async () => ({ bech32Address: 'player' }),
+      getOfflineSignerAuto: async () => ({ signDirect: sign }),
+    },
+  })
+  sign.mockImplementation(async (_address, doc) => ({ signed: doc }))
+  vi.spyOn(SigningStargateClient, 'connectWithSigner').mockImplementation(async (_rpc: any, signer: any) => ({
+    getChainId: async () => 'cosmoshub-4',
+    disconnect() {},
+    async sendTokens(...args: unknown[]) {
+      await signer.signDirect('player', {
+        chainId: 'cosmoshub-4',
+        authInfoBytes: new Uint8Array([1]),
+        bodyBytes: new Uint8Array([2]),
+      })
+      return send(...args)
+    },
+  }))
+  send.mockResolvedValue({ code: 0 })
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  vi.resetAllMocks()
+})
+const response = (value: unknown) => ({ ok: true, json: async () => value })
+it('uses exact integer amounts and rejects edited or expired tickets before signing', () => {
+  expect(atomicBuyIn('9007199254.740993')).toBe(9007199254740993n)
+  for (const changes of [
+    { sender: 'other' },
+    { amountUatom: '102' },
+    { chainId: 'other' },
+    { denom: 'other' },
+    { sponsor: 'custody' },
+    { depositAddress: 'legacy' },
+    { expiresAt: '2000-01-01' },
+    { memo: 'bad' },
+  ]) {
+    expect(() => validateWalletTicket(config, { ...ticket, ...changes }, 101n, 'player')).toThrow()
+  }
+  expect(() => validateWalletTicket({ ...config, walletEscrowEnabled: false }, ticket, 101n, 'player')).toThrow()
+  expect(() => requireMainnet({ ...config, chainId: 'chihuahua-1' })).toThrow(/Cosmos Hub mainnet/)
+  expect(() => requireMainnet({ ...config, denom: 'uhuahua' })).toThrow(/Cosmos Hub mainnet/)
+  expect(() => requireMainnet({ ...config, bech32Prefix: 'chihuahua' })).toThrow(/Cosmos Hub mainnet/)
+})
+it('requires an unchanged operator grant and transfer even when the signer mutates its input', async () => {
+  for (const key of ['authInfoBytes', 'bodyBytes']) {
+    sign.mockImplementationOnce(async (_address, doc) => {
+      doc[key][0]++
+      return { signed: doc }
+    })
+    const signed = vi.fn()
+    await expect(sponsoredBuyIn(config, ticket, 101n, signed)).rejects.toThrow('changed')
+    expect(signed).not.toHaveBeenCalled()
+  }
+  expect(send).not.toHaveBeenCalled()
+})
+it('releases a draft on wallet rejection and never broadcasts', async () => {
+  fetchMock.mockResolvedValueOnce(response(config)).mockResolvedValueOnce(response({ ok: true }))
+  sign.mockRejectedValueOnce(new Error('rejected'))
+  await expect(fundTicket('token', 'game', ticket, 101n)).rejects.toThrow('rejected')
+  expect(fetchMock.mock.calls[1][1].method).toBe('DELETE')
+  expect(send).not.toHaveBeenCalled()
+})
+it('polls the same memo after a lost response and returns the funded game for both clients', async () => {
+  for (const chess of [false, true]) {
+    const path = chess ? '/api/chess' : '/api/sngs'
+    fetchMock.mockImplementation(async (url, options) => {
+      if (url === path && options.method === 'POST') return response({ ticket, id: 'game' })
+      if (url === '/api/config') return response(config)
+      if (url === '/api/wallet/' + ticket.memo && !options.method) return response({ status: 'held', id: 'game' })
+      if (url === path + '/game') return response({ id: 'game', status: chess ? 'open' : 'registering' })
+      throw new Error('Unexpected request')
+    })
+    send.mockRejectedValueOnce(new Error('offline'))
+    const game = chess
+      ? await chessApi.createMatch('token', '0.000101', { initialTimeMs: 60000, incrementMs: 0 }, false)
+      : await api.createSng('token', '0.000101')
+    expect(game.id).toBe('game')
+    expect(send).toHaveBeenLastCalledWith(
+      'player',
+      'custody',
+      [{ denom: 'uatom', amount: '101' }],
+      { granter: 'operator', gas: '100000', amount: [{ denom: 'uatom', amount: '2500' }] },
+      ticket.memo,
+    )
+  }
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(fetchMock).toHaveBeenCalledTimes(8)
+})
+it('waits for pending player feegrant to become active before opening Keplr, and cancels cleanly if grant fails', async () => {
+  const pendingTicket = { ...ticket, feegrantStatus: 'pending' as const }
+  let polls = 0
+  fetchMock.mockImplementation(async (url, options) => {
+    if (url === '/api/wallet/' + ticket.memo && !options?.method) {
+      polls++
+      if (polls === 1) return response({ status: 'pending', id: 'game', feegrantStatus: 'pending' })
+      if (polls === 2) return response({ status: 'pending', id: 'game', feegrantStatus: 'active' })
+      return response({ status: 'held', id: 'game', feegrantStatus: 'active' })
+    }
+    if (url === '/api/config') return response(config)
+    throw new Error('Unexpected request: ' + url)
+  })
+  await fundTicket('token', 'game', pendingTicket, 101n, { grantPollMs: 1, grantPollTries: 5 })
+  expect(polls).toBe(3)
+  expect(send).toHaveBeenCalledTimes(1)
+
+  // Failed feegrant aborts and cancels ticket without opening Keplr
+  send.mockClear()
+  fetchMock.mockReset()
+  fetchMock
+    .mockResolvedValueOnce(response({ status: 'pending', id: 'game', feegrantStatus: 'failed', feegrantError: 'Sponsor fee reserve low' }))
+    .mockResolvedValueOnce(response({ ok: true }))
+  await expect(fundTicket('token', 'game', pendingTicket, 101n, { grantPollMs: 1, grantPollTries: 5 }))
+    .rejects.toThrow('Sponsor fee reserve low')
+  expect(fetchMock.mock.calls[1][1].method).toBe('DELETE')
+  expect(send).not.toHaveBeenCalled()
+})

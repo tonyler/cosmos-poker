@@ -1,16 +1,12 @@
 /**
- * End-to-end test: full SNG lifecycle, no mocks, no live chain.
+ * End-to-end test: full wallet-escrow SNG lifecycle, no mocks, no live chain.
  *
- * Global setup (e2e-global-setup.ts) spins testcontainers for Postgres + Redis
+ * Global setup (e2e-global-setup.ts) spins throwaway Postgres + Redis
  * and runs all migrations before this file runs.
  *
  * API and Gateway run in-process, wired via onSngStarted callback so there's
- * no network hop between them. All other interactions go through the real HTTP
- * and WebSocket interfaces.
- *
- * Parts covered:
- *   Part 2 — 9-step SNG lifecycle
- *   Part 3 — end-to-end invariants
+ * no network hop between them. Paid entries flow through real wallet tickets
+ * and verified inbound receipts (0 rake, 100% pot in wallet_payments).
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
@@ -21,23 +17,47 @@ import pg from 'pg'
 import { Redis } from 'ioredis'
 import WebSocket from 'ws'
 import type { FastifyInstance } from 'fastify'
+import { toBech32 } from '@cosmjs/encoding'
 
 import { buildApp } from '../packages/api/src/app.js'
+import { ingestWalletTx } from '../packages/api/src/wallet.js'
 import { login, makeConfig, testWallet } from '../packages/api/tests/helpers.js'
 import { Gateway, recoverRooms, silentLogger } from '@poker/gateway'
 import type { SngService } from '@poker/gateway'
+import * as sng from '@poker/sng'
 import { createSngService } from '@poker/sng'
+import { balanced, walletPolicy, walletTotals, type TxData, type WalletPolicy } from '@poker/chain'
 import { verifyDeal, type GameEvent } from '@poker/table'
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
-const BUYIN_UATOM = 5_000_000n   // 5 ATOM
-const FEE_UATOM   = 250_000n     // 0.25 ATOM
-const CREDIT_UATOM = 10_000_000n // 10 ATOM credit per user
+const BUYIN_ATOM  = '5'
+const BUYIN_UATOM = 5_000_000n // 5 ATOM, 0 rake
+const ESCROW_ADDR = toBech32('cosmos', new Uint8Array(20).fill(51))
+const SPONSOR_ADDR = toBech32('cosmos', new Uint8Array(20).fill(52))
+const LEGACY_ADDR = toBech32('cosmos', new Uint8Array(20).fill(53))
+
+const WALLET_POLICY: WalletPolicy = walletPolicy(
+  {
+    WALLET_ESCROW_ENABLED: 'true',
+    WALLET_ESCROW_ADDRESS: ESCROW_ADDR,
+    WALLET_FEE_GRANTER: SPONSOR_ADDR,
+    WALLET_CONFIRMATIONS: '3',
+    WALLET_START_HEIGHT: '100',
+    WALLET_GAS: '100000',
+    WALLET_GAS_FEE: '2500',
+  },
+  {
+    CHAIN_ID: 'cosmoshub-4',
+    DENOM: 'uatom',
+    BECH32_PREFIX: 'cosmos',
+    DEPOSIT_ADDRESS: LEGACY_ADDR,
+    RPC_URL: 'https://rpc.e2e.invalid',
+  },
+)!
 
 // ─── Low-level helpers ────────────────────────────────────────────────────────
 
-/** The account test wallet `n` signed in as. */
 async function getUserId(pool: pg.Pool, n: number): Promise<string> {
   const { address } = await testWallet(n)
   const { rows } = await pool.query<{ id: string }>('SELECT id FROM users WHERE wallet_address = $1', [address])
@@ -45,13 +65,22 @@ async function getUserId(pool: pg.Pool, n: number): Promise<string> {
   return rows[0].id
 }
 
-async function creditUser(pool: pg.Pool, userId: string, amount: bigint, key: string): Promise<void> {
-  await pool.query(
-    `INSERT INTO ledger_entries (user_id, amount_uatom, reason, idempotency_key)
-     VALUES ($1, $2, 'deposit', $3)
-     ON CONFLICT (idempotency_key) DO NOTHING`,
-    [userId, String(amount), key],
-  )
+function makeInboundTx(label: string, sender: string, amount: bigint, memo: string, height = 120): TxData {
+  return {
+    hash: crypto.createHash('sha256').update(label).digest('hex').toUpperCase(),
+    code: 0,
+    height,
+    memo,
+    messages: [
+      {
+        typeUrl: '/cosmos.bank.v1beta1.MsgSend',
+        fromAddress: sender,
+        toAddress: ESCROW_ADDR,
+        amount: [{ denom: 'uatom', amount: String(amount) }],
+      },
+    ],
+    transfers: [{ recipient: ESCROW_ADDR, sender, amount: `${amount}uatom` }],
+  }
 }
 
 /** Resolves when a WS message of the given type arrives, or rejects on timeout. */
@@ -72,10 +101,6 @@ function waitForMsg(ws: WebSocket, type: string, timeout = 20_000): Promise<Reco
   })
 }
 
-/**
- * Connect to the gateway, auth, and wait for the 'ready' message.
- * Returns the ready message and the raw frames array (mutated as messages arrive).
- */
 async function connectAndAuth(
   gatewayUrl: string,
   token: string,
@@ -90,12 +115,6 @@ async function connectAndAuth(
   return { ws, frames, ready }
 }
 
-/**
- * Drive both players to completion.
- * Strategy: all-in whenever possible, else call/check, so a heads-up game ends
- * in a hand or two (call/check-only can take minutes). Never folds.
- * Resolves with [finished1, finished2] messages.
- */
 function playToFinish(
   ws0: WebSocket,
   ws1: WebSocket,
@@ -137,9 +156,8 @@ function playToFinish(
   const h0 = drive(ws0, userId0)
   const h1 = drive(ws1, userId1)
 
-  // Kick both players so they get a state push with actingUserId
-  ws0.send(JSON.stringify({ type: 'resume', tableId, lastSeq: 0 }))
-  ws1.send(JSON.stringify({ type: 'resume', tableId, lastSeq: 0 }))
+  ws0.send(JSON.stringify({ type: 'resume', tableId }))
+  ws1.send(JSON.stringify({ type: 'resume', tableId }))
 
   return Promise.all([f0, f1]).finally(() => {
     ws0.removeListener('message', h0)
@@ -157,16 +175,27 @@ let gatewayUrl: string
 let recordResultsCalls: Array<{ sngId: string; placements: { userId: string; place: number }[] }>
 
 beforeAll(async () => {
-  const dbUrl   = inject('databaseUrl')
+  const dbUrl    = inject('databaseUrl')
   const redisUrl = inject('redisUrl')
 
   pool = new pg.Pool({ connectionString: dbUrl, max: 5 })
-  // pg returns int8 (bigint) as string; parse to BigInt so ledger checks work
   pg.types.setTypeParser(20, (v: string) => BigInt(v))
-
   redis = new Redis(redisUrl)
 
-  // Wrap the real sng service to spy on recordResults
+  await pool.query(
+    `INSERT INTO wallet_cursor(chain_id,denom,address,sponsor,confirmations,start_height,gas,gas_fee,height,healthy_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,125,now())
+     ON CONFLICT (singleton) DO UPDATE SET
+       chain_id=EXCLUDED.chain_id, denom=EXCLUDED.denom, address=EXCLUDED.address,
+       sponsor=EXCLUDED.sponsor, confirmations=EXCLUDED.confirmations,
+       start_height=EXCLUDED.start_height, gas=EXCLUDED.gas, gas_fee=EXCLUDED.gas_fee,
+       height=125, healthy_at=now()`,
+    [
+      WALLET_POLICY.chainId, WALLET_POLICY.denom, WALLET_POLICY.address, WALLET_POLICY.sponsor,
+      WALLET_POLICY.confirmations, WALLET_POLICY.startHeight, WALLET_POLICY.gas, WALLET_POLICY.gasFee,
+    ],
+  )
+
   recordResultsCalls = []
   const realSvc = createSngService(pool)
   const sngService: SngService = {
@@ -177,17 +206,18 @@ beforeAll(async () => {
     },
   }
 
-  // Gateway in-process (port 0 = OS-assigned)
   gateway = new Gateway({ pool, redis, sngService, log: silentLogger })
   await new Promise<void>(r => gateway.wss.once('listening', r))
   const addr = gateway.wss.address() as AddressInfo
   gatewayUrl = `ws://127.0.0.1:${addr.port}`
 
-  // API in-process, onSngStarted wired directly to gateway (no HTTP)
-  app = await buildApp({ ...makeConfig(dbUrl, redisUrl), TURN_TIMEOUT_MS: 5_000 }, {
-    onSngStarted: (tableId, sngId, config) => { gateway.createRoom(tableId, sngId, config) },
-    turnTimeoutMs: 5_000,
-  })
+  app = await buildApp(
+    { ...makeConfig(dbUrl, redisUrl), TURN_TIMEOUT_MS: 5_000, walletPolicy: WALLET_POLICY },
+    {
+      onSngStarted: (tableId, sngId, config) => { gateway.createRoom(tableId, sngId, config) },
+      turnTimeoutMs: 5_000,
+    },
+  )
 })
 
 afterAll(async () => {
@@ -207,16 +237,16 @@ it('limits public routes without custom policies by client IP', async () => {
   expect((await requestLiveness('192.0.2.2')).statusCode).toBe(200)
 })
 
-it('lets the wallet poll withdrawal history every five seconds', async () => {
+it('lets the client poll game history repeatedly within the authenticated rate limit', async () => {
   const token = await login(app, 799_999)
   const headers = { authorization: `Bearer ${token}` }
   for (let i = 0; i < 12; i++) {
-    const response = await app.inject({ url: '/api/withdrawals', headers })
+    const response = await app.inject({ url: '/api/game-history', headers })
     expect(response.statusCode).toBe(200)
   }
 })
 
-// ─── Per-test SNG factory ─────────────────────────────────────────────────────
+// ─── Per-test SNG factory (wallet escrow) ─────────────────────────────────────
 
 interface SngFixture {
   sngId: string
@@ -224,74 +254,83 @@ interface SngFixture {
   token2: string
   userId1: string
   userId2: string
+  addr1: string
+  addr2: string
+  creatorMemo: string
 }
 
 let _tidCounter = 800_000
 function nextTid() { return ++_tidCounter }
 
-/**
- * Creates a fresh template + SNG + two funded users.
- * Does NOT register them — the caller drives registration.
- */
+/** Creates a 2-player paid wallet-escrow SNG via POST /api/sngs and returns both players + creator ticket. */
 async function bootstrapSng(): Promise<SngFixture> {
   const tid1 = nextTid()
   const tid2 = nextTid()
-
-  const { rows: [tpl] } = await pool.query<{ id: string }>(
-    `INSERT INTO sng_templates
-       (name, buyin_uatom, fee_uatom, max_players, starting_chips,
-        blind_structure)
-     VALUES ($1, $2, $3, 2, 1500,
-       '[{"level":0,"smallBlind":50,"bigBlind":100,"ante":0,"durationMs":3600000}]')
-     RETURNING id`,
-    [`e2e-${Date.now()}-${Math.random()}`, String(BUYIN_UATOM), String(FEE_UATOM)],
-  )
-
-  const { rows: [sng] } = await pool.query<{ id: string }>(
-    `INSERT INTO sngs (template_id, status) VALUES ($1, 'registering') RETURNING id`,
-    [tpl!.id],
-  )
-  const sngId = sng!.id
 
   const token1 = await login(app, tid1)
   const token2 = await login(app, tid2)
   const userId1 = await getUserId(pool, tid1)
   const userId2 = await getUserId(pool, tid2)
+  const addr1 = (await testWallet(tid1)).address
+  const addr2 = (await testWallet(tid2)).address
 
-  await creditUser(pool, userId1, CREDIT_UATOM, `e2e:deposit:${sngId}:u1`)
-  await creditUser(pool, userId2, CREDIT_UATOM, `e2e:deposit:${sngId}:u2`)
+  const created = await app.inject({
+    method: 'POST',
+    url: '/api/sngs',
+    headers: { authorization: `Bearer ${token1}` },
+    payload: { buyInAtom: BUYIN_ATOM, maxPlayers: 2 },
+  })
+  expect(created.statusCode).toBe(201)
+  const body = JSON.parse(created.payload) as { id: string; ticket: { memo: string; amountUatom: string } }
+  expect(body.ticket.amountUatom).toBe(String(BUYIN_UATOM))
 
-  return { sngId, token1, token2, userId1, userId2 }
+  return { sngId: body.id, token1, token2, userId1, userId2, addr1, addr2, creatorMemo: body.ticket.memo }
 }
 
-/** Register both users via the API; asserts the second returns started=true. */
-async function registerBoth(sngId: string, token1: string, token2: string): Promise<void> {
-  const r1 = await app.inject({
-    method: 'POST', url: `/api/sngs/${sngId}/register`,
-    headers: { authorization: `Bearer ${token1}` },
-  })
-  expect(r1.statusCode).toBe(200)
-  expect(JSON.parse(r1.payload).started).toBe(false)
+/** Fund both seats through verified wallet receipts and launch the live gateway room. */
+async function registerBoth(f: SngFixture): Promise<void> {
+  await ingestWalletTx(pool, WALLET_POLICY, makeInboundTx(`e2e-p1-${f.sngId}`, f.addr1, BUYIN_UATOM, f.creatorMemo), 123)
 
   const r2 = await app.inject({
-    method: 'POST', url: `/api/sngs/${sngId}/register`,
-    headers: { authorization: `Bearer ${token2}` },
+    method: 'POST',
+    url: `/api/sngs/${f.sngId}/register`,
+    headers: { authorization: `Bearer ${f.token2}` },
+    payload: {},
   })
-  expect(r2.statusCode).toBe(200)
-  expect(JSON.parse(r2.payload).started).toBe(true)
+  expect(r2.statusCode).toBe(202)
+  const { ticket: t2 } = JSON.parse(r2.payload) as { ticket: { memo: string } }
+
+  await ingestWalletTx(pool, WALLET_POLICY, makeInboundTx(`e2e-p2-${f.sngId}`, f.addr2, BUYIN_UATOM, t2.memo), 123)
+
+  // Launch the filled table immediately instead of waiting for the 5s background ticker.
+  const seats = await sng.assignSeats(pool, f.sngId)
+  const detail = (await sng.getSng(pool, f.sngId))!
+  const cfg = {
+    sngId: f.sngId,
+    seats: seats.map(s => ({
+      seatIndex: s.seat_index!,
+      userId: s.user_id,
+      startingChips: detail.template.starting_chips,
+    })),
+    blindStructure: detail.template.blind_structure,
+    buttonSeat: 0,
+    turnTimeoutMs: 5_000,
+    streetTransitionMs: 50,
+    showdownTransitionMs: 50,
+  }
+  const { config: stored } = await sng.registerRoom(pool, f.sngId, f.sngId, cfg)
+  gateway.createRoom(f.sngId, f.sngId, stored as typeof cfg)
 }
 
 // ─── Part 2: SNG lifecycle ────────────────────────────────────────────────────
 
-describe('Part 2: SNG lifecycle (9 steps)', () => {
-  it('full 2-player game: registration → running → play → payouts → verify', async () => {
-    const { sngId, token1, token2, userId1, userId2 } = await bootstrapSng()
+describe('Part 2: SNG lifecycle (wallet escrow, 0 rake)', () => {
+  it('full 2-player game: tickets → confirmed deposits → play → 100% pot payout → verify', async () => {
+    const f = await bootstrapSng()
+    const { sngId, token1, token2, userId1, userId2 } = f
     const baseCallCount = recordResultsCalls.length
 
-    // Steps 1–3 are in bootstrapSng (template, users, credits)
-
-    // Step 4: Register both — assert SNG transitions to 'starting' then 'running'
-    await registerBoth(sngId, token1, token2)
+    await registerBoth(f)
 
     const { rows: [sngRow] } = await pool.query<{ status: string }>(
       'SELECT status FROM sngs WHERE id = $1', [sngId],
@@ -299,49 +338,50 @@ describe('Part 2: SNG lifecycle (9 steps)', () => {
     expect(sngRow!.status).toBe('running')
     expect(gateway.getRoom(sngId)).toBeDefined()
 
-    // Step 5: Both connect via WebSocket and receive 'ready' with tableId
-    const { ws: ws1, frames: frames1, ready: ready1 } = await connectAndAuth(gatewayUrl, token1)
-    const { ws: ws2, frames: frames2, ready: ready2 } = await connectAndAuth(gatewayUrl, token2)
+    const { ws: ws1, ready: ready1 } = await connectAndAuth(gatewayUrl, token1)
+    const { ws: ws2, ready: ready2 } = await connectAndAuth(gatewayUrl, token2)
 
-    const tableId = sngId  // 1-to-1 mapping
+    const tableId = sngId
     expect((ready1['tables'] as string[])).toContain(tableId)
     expect((ready2['tables'] as string[])).toContain(tableId)
 
-    // Step 6: Play to completion (call/check strategy, never fold)
     const [fin1, fin2] = await playToFinish(ws1, ws2, tableId, userId1, userId2)
-
-    // Let async DB writes settle
     await new Promise(r => setTimeout(r, 500))
 
-    // Step 7: Both received 'finished' with identical placements
     const placements1 = fin1['placements'] as Array<{ userId: string; place: number }>
     const placements2 = fin2['placements'] as Array<{ userId: string; place: number }>
     expect(placements1).toHaveLength(2)
     expect(placements1).toEqual(placements2)
-    const sortedPlaces = placements1.map(p => p.place).sort((a, b) => a - b)
-    expect(sortedPlaces).toEqual([1, 2])
+    expect(placements1.map(p => p.place).sort((a, b) => a - b)).toEqual([1, 2])
 
-    // Step 8: Payouts landed in ledger; total delta across all users = 0
-    const { rows: [sumRow] } = await pool.query<{ total: bigint }>(
-      `SELECT COALESCE(SUM(amount_uatom), 0)::bigint AS total
-       FROM ledger_entries WHERE ref_id = $1`,
+    // 100% of pot (2 * BUYIN_UATOM, 0 rake) queued in wallet_payments for the winner;
+    // legacy ledger_entries must remain completely untouched.
+    const winnerId = placements1.find(p => p.place === 1)!.userId
+    const { rows: pays } = await pool.query<{ user_id: string; kind: string; amount: bigint }>(
+      `SELECT t.user_id, p.kind, p.amount
+       FROM wallet_payments p JOIN wallet_tickets t ON t.memo = p.ticket
+       WHERE t.game_type = 'poker' AND t.game_id = $1`,
       [sngId],
     )
-    expect(sumRow!.total).toBe(0n)
+    expect(pays).toEqual([{ user_id: winnerId, kind: 'prize', amount: BUYIN_UATOM * 2n }])
 
-    // Step 8b: the API shows each player exactly what settlement recorded
+    const totals = await walletTotals(pool)
+    expect(balanced(totals, totals.received - totals.paid)).toBe(true)
+
+    const { rows: [legacyCount] } = await pool.query<{ n: bigint }>(
+      `SELECT COUNT(*)::bigint AS n FROM ledger_entries WHERE ref_id = $1`,
+      [sngId],
+    )
+    expect(legacyCount!.n).toBe(0n)
+
     const detail = JSON.parse((await app.inject({
       method: 'GET', url: `/api/sngs/${sngId}`, headers: { authorization: `Bearer ${token1}` },
     })).payload) as { status: string; payoutsUatom: Record<string, string> | null; prize_pool_uatom: string }
     expect(detail.status).toBe('finished')
-    const { rows: recorded } = await pool.query<{ user_id: string; payout_uatom: bigint }>(
-      `SELECT user_id, payout_uatom FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL`, [sngId],
-    )
-    expect(detail.payoutsUatom).toEqual(Object.fromEntries(recorded.map(r => [r.user_id, String(r.payout_uatom)])))
     const shown = Object.values(detail.payoutsUatom!).reduce((sum, v) => sum + BigInt(v), 0n)
-    expect(shown).toBe(BigInt(detail.prize_pool_uatom))
+    expect(shown).toBe(BUYIN_UATOM * 2n)
+    expect(detail.prize_pool_uatom).toBe(String(BUYIN_UATOM * 2n))
 
-    // Step 9: hand_histories row exists, verifyDeal passes
     const { rows: histRows } = await pool.query<{ event_log: GameEvent[] }>(
       `SELECT event_log FROM hand_histories WHERE table_id = $1`, [tableId],
     )
@@ -349,7 +389,6 @@ describe('Part 2: SNG lifecycle (9 steps)', () => {
     const vr = verifyDeal(histRows[0]!.event_log)
     expect(vr.ok, `verifyDeal failed: ${!vr.ok ? (vr as { reason: string }).reason : ''}`).toBe(true)
 
-    // recordResults was called exactly once for this SNG
     const newCalls = recordResultsCalls.slice(baseCallCount)
     expect(newCalls).toHaveLength(1)
     expect(newCalls[0]!.sngId).toBe(sngId)
@@ -363,48 +402,38 @@ describe('Part 2: SNG lifecycle (9 steps)', () => {
 
 describe('Part 3: end-to-end invariants', () => {
   it('no client receives another player\'s hole cards or a live seed in any raw frame', async () => {
-    const { sngId, token1, token2, userId1, userId2 } = await bootstrapSng()
-    await registerBoth(sngId, token1, token2)
+    const f = await bootstrapSng()
+    await registerBoth(f)
 
-    const { ws: ws1, frames: frames1 } = await connectAndAuth(gatewayUrl, token1)
-    const { ws: ws2, frames: frames2 } = await connectAndAuth(gatewayUrl, token2)
+    const { ws: ws1, frames: frames1 } = await connectAndAuth(gatewayUrl, f.token1)
+    const { ws: ws2, frames: frames2 } = await connectAndAuth(gatewayUrl, f.token2)
 
     try {
-      await playToFinish(ws1, ws2, sngId, userId1, userId2)
+      await playToFinish(ws1, ws2, f.sngId, f.userId1, f.userId2)
       await new Promise(r => setTimeout(r, 300))
 
-      // For every 'event' frame that was a cards_dealt, if the event.userId is the
-      // OTHER player, the payload must be redacted (cardCount only, no cards array).
-      // We check by identity (event.userId), not by card value — checking by card value
-      // produces false positives because cards are reshuffled each hand and a value
-      // from player A's hand N can legitimately appear in player B's own hand M.
-      for (const [frames, peerId] of [[frames1, userId1], [frames2, userId2]] as const) {
+      for (const [frames, peerId] of [[frames1, f.userId1], [frames2, f.userId2]] as const) {
         for (const wire of frames) {
           const parsed = JSON.parse(wire) as {
             type: string
             event?: { type: string; userId?: string; payload: Record<string, unknown> }
           }
           if (parsed.type !== 'event') continue
+          expect(parsed.event?.type).not.toBe('seed_reveal')
           if (parsed.event?.type !== 'cards_dealt') continue
           const ev = parsed.event
           if (ev.userId === peerId) {
-            // This is OUR own cards — we must see the full payload
             expect(ev.payload['cards']).toBeDefined()
             expect(ev.payload['cardCount']).toBeUndefined()
           } else {
-            // This is the OPPONENT's cards — it must be redacted
             expect(ev.payload['cards'], `peer ${peerId} received opponent's hole cards unredacted`).toBeUndefined()
             expect(ev.payload['cardCount']).toBeDefined()
           }
         }
       }
 
-      // No event frame (other than seed_reveal) should carry shuffleSeed
       for (const wire of [...frames1, ...frames2]) {
-        const parsed = JSON.parse(wire) as { type: string; event?: { type: string } }
-        if (parsed.type === 'event' && parsed.event?.type !== 'seed_reveal') {
-          expect(wire).not.toContain('shuffleSeed')
-        }
+        expect(wire).not.toContain('shuffleSeed')
       }
     } finally {
       ws1.close()
@@ -412,124 +441,123 @@ describe('Part 3: end-to-end invariants', () => {
     }
   })
 
-  it('recordResults is idempotent: re-running produces no duplicate ledger entries', async () => {
-    const { sngId, token1, token2, userId1, userId2 } = await bootstrapSng()
-    await registerBoth(sngId, token1, token2)
+  it('recordResults is idempotent: re-running produces no duplicate wallet_payments', async () => {
+    const f = await bootstrapSng()
+    await registerBoth(f)
 
-    const { ws: ws1 } = await connectAndAuth(gatewayUrl, token1)
-    const { ws: ws2 } = await connectAndAuth(gatewayUrl, token2)
-    await playToFinish(ws1, ws2, sngId, userId1, userId2)
+    const { ws: ws1 } = await connectAndAuth(gatewayUrl, f.token1)
+    const { ws: ws2 } = await connectAndAuth(gatewayUrl, f.token2)
+    await playToFinish(ws1, ws2, f.sngId, f.userId1, f.userId2)
     await new Promise(r => setTimeout(r, 400))
     ws1.close()
     ws2.close()
 
-    // Count ledger entries after first run
-    const { rows: [before] } = await pool.query<{ count: string }>(
-      `SELECT COUNT(*) AS count FROM ledger_entries WHERE ref_id = $1`, [sngId],
-    )
+    const countPays = async () => (await pool.query<{ count: bigint }>(
+      `SELECT COUNT(*)::bigint AS count FROM wallet_payments p
+       JOIN wallet_tickets t ON t.memo = p.ticket
+       WHERE t.game_type = 'poker' AND t.game_id = $1`,
+      [f.sngId],
+    )).rows[0]!.count
 
-    // Re-run recordResults (should be no-op: SNG already 'finished')
+    expect(await countPays()).toBe(1n)
+
     const { rows: regRows } = await pool.query<{ user_id: string; finish_place: number }>(
       `SELECT user_id, finish_place FROM sng_registrations
-       WHERE sng_id = $1 AND finish_place IS NOT NULL`, [sngId],
+       WHERE sng_id = $1 AND finish_place IS NOT NULL`, [f.sngId],
     )
     const svc = createSngService(pool)
-    await svc.recordResults(sngId, regRows.map(r => ({ userId: r.user_id, place: r.finish_place })))
+    await svc.recordResults(f.sngId, regRows.map(r => ({ userId: r.user_id, place: r.finish_place })))
 
-    const { rows: [after] } = await pool.query<{ count: string }>(
-      `SELECT COUNT(*) AS count FROM ledger_entries WHERE ref_id = $1`, [sngId],
-    )
-    expect(after!.count).toBe(before!.count)
-
-    // Assert globally: no duplicate idempotency_keys anywhere
-    const { rows: dupes } = await pool.query(
-      `SELECT idempotency_key FROM ledger_entries
-       GROUP BY idempotency_key HAVING COUNT(*) > 1`,
-    )
-    expect(dupes).toHaveLength(0)
+    expect(await countPays()).toBe(1n)
   })
 
   it('kill gateway mid-hand (no history): recovery resumes the room from its snapshot', async () => {
-    const { sngId, token1, token2 } = await bootstrapSng()
-    await registerBoth(sngId, token1, token2)
+    const f = await bootstrapSng()
+    await registerBoth(f)
 
-    const room = gateway.getRoom(sngId)
+    const room = gateway.getRoom(f.sngId)
     expect(room).toBeDefined()
 
-    // Simulate crash: destroy room without saving history or results
     room!.destroy()
-    ;(gateway as unknown as { rooms: Map<string, unknown> }).rooms.delete(sngId)
+    ;(gateway as unknown as { rooms: Map<string, unknown> }).rooms.delete(f.sngId)
 
-    // room_registry still shows 'running'
     const { rows: [rrBefore] } = await pool.query<{ status: string }>(
-      `SELECT status FROM room_registry WHERE table_id = $1`, [sngId],
+      `SELECT status FROM room_registry WHERE table_id = $1`, [f.sngId],
     )
     expect(rrBefore!.status).toBe('running')
 
-    // Fresh gateway restart: call recoverRooms
     const freshSvc = createSngService(pool)
     const freshRedis = new Redis(inject('redisUrl'))
     await recoverRooms(pool, freshRedis, freshSvc, silentLogger, gateway)
     await freshRedis.quit()
 
-    // Every room saves a snapshot when it is created: the game resumes.
-    expect(gateway.getRoom(sngId)).toBeDefined()
+    expect(gateway.getRoom(f.sngId)).toBeDefined()
     const { rows: [rrAfter] } = await pool.query<{ status: string }>(
-      `SELECT status FROM room_registry WHERE table_id = $1`, [sngId],
+      `SELECT status FROM room_registry WHERE table_id = $1`, [f.sngId],
     )
     expect(rrAfter!.status).toBe('running')
 
-    // SNG must remain 'running' (not silently finished or wiped)
     const { rows: [sngRow] } = await pool.query<{ status: string }>(
-      `SELECT status FROM sngs WHERE id = $1`, [sngId],
+      `SELECT status FROM sngs WHERE id = $1`, [f.sngId],
     )
     expect(sngRow!.status).toBe('running')
   })
 
-  it('kill gateway after history saved: recovery records results and ledger stays balanced', async () => {
-    const { sngId, token1, token2, userId1, userId2 } = await bootstrapSng()
-    await registerBoth(sngId, token1, token2)
+  it('kill gateway after history saved: recovery records results once and wallet escrow stays balanced', async () => {
+    const f = await bootstrapSng()
+    await registerBoth(f)
 
-    const { ws: ws1 } = await connectAndAuth(gatewayUrl, token1)
-    const { ws: ws2 } = await connectAndAuth(gatewayUrl, token2)
-    await playToFinish(ws1, ws2, sngId, userId1, userId2)
-    await new Promise(r => setTimeout(r, 500))
-    ws1.close()
-    ws2.close()
+    const room = gateway.getRoom(f.sngId)
+    expect(room).toBeDefined()
 
-    // Verify hand_history was persisted
-    const { rows: histRows } = await pool.query(
-      `SELECT placements FROM hand_histories WHERE table_id = $1`, [sngId],
+    // Simulate crash right after hand_histories is persisted, before recordResults runs.
+    room!.destroy()
+    ;(gateway as unknown as { rooms: Map<string, unknown> }).rooms.delete(f.sngId)
+
+    const placements = [
+      { userId: f.userId1, place: 1 },
+      { userId: f.userId2, place: 2 },
+    ]
+    await pool.query(
+      `INSERT INTO hand_histories (sng_id, table_id, event_log, final_state, placements)
+       VALUES ($1, $1, '[]', '{}', $2)`,
+      [f.sngId, JSON.stringify(placements)],
     )
-    expect(histRows).toHaveLength(1)
 
-    // Simulate crash: reset room_registry + SNG status so recovery re-runs
-    await pool.query(`UPDATE room_registry SET status = 'running' WHERE table_id = $1`, [sngId])
-    await pool.query(`UPDATE sngs SET status = 'running', finished_at = NULL WHERE id = $1`, [sngId])
-
-    // Fresh restart
+    // Fresh restart: recoverRooms finds hand_histories and settles the SNG once.
     const freshSvc = createSngService(pool)
     const freshRedis = new Redis(inject('redisUrl'))
     await recoverRooms(pool, freshRedis, freshSvc, silentLogger, gateway)
-    await freshRedis.quit()
 
-    // room_registry → finished
     const { rows: [rr] } = await pool.query<{ status: string }>(
-      `SELECT status FROM room_registry WHERE table_id = $1`, [sngId],
+      `SELECT status FROM room_registry WHERE table_id = $1`, [f.sngId],
     )
     expect(rr!.status).toBe('finished')
 
-    // SNG → finished
     const { rows: [sngRow] } = await pool.query<{ status: string }>(
-      `SELECT status FROM sngs WHERE id = $1`, [sngId],
+      `SELECT status FROM sngs WHERE id = $1`, [f.sngId],
     )
     expect(sngRow!.status).toBe('finished')
 
-    // Ledger still balanced (no double-pay from recovery)
-    const { rows: [delta] } = await pool.query<{ total: bigint }>(
-      `SELECT COALESCE(SUM(amount_uatom), 0)::bigint AS total
-       FROM ledger_entries WHERE ref_id = $1`, [sngId],
+    // Simulate crash after sngs settled but before room_registry updated: replay must be a clean no-op.
+    await pool.query(`UPDATE room_registry SET status = 'running' WHERE table_id = $1`, [f.sngId])
+    await recoverRooms(pool, freshRedis, freshSvc, silentLogger, gateway)
+    await freshRedis.quit()
+
+    const { rows: [rrAfterReplay] } = await pool.query<{ status: string }>(
+      `SELECT status FROM room_registry WHERE table_id = $1`, [f.sngId],
     )
-    expect(delta!.total).toBe(0n)
+    expect(rrAfterReplay!.status).toBe('finished')
+
+    const { rows: [payCount] } = await pool.query<{ count: bigint }>(
+      `SELECT COUNT(*)::bigint AS count FROM wallet_payments p
+       JOIN wallet_tickets t ON t.memo = p.ticket
+       WHERE t.game_type = 'poker' AND t.game_id = $1`,
+      [f.sngId],
+    )
+    expect(payCount!.count).toBe(1n)
+
+    const totals = await walletTotals(pool)
+    expect(balanced(totals, totals.received - totals.paid)).toBe(true)
   })
 })

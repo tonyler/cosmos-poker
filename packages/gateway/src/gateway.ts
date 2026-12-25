@@ -6,10 +6,16 @@ import { resolveSession } from '@poker/auth'
 import { getUserById } from '@poker/ledger'
 import { ClientMessage } from './types.js'
 import type { SngService, ChessMatchService, Logger } from './types.js'
+import { GATEWAY_GAME_ID_RE, type GatewayGameModule } from './game-module.js'
 import { Room } from './room.js'
 import { ChessRoom } from './chess-room.js'
 import type { TableConfig } from '@poker/table'
 import type { ChessState } from '@poker/chess'
+
+const CORE_MESSAGE_TYPES = new Set([
+  'auth', 'action', 'resume', 'ping', 'back', 'vote_end_propose', 'vote_end_respond',
+  'chess_move', 'chess_resign', 'chess_draw_offer', 'chess_draw_accept', 'chess_draw_decline',
+])
 
 const AUTH_TIMEOUT_MS = 5_000
 const SOCKET_LIVENESS_INTERVAL_MS = 20_000
@@ -24,6 +30,7 @@ export interface GatewayDeps {
   redis: Redis
   sngService: SngService
   chessMatchService?: ChessMatchService
+  gameModules?: GatewayGameModule[]
   log: Logger
   port?: number
 }
@@ -32,6 +39,8 @@ export class Gateway {
   public readonly wss: WebSocketServer
   private readonly rooms      = new Map<string, Room>()
   private readonly chessRooms = new Map<string, ChessRoom>()
+  private readonly gameModules = new Map<string, GatewayGameModule>()
+  private readonly moduleMessageRoutes = new Map<string, GatewayGameModule>()
   // Authenticated sockets are retained so a room created moments after a
   // game starts can immediately subscribe waiting players.
   private readonly socketUsers    = new Map<WebSocket, string>()
@@ -42,6 +51,7 @@ export class Gateway {
 
   constructor(private readonly deps: GatewayDeps) {
     this.wss = new WebSocketServer({ port: deps.port ?? 0, maxPayload: 64 * 1024 })
+    for (const mod of deps.gameModules ?? []) this.registerGameModule(mod)
     this.wss.on('connection', ws => this.handleConnection(ws))
     // Browser clients automatically answer native WebSocket pings. This gives
     // the server authoritative presence when a mobile network dies silently.
@@ -132,6 +142,52 @@ export class Gateway {
     }
   }
 
+  // ── Pluggable board-game modules ───────────────────────────────────────────
+
+  registerGameModule(mod: GatewayGameModule): void {
+    if (!GATEWAY_GAME_ID_RE.test(mod.id)) {
+      throw new Error(`Invalid gateway game module id: ${mod.id}`)
+    }
+    if (this.gameModules.has(mod.id)) {
+      throw new Error(`Gateway game module already registered: ${mod.id}`)
+    }
+    for (const msgType of mod.messageTypes) {
+      if (CORE_MESSAGE_TYPES.has(msgType) || this.moduleMessageRoutes.has(msgType)) {
+        throw new Error(`Gateway message type already claimed: ${msgType}`)
+      }
+    }
+    this.gameModules.set(mod.id, mod)
+    for (const msgType of mod.messageTypes) {
+      this.moduleMessageRoutes.set(msgType, mod)
+    }
+    for (const room of mod.getRooms()) {
+      for (const [ws, userId] of this.socketUsers) {
+        if (ws.readyState === ws.OPEN && room.isParticipant(userId)) room.join(userId, ws)
+      }
+    }
+  }
+
+  getGameModule(id: string): GatewayGameModule | undefined {
+    return this.gameModules.get(id)
+  }
+
+  listGameModules(): GatewayGameModule[] {
+    return [...this.gameModules.values()]
+  }
+
+  async syncGameModules(startup = false): Promise<void> {
+    const results = await Promise.allSettled(
+      [...this.gameModules.values()].map(mod =>
+        mod.syncRooms?.({ pool: this.deps.pool, redis: this.deps.redis, log: this.deps.log, startup }),
+      ),
+    )
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        this.deps.log.error({ err: result.reason }, 'Syncing pluggable game module failed')
+      }
+    }
+  }
+
   /** Stop a room. Players are told the game was cancelled, unless it is
    * closing `quietly` to be dealt again (they then get the new table). */
   closeRoom(tableId: string, opts: { quietly?: boolean } = {}): void {
@@ -153,6 +209,9 @@ export class Gateway {
     await Promise.all([
       ...[...this.rooms.values()].map(room => room.stop()),
       ...[...this.chessRooms.values()].map(room => room.stop()),
+      ...[...this.gameModules.values()].map(mod =>
+        mod.closeAll ? mod.closeAll() : Promise.all([...mod.getRooms()].map(room => room.stop())),
+      ),
     ])
     this.rooms.clear()
     this.chessRooms.clear()
@@ -199,23 +258,41 @@ export class Gateway {
       }
 
       let rawObj: unknown
-      let parsed: ReturnType<typeof ClientMessage.safeParse>
+      let parsed: ReturnType<typeof ClientMessage.safeParse> | undefined
 
       try {
         rawObj = JSON.parse(raw.toString())
-        parsed = ClientMessage.safeParse(rawObj)
       } catch {
         ws.close(4002, 'invalid JSON')
         return
       }
 
+      const rawType = typeof rawObj === 'object' && rawObj !== null ? (rawObj as { type?: unknown }).type : undefined
+      const pluginModule = typeof rawType === 'string' ? this.moduleMessageRoutes.get(rawType) : undefined
+      if (pluginModule) {
+        if (!authed || !userId) {
+          ws.close(4001, 'not authenticated')
+          return
+        }
+        try {
+          const currentSession = sessionToken ? await resolveSession(sessionToken) : null
+          if (!currentSession || currentSession.userId !== userId) {
+            ws.close(4004, 'session expired or revoked')
+            return
+          }
+        } catch (err) {
+          this.deps.log.error({ err }, 'Session revalidation error')
+          ws.close(4006, 'auth error')
+          return
+        }
+        await pluginModule.handleMessage(userId, ws, rawObj as Record<string, unknown>)
+        return
+      }
+
+      parsed = ClientMessage.safeParse(rawObj)
+
       if (!parsed.success) {
-        const knownTypes = new Set([
-          'auth', 'action', 'resume', 'ping', 'back',
-          'chess_move', 'chess_resign', 'chess_draw_offer', 'chess_draw_accept', 'chess_draw_decline',
-        ])
-        const msgType = typeof rawObj === 'object' && rawObj !== null ? (rawObj as { type?: unknown }).type : undefined
-        const reason = typeof msgType === 'string' && knownTypes.has(msgType)
+        const reason = typeof rawType === 'string' && CORE_MESSAGE_TYPES.has(rawType)
           ? 'invalid message payload'
           : 'unknown message type'
         ws.close(4003, reason)
@@ -277,6 +354,11 @@ export class Gateway {
           }
           for (const room of this.chessRooms.values()) {
             if (room.isPlayer(userId)) room.join(userId, ws)
+          }
+          for (const mod of this.gameModules.values()) {
+            for (const room of mod.getRooms()) {
+              if (room.isParticipant(userId)) room.join(userId, ws)
+            }
           }
         } catch (err) {
           this.deps.log.error({ err }, 'Auth error')
@@ -431,6 +513,9 @@ export class Gateway {
       if (userId) {
         for (const room of this.rooms.values())      room.leave(userId!, ws)
         for (const room of this.chessRooms.values()) room.leave(userId!, ws)
+        for (const mod of this.gameModules.values()) {
+          for (const room of mod.getRooms()) room.leave(userId!, ws)
+        }
       }
     })
 

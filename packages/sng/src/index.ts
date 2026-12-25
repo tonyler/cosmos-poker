@@ -26,6 +26,7 @@ export {
   markEliminated,
   createSngWithBuyIn,
   register,
+  registerInTx,
   unregister,
   cancelSng,
   assignSeats,

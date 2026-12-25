@@ -226,7 +226,7 @@ describe('Min-raise enforcement', () => {
 })
 
 describe('All-in for less than full raise does not reopen betting', () => {
-  it('partial all-in does not allow previous callers to re-act', () => {
+  it('partial all-in call does not allow previous callers to re-act', () => {
     // 3 players with specific stacks to force this scenario
     const config: TableConfig = {
       sngId: 'test',
@@ -261,6 +261,157 @@ describe('All-in for less than full raise does not reopen betting', () => {
     // Partial allin does not reopen betting → preflop betting is done
     // Hand should have advanced past preflop
     expect(state.street).not.toBe('preflop')
+  })
+
+  it('partial all-in raise gives owing players a call/fold turn without reopening raise', () => {
+    const config: TableConfig = {
+      sngId: 'test',
+      seats: [
+        { seatIndex: 0, userId: 'p0', startingChips: 1000 },
+        { seatIndex: 1, userId: 'p1', startingChips: 1000 },
+        { seatIndex: 2, userId: 'p2', startingChips: 75 },
+      ],
+      blindStructure: [{ level: 0, smallBlind: 10, bigBlind: 20, ante: 0, durationMs: 600_000 }],
+      buttonSeat: 0,
+      turnTimeoutMs: 30_000,
+    }
+
+    let state = createTable(config, 0)
+    // p0 raises to 60 (minRaise becomes 40, full raise would be to 100)
+    state = applyOk(state, { userId: 'p0', action: 'raise', amount: 60 }, 0)
+    // p1 calls 60
+    state = applyOk(state, { userId: 'p1', action: 'call' }, 0)
+    // p2 (BB, 75 total) goes all-in for +15 (total 75 < 100): partial all-in raise
+    state = applyOk(state, { userId: 'p2', action: 'allin' }, 0)
+
+    // Preflop must NOT end: p0 and p1 still owe 15 chips each
+    expect(state.street).toBe('preflop')
+    expect(state.currentBet).toBe(75)
+    expect(state.actingUserId).toBe('p0')
+
+    // p0 already acted on the full bet of 60: may ONLY fold or call 15 (no raise / allin)
+    const p0View = getViewFor(state, 'p0')
+    expect(p0View.legalActions.map(a => a.action)).toEqual(['fold', 'call'])
+    expect(applyAction(state, { userId: 'p0', action: 'raise', amount: 100 }, 1).ok).toBe(false)
+    expect(applyAction(state, { userId: 'p0', action: 'allin' }, 1).ok).toBe(false)
+
+    // p0 calls 15 -> now p1 owes 15 and is also capped to fold/call
+    state = applyOk(state, { userId: 'p0', action: 'call' }, 2)
+    expect(state.street).toBe('preflop')
+    expect(state.actingUserId).toBe('p1')
+    const p1View = getViewFor(state, 'p1')
+    expect(p1View.legalActions.map(a => a.action)).toEqual(['fold', 'call'])
+    expect(applyAction(state, { userId: 'p1', action: 'raise', amount: 100 }, 3).ok).toBe(false)
+    expect(applyAction(state, { userId: 'p1', action: 'allin' }, 3).ok).toBe(false)
+
+    // p1 calls 15 -> street advances to flop, chips conserved and all 3 put in 75
+    state = applyOk(state, { userId: 'p1', action: 'call' }, 4)
+    expect(state.street).toBe('flop')
+    expect(state.players.find(p => p.userId === 'p0')!.totalInvested).toBe(75)
+    expect(state.players.find(p => p.userId === 'p1')!.totalInvested).toBe(75)
+    expect(state.players.find(p => p.userId === 'p2')!.totalInvested).toBe(75)
+    assertChipsConserved(state, 2075)
+  })
+
+  it('player who has not yet acted on the full bet can still raise after a partial all-in, reopening action', () => {
+    const config: TableConfig = {
+      sngId: 'test',
+      seats: [
+        { seatIndex: 0, userId: 'p0', startingChips: 1000 },
+        { seatIndex: 1, userId: 'p1', startingChips: 75 },
+        { seatIndex: 2, userId: 'p2', startingChips: 1000 },
+      ],
+      blindStructure: [{ level: 0, smallBlind: 10, bigBlind: 20, ante: 0, durationMs: 600_000 }],
+      buttonSeat: 0,
+      turnTimeoutMs: 30_000,
+    }
+
+    let state = createTable(config, 0)
+    // p0 raises to 60 (minRaise = 40)
+    state = applyOk(state, { userId: 'p0', action: 'raise', amount: 60 }, 0)
+    // p1 (SB, 75 total) goes all-in for 75 (partial raise of +15)
+    state = applyOk(state, { userId: 'p1', action: 'allin' }, 0)
+
+    // p2 (BB) has NOT acted on p0's full raise yet -> may fold, call, raise, or allin
+    expect(state.street).toBe('preflop')
+    expect(state.actingUserId).toBe('p2')
+    const p2Actions = getViewFor(state, 'p2').legalActions.map(a => a.action)
+    expect(p2Actions).toContain('raise')
+    expect(p2Actions).toContain('allin')
+
+    // Branch A: p2 calls 55 -> p0 gets a turn but is capped (call/fold only)
+    const afterCall = applyOk(state, { userId: 'p2', action: 'call' }, 1)
+    expect(afterCall.actingUserId).toBe('p0')
+    expect(getViewFor(afterCall, 'p0').legalActions.map(a => a.action)).toEqual(['fold', 'call'])
+    expect(applyAction(afterCall, { userId: 'p0', action: 'raise', amount: 100 }, 2).ok).toBe(false)
+
+    // Branch B: p2 raises to 120 (net 100 on top of BB=20) -> full raise reopens betting for p0
+    const afterRaise = applyOk(state, { userId: 'p2', action: 'raise', amount: 100 }, 1)
+    expect(afterRaise.actingUserId).toBe('p0')
+    expect(getViewFor(afterRaise, 'p0').legalActions.map(a => a.action)).toContain('raise')
+    expect(applyAction(afterRaise, { userId: 'p0', action: 'raise', amount: 150 }, 2).ok).toBe(true)
+  })
+
+  it('partial all-in via raise action (amount === stack) still gives bettor a call/fold turn', () => {
+    const config: TableConfig = {
+      sngId: 'test',
+      seats: [
+        { seatIndex: 0, userId: 'p0', startingChips: 1000 },
+        { seatIndex: 1, userId: 'p1', startingChips: 160 },
+      ],
+      blindStructure: [{ level: 0, smallBlind: 10, bigBlind: 20, ante: 0, durationMs: 600_000 }],
+      buttonSeat: 0,
+      turnTimeoutMs: 30_000,
+    }
+
+    let state = createTable(config, 0)
+    // Call preflop to reach flop (20 invested each; p1 has 140 left)
+    state = applyOk(state, { userId: 'p0', action: 'call' }, 0)
+    state = applyOk(state, { userId: 'p1', action: 'check' }, 0)
+    expect(state.street).toBe('flop')
+
+    // Flop HU: BB (p1) acts first — p1 checks, p0 bets 100, p1 shoves 140 via action:'raise'
+    state = applyOk(state, { userId: 'p1', action: 'check' }, 0)
+    state = applyOk(state, { userId: 'p0', action: 'bet', amount: 100 }, 0)
+    state = applyOk(state, { userId: 'p1', action: 'raise', amount: 140 }, 0)
+
+    // p0 MUST get a turn to call the extra 40 or fold
+    expect(state.street).toBe('flop')
+    expect(state.actingUserId).toBe('p0')
+    expect(getViewFor(state, 'p0').legalActions.map(a => a.action)).toEqual(['fold', 'call'])
+
+    // If p0 folds, p1 wins the pot (20+20+100+140 = 280)
+    const folded = applyOk(state, { userId: 'p0', action: 'fold' }, 1)
+    expect(folded.players.find(p => p.userId === 'p1')!.bustStartingStack).toBe(280)
+    assertChipsConserved(folded, 1160)
+  })
+
+  it('capped player with stack <= callAmount may still call or go all-in for their remaining stack', () => {
+    const config: TableConfig = {
+      sngId: 'test',
+      seats: [
+        { seatIndex: 0, userId: 'p0', startingChips: 1000 },
+        { seatIndex: 1, userId: 'p1', startingChips: 70 },
+        { seatIndex: 2, userId: 'p2', startingChips: 75 },
+      ],
+      blindStructure: [{ level: 0, smallBlind: 10, bigBlind: 20, ante: 0, durationMs: 600_000 }],
+      buttonSeat: 0,
+      turnTimeoutMs: 30_000,
+    }
+
+    let state = createTable(config, 0)
+    state = applyOk(state, { userId: 'p0', action: 'raise', amount: 60 }, 0)
+    state = applyOk(state, { userId: 'p1', action: 'call' }, 0) // p1 has 10 chips left
+    state = applyOk(state, { userId: 'p2', action: 'allin' }, 0) // partial raise to 75
+    state = applyOk(state, { userId: 'p0', action: 'call' }, 0)
+
+    // p1 owes 15 with only 10 left: allin is a short call, not a raise
+    expect(state.actingUserId).toBe('p1')
+    const p1Actions = getViewFor(state, 'p1').legalActions.map(a => a.action)
+    expect(p1Actions).toContain('call')
+    expect(p1Actions).toContain('allin')
+    expect(p1Actions).not.toContain('raise')
+    expect(applyAction(state, { userId: 'p1', action: 'allin' }, 1).ok).toBe(true)
   })
 })
 
@@ -658,6 +809,65 @@ describe('Elimination ordering', () => {
     // When both bust, bigStack should get higher place (lower number = better)
     // This is verified by the buildPots/awardPots logic which sorts by bustStartingStack
   })
+
+  it('3-max simultaneous bust (A=2000, B=800, C=200): A=1st, B=2nd, C=3rd', () => {
+    // freshDeck() deals board 2h,2d,2c,2s,3h -> four 2s + kicker: As > Ks > Qs
+    const config: TableConfig = {
+      sngId: 'test',
+      seats: [
+        { seatIndex: 0, userId: 'A', startingChips: 2000 },
+        { seatIndex: 1, userId: 'B', startingChips: 800 },
+        { seatIndex: 2, userId: 'C', startingChips: 200 },
+      ],
+      blindStructure: [{ level: 0, smallBlind: 10, bigBlind: 20, ante: 0, durationMs: 600_000 }],
+      buttonSeat: 2, // dealOrder: A (seat 0), B (seat 1), C (seat 2)
+      turnTimeoutMs: 30_000,
+    }
+
+    let state = createTable(config, 0, [['As', 'Ah'], ['Ks', 'Kh'], ['Qs', 'Qh']])
+    while (state.status === 'running' && state.actingUserId) {
+      state = applyOk(state, { userId: state.actingUserId, action: 'allin' }, 1)
+    }
+
+    expect(state.status).toBe('finished')
+    const byUser = Object.fromEntries(state.finishPlacements.map(p => [p.userId, p.place]))
+    expect(byUser).toEqual({ A: 1, B: 2, C: 3 })
+    expect(state.players.find(p => p.userId === 'A')!.finishPlace).toBe(1)
+    expect(state.players.find(p => p.userId === 'B')!.finishPlace).toBe(2)
+    expect(state.players.find(p => p.userId === 'C')!.finishPlace).toBe(3)
+    const elimEvents = state.events
+      .filter(e => e.type === 'player_eliminated')
+      .map(e => ({ userId: e.userId, place: e.payload.finishPlace }))
+    expect(elimEvents).toEqual([
+      { userId: 'C', place: 3 },
+      { userId: 'B', place: 2 },
+      { userId: 'A', place: 1 },
+    ])
+  })
+
+  it('4-max simultaneous triple bust (A=2000, B=800, C=200, D=100): B gets 2nd (paid place)', () => {
+    const config: TableConfig = {
+      sngId: 'test',
+      seats: [
+        { seatIndex: 0, userId: 'A', startingChips: 2000 },
+        { seatIndex: 1, userId: 'B', startingChips: 800 },
+        { seatIndex: 2, userId: 'C', startingChips: 200 },
+        { seatIndex: 3, userId: 'D', startingChips: 100 },
+      ],
+      blindStructure: [{ level: 0, smallBlind: 10, bigBlind: 20, ante: 0, durationMs: 600_000 }],
+      buttonSeat: 3, // dealOrder: A, B, C, D
+      turnTimeoutMs: 30_000,
+    }
+
+    let state = createTable(config, 0, [['As', 'Ah'], ['Ks', 'Kh'], ['Qs', 'Qh'], ['Js', 'Jh']])
+    while (state.status === 'running' && state.actingUserId) {
+      state = applyOk(state, { userId: state.actingUserId, action: 'allin' }, 1)
+    }
+
+    expect(state.status).toBe('finished')
+    const byUser = Object.fromEntries(state.finishPlacements.map(p => [p.userId, p.place]))
+    expect(byUser).toEqual({ A: 1, B: 2, C: 3, D: 4 })
+  })
 })
 
 describe('View isolation fuzz test', () => {
@@ -788,16 +998,27 @@ describe('Commit-reveal fairness', () => {
     expect(result.ok).toBe(true)
   })
 
-  it('verifyDeal passes when hand ends by fold (no showdown)', () => {
+  it('does NOT emit seed_reveal when hand ends by fold (protects mucked hole cards)', () => {
     let state = createTable(makeConfig(2), 0)
-    let t = 1
     // First actor folds immediately — no showdown
-    const r = applyAction(state, { userId: state.actingUserId!, action: 'fold' }, t++)
+    const r = applyAction(state, { userId: state.actingUserId!, action: 'fold' }, 1)
     expect(r.ok).toBe(true)
     state = (r as { ok: true; state: TableState }).state
-    expect(state.events.some(e => e.type === 'seed_reveal')).toBe(true)
-    const result = verifyDeal(state.events)
-    expect(result.ok).toBe(true)
+    expect(state.events.some(e => e.type === 'seed_reveal')).toBe(false)
+  })
+
+  it('does NOT emit seed_reveal at showdown when any player folded (protects mucked cards)', () => {
+    let state = createTable(makeConfig(3), 0)
+    // UTG folds, SB calls, BB checks -> check down to showdown
+    state = applyOk(state, { userId: state.actingUserId!, action: 'fold' }, 1)
+    let t = 2
+    while (state.handNumber === 1 && state.actingUserId) {
+      const actor = state.players.find(p => p.userId === state.actingUserId)!
+      const callAmt = state.currentBet - actor.currentBet
+      state = applyOk(state, { userId: state.actingUserId, action: callAmt > 0 ? 'call' : 'check' }, t++)
+    }
+    expect(state.handNumber).toBe(2)
+    expect(state.events.some(e => e.type === 'seed_reveal')).toBe(false)
   })
 
   it('verifyDeal fails when seed commitment is tampered', () => {

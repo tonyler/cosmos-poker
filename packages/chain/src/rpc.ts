@@ -1,4 +1,5 @@
 import type { Event } from '@cosmjs/stargate'
+import { txHashFromBytes } from './signing.js'
 import { decodeTxRaw } from '@cosmjs/proto-signing'
 import { MsgSend, MsgMultiSend } from 'cosmjs-types/cosmos/bank/v1beta1/tx.js'
 import { ATOM_DENOM, COSMOS_HUB_CHAIN_ID, connectCosmosHub } from './network.js'
@@ -7,8 +8,10 @@ import type { RpcAdapter, BalanceAdapter, Transfer, TxData, TxMessage } from './
 /** Connect to the Cosmos RPC and return a testable adapter. */
 export async function createRpcAdapter(
   rpcUrl: string,
+  chainId = COSMOS_HUB_CHAIN_ID,
+  denom = ATOM_DENOM,
 ): Promise<RpcAdapter & BalanceAdapter> {
-  const client = await connectCosmosHub(rpcUrl, COSMOS_HUB_CHAIN_ID)
+  const client = await connectCosmosHub(rpcUrl, chainId)
   return {
     getHeight: () => client.getHeight(),
     getIncomingTxs: async (afterHeight, throughHeight, recipient) => {
@@ -21,7 +24,7 @@ export async function createRpcAdapter(
       return txs.map(indexedTxToTxData)
     },
     getBalance: async (address: string) => {
-      const coin = await client.getBalance(address, ATOM_DENOM)
+      const coin = await client.getBalance(address, denom)
       return BigInt(coin?.amount ?? '0')
     },
   }
@@ -63,6 +66,7 @@ function indexedTxToTxData(tx: {
   tx: Uint8Array
   events: readonly Event[]
 }): TxData {
+  if (txHashFromBytes(tx.tx) !== tx.hash) throw new Error('RPC transaction mismatch')
   const decoded = decodeTxRaw(tx.tx)
   const messages: TxMessage[] = decoded.body.messages.map((msg) => {
     if (msg.typeUrl === '/cosmos.bank.v1beta1.MsgSend') {

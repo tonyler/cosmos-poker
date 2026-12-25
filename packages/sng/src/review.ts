@@ -126,6 +126,12 @@ async function resolve(pool: Pool, id: string, how: Resolution): Promise<Record<
   }
 
   if (how === 'refund') {
+    const { rows: [source] } = await pool.query('SELECT escrow_contract,wallet_creator FROM sngs WHERE id=$1', [id])
+    if (source?.escrow_contract) throw new SngError('Legacy contract requires review', 'LEGACY_ESCROW')
+    if (source?.wallet_creator) {
+      await cancelSng(pool, id, 'admin refund', true)
+      return { refunded: game.players }
+    }
     // Cancel the tables still in play: the gateway closes their rooms.
     await pool.query(
       `UPDATE sngs SET status = 'cancelled', cancelled_at = now()

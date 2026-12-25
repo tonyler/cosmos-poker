@@ -37,14 +37,14 @@ export async function reconcileSolvency(
          COALESCE((SELECT SUM(le.amount_uatom) FROM ledger_entries le JOIN users u ON u.id = le.user_id
                    WHERE u.telegram_id IS DISTINCT FROM 0), 0)
          + COALESCE((SELECT SUM(prize_pool_uatom) FROM sngs
-                     WHERE parent_id IS NULL AND status IN ('starting', 'running', 'needs_review')), 0)
-         + COALESCE((SELECT SUM(prize_pool_uatom) FROM chess_matches WHERE status = 'running'), 0)
+                     WHERE parent_id IS NULL AND wallet_creator IS NULL AND escrow_contract IS NULL AND status IN ('starting', 'running', 'needs_review')), 0)
+         + COALESCE((SELECT SUM(prize_pool_uatom) FROM chess_matches WHERE NOT wallet_escrow AND escrow_contract IS NULL AND status = 'running'), 0)
        )::bigint AS total`,
     ),
     pool.query<{ total: bigint }>(
       `SELECT COALESCE(SUM(net_uatom), 0)::bigint AS total
        FROM withdrawals
-       WHERE status IN ('signing','broadcast')`,
+       WHERE status IN ('signing','broadcast','needs_review')`,
     ),
     balance.getBalance(depositAddress),
   ])

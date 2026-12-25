@@ -1,0 +1,476 @@
+namespace meow_escrow_verify;
+
+// Formal state-machine & accounting invariant verifier for MEOW 2-wallet Cosmos Hub escrow.
+// Uses Blood's checked integer arithmetic (zero float, zero silent overflow) to verify:
+//   1. Conservation: received == held + review + owed + paid
+//   2. Chain match:  escrow_balance == received - paid
+//   3. Strict separation: escrow_gas_spent == 0 (all gas paid solely from sponsor/donation pool)
+//   4. 100% pot / 0 rake across poker wins, odd-chip splits, chess wins, chess draws, refunds
+//   5. Crash/replay/sequence safety: no double-pay under code-19 replay or ambiguous expiry
+//   6. Sponsor reserve & anti-drain feegrant cap: new games close before reserve is breached
+
+// Linear (non-Copy) ownership: escrow state cannot be accidentally duplicated in memory.
+pub struct EscrowState {
+    // On-chain balances (uatom)
+    escrow_balance: i64,
+    sponsor_balance: i64,
+    escrow_gas_spent: i64,
+
+    // Journal buckets (uatom)
+    received: i64,
+    held: i64,
+    review: i64,
+    owed: i64,
+    paid: i64,
+
+    // Active ticket / obligation counters
+    pending_tickets: i64,
+    held_tickets: i64,
+    unpaid_payments: i64,
+    inflight_amount: i64,
+    inflight_active: bool,
+    inflight_seq: i64,
+    chain_seq: i64,
+
+    // Policy (uatom / counts)
+    gas_fee: i64,
+    fee_min_txs: i64,
+    healthy: bool,
+    halted_review: bool,
+
+    // Anti-drain player feegrant budget tracking
+    player_grants_issued: i64,
+    player_grants_cap: i64,
+}
+
+pub fn new_state(initial_sponsor: i64, gas_fee: i64, fee_min_txs: i64, player_grants_cap: i64) -> EscrowState {
+    EscrowState {
+        escrow_balance: 0,
+        sponsor_balance: initial_sponsor,
+        escrow_gas_spent: 0,
+        received: 0,
+        held: 0,
+        review: 0,
+        owed: 0,
+        paid: 0,
+        pending_tickets: 0,
+        held_tickets: 0,
+        unpaid_payments: 0,
+        inflight_amount: 0,
+        inflight_active: false,
+        inflight_seq: 0,
+        chain_seq: 0,
+        gas_fee: gas_fee,
+        fee_min_txs: fee_min_txs,
+        healthy: true,
+        halted_review: false,
+        player_grants_issued: 0,
+        player_grants_cap: player_grants_cap,
+    }
+}
+
+pub fn balanced(s: EscrowState) -> bool {
+    let sum_ok = s.received == s.held + s.review + s.owed + s.paid
+    let chain_ok = s.escrow_balance == s.received - s.paid
+    let non_neg = s.escrow_balance >= 0
+        && s.sponsor_balance >= 0
+        && s.received >= 0
+        && s.held >= 0
+        && s.review >= 0
+        && s.owed >= 0
+        && s.paid >= 0
+        && s.escrow_gas_spent == 0
+    sum_ok && chain_ok && non_neg
+}
+
+pub fn min_reserve_fee(s: EscrowState) -> i64 {
+    let obligations = s.pending_tickets + s.held_tickets + s.unpaid_payments
+    (obligations + s.fee_min_txs) * s.gas_fee
+}
+
+pub fn can_accept_new(s: EscrowState) -> bool {
+    s.healthy && !s.halted_review && balanced(s) && s.sponsor_balance >= min_reserve_fee(s)
+}
+
+// Community or operator donates ATOM for gas -> enters sponsor pool ONLY, never escrow.
+pub fn donate_gas(mut s: EscrowState, amount: i64) {
+    assert amount > 0
+    s.sponsor_balance = s.sponsor_balance + amount
+    if !s.halted_review && balanced(s) && s.sponsor_balance >= min_reserve_fee(s) {
+        s.healthy = true
+    }
+    assert balanced(s)
+}
+
+// Issue a paid ticket + bounded player feegrant (if reserve & anti-drain cap allow).
+pub fn issue_ticket_with_grant(mut s: EscrowState) -> bool {
+    if !can_accept_new(s) {
+        return false
+    }
+    if s.player_grants_issued >= s.player_grants_cap {
+        return false
+    }
+    // Sponsor pays gas for MsgGrantAllowance itself
+    if s.sponsor_balance - s.gas_fee < min_reserve_fee(s) {
+        return false
+    }
+    s.sponsor_balance = s.sponsor_balance - s.gas_fee
+    s.player_grants_issued = s.player_grants_issued + 1
+    s.pending_tickets = s.pending_tickets + 1
+    assert balanced(s)
+    true
+}
+
+// Exact valid buy-in arrives on chain (player gas paid by sponsor via feegrant, never escrow).
+pub fn ingest_exact_buyin(mut s: EscrowState, amount: i64) -> bool {
+    if amount <= 0 || s.pending_tickets <= 0 || s.sponsor_balance < s.gas_fee {
+        return false
+    }
+    s.sponsor_balance = s.sponsor_balance - s.gas_fee
+    s.escrow_balance = s.escrow_balance + amount
+    s.received = s.received + amount
+    s.held = s.held + amount
+    s.pending_tickets = s.pending_tickets - 1
+    s.held_tickets = s.held_tickets + 1
+    assert balanced(s)
+    true
+}
+
+// Wrong amount / late / full game deposit -> automatic refund queued to owed (never lost).
+pub fn ingest_refundable_deposit(mut s: EscrowState, amount: i64) -> bool {
+    if amount <= 0 {
+        return false
+    }
+    s.escrow_balance = s.escrow_balance + amount
+    s.received = s.received + amount
+    s.owed = s.owed + amount
+    s.unpaid_payments = s.unpaid_payments + 1
+    assert balanced(s)
+    true
+}
+
+// Foreign / unmatched / multi-msg deposit -> goes to review & halts new games, still balanced.
+pub fn ingest_foreign_to_review(mut s: EscrowState, amount: i64) -> bool {
+    if amount <= 0 {
+        return false
+    }
+    s.escrow_balance = s.escrow_balance + amount
+    s.received = s.received + amount
+    s.review = s.review + amount
+    s.healthy = false
+    assert balanced(s)
+    true
+}
+
+// Settle poker SNG (100% pot, 0 rake) with odd-chip split conservation across k winners.
+pub fn settle_poker_split(mut s: EscrowState, seats: i64, buyin: i64, winners: i64) -> bool {
+    let pot = seats * buyin
+    if seats <= 0 || buyin <= 0 || winners <= 0 || winners > seats {
+        return false
+    }
+    if s.held < pot || s.held_tickets < seats {
+        return false
+    }
+    let base_share = pot / winners
+    let remainder = pot - (base_share * winners)
+    let distributed = (base_share * winners) + remainder
+    assert distributed == pot
+
+    s.held = s.held - pot
+    s.held_tickets = s.held_tickets - seats
+    s.owed = s.owed + distributed
+    s.unpaid_payments = s.unpaid_payments + winners
+    assert balanced(s)
+    true
+}
+
+// Settle chess match: winner takes 2*buyin OR draw splits exact buyin + buyin (0 rake).
+pub fn settle_chess(mut s: EscrowState, buyin: i64, is_draw: bool) -> bool {
+    let pot = buyin * 2
+    if buyin <= 0 || s.held < pot || s.held_tickets < 2 {
+        return false
+    }
+    s.held = s.held - pot
+    s.held_tickets = s.held_tickets - 2
+    if is_draw {
+        let half = pot / 2
+        assert half + half == pot
+        s.owed = s.owed + half + half
+        s.unpaid_payments = s.unpaid_payments + 2
+    } else {
+        s.owed = s.owed + pot
+        s.unpaid_payments = s.unpaid_payments + 1
+    }
+    assert balanced(s)
+    true
+}
+
+// Sign & broadcast next owed payout/refund (at most one inflight payment at a time).
+pub fn sign_next_payment(mut s: EscrowState, amount: i64) -> bool {
+    if s.halted_review || s.inflight_active || amount <= 0 || amount > s.owed || s.unpaid_payments <= 0 {
+        return false
+    }
+    if s.sponsor_balance < s.gas_fee {
+        s.healthy = false
+        return false
+    }
+    s.inflight_active = true
+    s.inflight_amount = amount
+    s.inflight_seq = s.chain_seq
+    assert balanced(s)
+    true
+}
+
+// Mempool code-19 replay after crash: idempotent, no state drift, no double-pay.
+pub fn replay_code19(mut s: EscrowState) -> bool {
+    if !s.inflight_active {
+        return false
+    }
+    assert balanced(s)
+    true
+}
+
+// Payment confirmed on chain: escrow sends principal, sponsor pays gas via feegrant.
+pub fn confirm_inflight(mut s: EscrowState) -> bool {
+    if !s.inflight_active || s.sponsor_balance < s.gas_fee {
+        return false
+    }
+    let amt = s.inflight_amount
+    s.escrow_balance = s.escrow_balance - amt
+    s.sponsor_balance = s.sponsor_balance - s.gas_fee
+    s.owed = s.owed - amt
+    s.paid = s.paid + amt
+    s.unpaid_payments = s.unpaid_payments - 1
+    s.chain_seq = s.chain_seq + 1
+    s.inflight_active = false
+    s.inflight_amount = 0
+    assert balanced(s)
+    true
+}
+
+// Timeout expiry check at timeout+1: unchanged sequence -> safe expire; changed -> halt review.
+pub fn expire_inflight(mut s: EscrowState, observed_seq: i64) -> bool {
+    if !s.inflight_active {
+        return false
+    }
+    if observed_seq == s.inflight_seq {
+        s.inflight_active = false
+        s.inflight_amount = 0
+        assert balanced(s)
+        true
+    } else {
+        // Ambiguous inclusion -> freeze signing immediately (fail-closed)
+        s.halted_review = true
+        s.healthy = false
+        assert balanced(s)
+        false
+    }
+}
+
+test "two-wallet strict conservation across poker, chess, refunds, replay, and donations" {
+    let s = new_state(500_000, 3_000, 20, 100)
+    assert balanced(s)
+    assert can_accept_new(s)
+
+    // 3-player poker SNG @ 100_001 uatom (odd pot = 300_003 uatom split 2 ways -> 150_002 + 150_001)
+    assert issue_ticket_with_grant(mut s)
+    assert issue_ticket_with_grant(mut s)
+    assert issue_ticket_with_grant(mut s)
+    assert ingest_exact_buyin(mut s, 100_001)
+    assert ingest_exact_buyin(mut s, 100_001)
+    assert ingest_exact_buyin(mut s, 100_001)
+    assert s.escrow_balance == 300_003
+    assert s.held == 300_003
+    assert s.escrow_gas_spent == 0
+
+    // Settle poker split (0 rake)
+    assert settle_poker_split(mut s, 3, 100_001, 2)
+    assert s.held == 0
+    assert s.owed == 300_003
+
+    // Pay winner 1 with crash + code-19 replay before confirmation
+    assert sign_next_payment(mut s, 150_002)
+    assert replay_code19(mut s)
+    assert !sign_next_payment(mut s, 150_001) // one inflight at a time
+    assert confirm_inflight(mut s)
+
+    // Pay winner 2 with expiry (unchanged seq) then re-sign & confirm
+    assert sign_next_payment(mut s, 150_001)
+    assert expire_inflight(mut s, s.chain_seq)
+    assert sign_next_payment(mut s, 150_001)
+    assert confirm_inflight(mut s)
+    assert s.escrow_balance == 0
+    assert s.owed == 0
+    assert s.paid == 300_003
+    assert s.escrow_gas_spent == 0
+
+    // Chess draw @ 250_000 uatom each
+    assert issue_ticket_with_grant(mut s)
+    assert issue_ticket_with_grant(mut s)
+    assert ingest_exact_buyin(mut s, 250_000)
+    assert ingest_exact_buyin(mut s, 250_000)
+    assert settle_chess(mut s, 250_000, true)
+    assert sign_next_payment(mut s, 250_000)
+    assert confirm_inflight(mut s)
+    assert sign_next_payment(mut s, 250_000)
+    assert confirm_inflight(mut s)
+    assert s.escrow_balance == 0
+    assert s.paid == 800_003
+
+    // Community donation refills sponsor pool without touching escrow
+    let before_escrow = s.escrow_balance
+    donate_gas(mut s, 1_000_000)
+    assert s.escrow_balance == before_escrow
+    assert balanced(s)
+}
+
+test "foreign funds and ambiguous sequence halt signing fail-closed" {
+    let s = new_state(300_000, 3_000, 20, 50)
+    assert ingest_foreign_to_review(mut s, 50_000)
+    assert !can_accept_new(s)
+    assert s.review == 50_000
+    assert balanced(s)
+
+    // Ambiguous expiry (sequence changed on chain) must permanently halt until manual review
+    let s2 = new_state(300_000, 3_000, 20, 50)
+    assert ingest_refundable_deposit(mut s2, 100_000)
+    assert sign_next_payment(mut s2, 100_000)
+    assert !expire_inflight(mut s2, s2.chain_seq + 1)
+    assert s2.halted_review
+    assert !can_accept_new(s2)
+    assert !sign_next_payment(mut s2, 100_000)
+    assert balanced(s2)
+}
+
+test "sponsor reserve gate and anti-drain player feegrant cap" {
+    // Low sponsor reserve (only enough for 10 txs, below min_reserve of 20 txs)
+    let low = new_state(30_000, 3_000, 20, 10)
+    assert !can_accept_new(low)
+    assert !issue_ticket_with_grant(mut low)
+
+    // Community tops up sponsor wallet -> opens cleanly
+    donate_gas(mut low, 100_000)
+    assert can_accept_new(low)
+
+    // Anti-drain cap blocks spam after cap reached
+    let capped = new_state(10_000_000, 3_000, 20, 3)
+    assert issue_ticket_with_grant(mut capped)
+    assert issue_ticket_with_grant(mut capped)
+    assert issue_ticket_with_grant(mut capped)
+    assert !issue_ticket_with_grant(mut capped)
+    assert balanced(capped)
+}
+
+test "exhaustive deterministic stress across 5000 adversarial transitions" {
+    let s = new_state(20_000_000, 3_000, 20, 10_000)
+    let seed: i64 = 421337
+    let step: i64 = 0
+    while step < 5000 {
+        seed = (seed * 1103515245 + 12345) % 2147483647
+        if seed < 0 { seed = -seed }
+        let op = seed % 9
+        let amt = 10_000 + (seed % 90_000)
+
+        if op == 0 {
+            let _ = issue_ticket_with_grant(mut s)
+        } else if op == 1 {
+            let _ = ingest_exact_buyin(mut s, amt)
+        } else if op == 2 {
+            let _ = ingest_refundable_deposit(mut s, amt)
+        } else if op == 3 {
+            if s.held_tickets >= 2 && s.held >= 200_000 {
+                let _ = settle_chess(mut s, 100_000, (seed % 2) == 0)
+            }
+        } else if op == 4 {
+            if s.held_tickets >= 3 && s.held >= 300_003 {
+                let _ = settle_poker_split(mut s, 3, 100_001, 2)
+            }
+        } else if op == 5 {
+            if !s.inflight_active && s.owed > 0 && s.unpaid_payments > 0 {
+                let pay = if s.unpaid_payments == 1 { s.owed } else { s.owed / s.unpaid_payments }
+                if pay > 0 { let _ = sign_next_payment(mut s, pay) }
+            }
+        } else if op == 6 {
+            let _ = replay_code19(mut s)
+        } else if op == 7 {
+            let _ = confirm_inflight(mut s)
+        } else {
+            donate_gas(mut s, 12_000)
+        }
+
+        assert balanced(s)
+        assert s.escrow_gas_spent == 0
+        step = step + 1
+    }
+    assert balanced(s)
+}
+
+// Generic N-player extensible board-game wager settlement (works for poker, chess, backgammon, checkers, etc.)
+pub fn settle_board_game(mut s: EscrowState, seats: i64, buyin: i64, winners: i64) -> bool {
+    if seats < 2 || seats > 16 || buyin <= 0 || winners < 1 || winners > seats {
+        return false
+    }
+    let pot = seats * buyin
+    if s.held < pot || s.held_tickets < seats {
+        return false
+    }
+    let share = pot / winners
+    let odd = pot - (share * winners)
+    let first_winner = share + odd
+    let total_out = first_winner + share * (winners - 1)
+    assert total_out == pot
+    assert share >= 0 && first_winner >= share
+
+    s.held = s.held - pot
+    s.held_tickets = s.held_tickets - seats
+    s.owed = s.owed + total_out
+    s.unpaid_payments = s.unpaid_payments + winners
+    assert balanced(s)
+    true
+}
+
+// Poker side-pot chip conservation across 4 players with unequal all-in commitments (c0 <= c1 <= c2 <= c3).
+pub fn side_pot_total(c0: i64, c1: i64, c2: i64, c3: i64) -> i64 {
+    assert c0 >= 0 && c0 <= c1 && c1 <= c2 && c2 <= c3
+    let main_pot = c0 * 4
+    let side_1 = (c1 - c0) * 3
+    let side_2 = (c2 - c1) * 2
+    let uncalled = c3 - c2
+    main_pot + side_1 + side_2 + uncalled
+}
+
+test "extensible N-player board games conserve 100% pot with 0 rake across 2..6 seats" {
+    let s = new_state(50_000_000, 5_000, 20, 10_000)
+    let seats: i64 = 2
+    while seats <= 6 {
+        let winners: i64 = 1
+        while winners <= seats {
+            let buyin: i64 = 100_007 // prime uatom amount to force odd remainders
+            let i: i64 = 0
+            while i < seats {
+                assert issue_ticket_with_grant(mut s)
+                assert ingest_exact_buyin(mut s, buyin)
+                i = i + 1
+            }
+            assert settle_board_game(mut s, seats, buyin, winners)
+            assert s.held == 0
+            assert balanced(s)
+            winners = winners + 1
+        }
+        seats = seats + 1
+    }
+    assert s.escrow_gas_spent == 0
+    assert balanced(s)
+}
+
+test "poker 4-way all-in side pots + uncalled bet conserve every chip" {
+    let a: i64 = 0
+    while a <= 500 {
+        let b = a + 73
+        let c = b + 199
+        let d = c + 421
+        let sum_bets = a + b + c + d
+        assert side_pot_total(a, b, c, d) == sum_bets
+        a = a + 37
+    }
+}

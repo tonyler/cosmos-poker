@@ -80,7 +80,7 @@ export function CardFace({ card, size = 'sm' }: { card: Card; size?: CardSize })
       />
       <div style={{ position: 'absolute', left: w * 0.1, top: h * 0.06, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: h * 0.015 }}>
         <span style={{
-          fontFamily: 'ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
+          fontFamily: "'Roboto Slab', Georgia, serif",
           fontWeight: 800,
           fontSize: w * (ten ? 0.37 : 0.43),
           lineHeight: 1,

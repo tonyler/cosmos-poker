@@ -9,6 +9,7 @@
 import { SigningCosmWasmClient, CosmWasmClient } from '@cosmjs/cosmwasm-stargate'
 import { DirectSecp256k1HdWallet } from '@cosmjs/proto-signing'
 import { GasPrice } from '@cosmjs/stargate'
+import { SignDoc } from 'cosmjs-types/cosmos/tx/v1beta1/tx.js'
 
 // ── Types mirroring the contract's msg.rs ────────────────────────────────────
 
@@ -82,6 +83,51 @@ export async function createEscrowClient(opts: EscrowClientOpts): Promise<Escrow
     const [account] = await wallet.getAccounts()
     operatorAddress = account.address
     signingClient = await SigningCosmWasmClient.connectWithSigner(rpcUrl, wallet, { gasPrice })
+
+    // ponytail: cosmjs overflows on account numbers > 2^53 (Chihuahua testnet).
+    // Monkey-patch sign() to fetch account info via REST and inject Long-encoded
+    // accountNumber through SignDoc.fromPartial. Upgrade path: cosmjs v1 fixes this.
+    const restUrl = rpcUrl.replace('-rpc.', '-api.')
+    const origSign = (signingClient as any).sign.bind(signingClient)
+    ;(signingClient as any).sign = async function(
+      signerAddress: string, messages: any[], fee: any, memo: string, explicitSignerData?: any,
+    ) {
+      if (!explicitSignerData) {
+        const res = await fetch(`${restUrl}/cosmos/auth/v1beta1/accounts/${operatorAddress}`)
+        const data = await res.json() as { account: { account_number: string; sequence: string } }
+        const chainId = await signingClient!.getChainId()
+        explicitSignerData = {
+          accountNumber: parseInt(data.account.account_number),
+          sequence: parseInt(data.account.sequence),
+          chainId,
+        }
+      }
+      const realAccountNumber = await (async () => {
+        const res = await fetch(`${restUrl}/cosmos/auth/v1beta1/accounts/${operatorAddress}`)
+        const data = await res.json() as { account: { account_number: string; sequence: string } }
+        return data.account.account_number
+      })()
+      const origSignDirect = wallet.signDirect.bind(wallet)
+      wallet.signDirect = async (address: string, signDoc: any) => {
+        const fixed = SignDoc.fromPartial({
+          bodyBytes: signDoc.bodyBytes,
+          authInfoBytes: signDoc.authInfoBytes,
+          chainId: signDoc.chainId,
+          accountNumber: realAccountNumber as any, // ponytail: fromPartial handles string → Long
+        })
+        return origSignDirect(address, {
+          bodyBytes: fixed.bodyBytes,
+          authInfoBytes: fixed.authInfoBytes,
+          chainId: fixed.chainId,
+          accountNumber: fixed.accountNumber,
+        })
+      }
+      try {
+        return await origSign(signerAddress, messages, fee, memo, explicitSignerData)
+      } finally {
+        wallet.signDirect = origSignDirect
+      }
+    }
   }
 
   function requireSigning(): SigningCosmWasmClient {

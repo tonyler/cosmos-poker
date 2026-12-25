@@ -1,3 +1,5 @@
+import type { Pool } from 'pg'
+import { walletReady } from '../wallet.js'
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
 import * as ledger from '@poker/ledger'
@@ -5,9 +7,9 @@ import { createSession, createWalletChallenge, isWalletAddress, revokeSession, t
 import { authenticate } from '../plugins/auth.js'
 import type { Config } from '../config.js'
 
-export const sessionRoutes: FastifyPluginAsync<{ appConfig: Config }> = async (
+export const sessionRoutes: FastifyPluginAsync<{ appConfig: Config; pool?: Pool }> = async (
   fastify,
-  { appConfig },
+  { appConfig, pool },
 ) => {
   // ── Keplr wallet sign-in ──────────────────────────────────────────────────
 
@@ -17,12 +19,18 @@ export const sessionRoutes: FastifyPluginAsync<{ appConfig: Config }> = async (
     '/api/config',
     { config: { rateLimit: { max: 60, timeWindow: '1 minute', keyGenerator: (req: { ip: string }) => `config:${req.ip}` } } },
     async () => ({
+      walletEscrowEnabled: !!pool && await walletReady(pool, appConfig.walletPolicy),
+      walletEscrowAddress: appConfig.walletPolicy?.address,
+      walletFeeGranter: appConfig.walletPolicy?.sponsor,
       chainId: appConfig.CHAIN_ID,
       rpcUrl: appConfig.RPC_URL ?? null,
       bech32Prefix: appConfig.BECH32_PREFIX,
       denom: appConfig.DENOM,
+      // ponytail: derive display name from denom if not explicitly set (uatom→ATOM, uhuahua→HUAHUA)
+      coinDenom: appConfig.COIN_DENOM ?? appConfig.DENOM.replace(/^u/, '').toUpperCase(),
+      chainName: appConfig.CHAIN_NAME ?? appConfig.CHAIN_ID,
       depositAddress: appConfig.DEPOSIT_ADDRESS,
-      withdrawalFeeUatom: appConfig.WITHDRAWAL_FEE_UATOM,
+      withdrawalFeeUatom: appConfig.walletPolicy ? 0 : appConfig.WITHDRAWAL_FEE_UATOM,
     }),
   )
 

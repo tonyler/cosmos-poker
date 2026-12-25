@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Screen, WsStatus, ClientView, MeResponse } from '../types.js'
+import type { Screen, WsStatus, ClientView, MeResponse, SngInfo } from '../types.js'
 import type { ChessClientView } from '../types/chess.js'
 
 interface AppStore {
@@ -11,8 +11,10 @@ interface AppStore {
   screen: Screen
   sngId: string | null
   tableId: string | null
-  lobbyGame: 'poker' | 'chess'
+  lobbyGame: string
   lobbyTab: 'games' | 'create'
+  lobbyStakes: 'all' | 'free' | 'paid'
+  lobbyTables: SngInfo[] | null
 
   // Table state (always REPLACED, never merged)
   view: ClientView | null
@@ -58,6 +60,9 @@ interface AppStore {
   replaceChessView: (view: ChessClientView) => void
   clearChess: () => void
 
+  // A paid buy-in is waiting on Keplr and the chain: the menu is locked.
+  paying: boolean
+
   // Disclaimer
   disclaimerVisible: boolean
   showDisclaimer: () => void
@@ -68,7 +73,7 @@ interface AppStore {
   setMe: (me: MeResponse) => void
   updateMe: (patch: Partial<MeResponse>) => void
   setScreen: (screen: Screen, opts?: { sngId?: string; tableId?: string }) => void
-  setLobbyGame: (game: 'poker' | 'chess') => void
+  setLobbyGame: (game: string) => void
   setLobbyTab: (tab: 'games' | 'create') => void
   clearTable: () => void
   replaceView: (view: ClientView, seq: number) => void
@@ -89,6 +94,8 @@ export const useStore = create<AppStore>((set, get) => ({
   tableId: null,
   lobbyGame: 'poker',
   lobbyTab: 'games',
+  lobbyStakes: 'all',
+  lobbyTables: null,
   view: null,
   lastSeq: 0,
   wsStatus: 'connecting',
@@ -104,6 +111,7 @@ export const useStore = create<AppStore>((set, get) => ({
   setVoteEnd: (vote) => set({ voteEnd: vote }),
   chessMatchId: null,
   chessView: null,
+  paying: false,
   disclaimerVisible: false,
   showDisclaimer: () => set({ disclaimerVisible: true }),
   hideDisclaimer: () => set({ disclaimerVisible: false }),

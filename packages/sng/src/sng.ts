@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import { getAvailableBalance, getHouseUserId, withSerializable } from '@poker/ledger'
+import { assertFunded, refundWallet, settleWallet, getAvailableBalance, getHouseUserId, withSerializable } from '@poker/ledger'
 import type { SngTemplate, Sng, SngRegistration, SngDetail, BlindLevelSpec } from './types.js'
 import { payoutSplit } from './payouts.js'
 import { SngError } from './types.js'
@@ -114,12 +114,12 @@ export async function createTemplate(pool: Pool, spec: CreateTemplateSpec): Prom
 export async function createSng(
   pool: Pool,
   templateId: string,
-  opts: { allowBots?: boolean } = {},
+  opts: { allowBots?: boolean; walletCreator?: string } = {},
 ): Promise<Sng> {
   const { rows } = await pool.query(
-    `INSERT INTO sngs (template_id, status, allow_bots)
-     VALUES ($1, 'registering', $2) RETURNING *`,
-    [templateId, opts.allowBots ?? false],
+    `INSERT INTO sngs (template_id, status, allow_bots, wallet_creator)
+     VALUES ($1, 'registering', $2, $3) RETURNING *`,
+    [templateId, opts.allowBots ?? false, opts.walletCreator ?? null],
   )
   return rowToSng(rows[0])
 }
@@ -158,7 +158,7 @@ export async function placeOut(client: PoolClient, tournamentId: string, userIds
 export async function createSngWithBuyIn(
   pool: Pool,
   buyinUatom: bigint,
-  opts: { allowBots?: boolean; maxPlayers?: number } = {},
+  opts: { allowBots?: boolean; maxPlayers?: number; walletCreator?: string } = {},
 ): Promise<Sng> {
   if (buyinUatom < 0n) throw new SngError('Buy-in cannot be negative', 'INVALID_BUYIN')
   if (opts.allowBots && buyinUatom !== 0n) {
@@ -190,6 +190,9 @@ export async function createSngWithBuyIn(
   )
   if (!rows[0]) throw new SngError('No template configured', 'NO_TEMPLATE')
   const template = rowToTemplate(rows[0])
+  if (buyinUatom * BigInt(template.max_players) > 9223372036854775807n) {
+    throw new SngError('Prize pool would overflow', 'INVALID_BUYIN')
+  }
   return createSng(pool, template.id, opts)
 }
 
@@ -199,84 +202,96 @@ export async function register(
   userId: string,
   opts: { skipBalanceCheck?: boolean } = {},
 ): Promise<{ started: boolean }> {
-  return withSerializable(pool, async (client) => {
-    // Serialize registrations per user as well as per SNG. Without this a
-    // sufficiently funded player can join two tables concurrently and end up
-    // playing both when they fill at the same time.
-    await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [userId])
+  return withSerializable(pool, client => registerInTx(client, sngId, userId, opts))
+}
 
-    // 1. Lock the sng row
-    const { rows: sngRows } = await client.query(
-      'SELECT * FROM sngs WHERE id = $1 FOR UPDATE',
-      [sngId],
-    )
-    const sng = sngRows[0]
+export async function registerInTx(
+  client: PoolClient, sngId: string, userId: string, opts: { skipBalanceCheck?: boolean } = {},
+): Promise<{ started: boolean }> {
+  // Serialize registrations per user as well as per SNG. Without this a
+  // sufficiently funded player can join two tables concurrently and end up
+  // playing both when they fill at the same time.
+  await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [userId])
 
-    // 2. Assert status = 'registering'
-    if (!sng || sng.status !== 'registering') {
-      throw new SngError('Not open for registration', 'NOT_REGISTERING')
-    }
+  // 1. Lock the sng row
+  const { rows: sngRows } = await client.query(
+    'SELECT * FROM sngs WHERE id = $1 FOR UPDATE',
+    [sngId],
+  )
+  const sng = sngRows[0]
 
-    // One table at a time. This belongs in the transaction so concurrent
-    // requests and non-HTTP callers cannot bypass it.
-    const conflict = await activeConflict(client, userId, sngId)
-    if (conflict) throw new SngError(conflict, 'ACTIVE_TABLE')
+  // 2. Assert status = 'registering'
+  if (!sng || sng.status !== 'registering') {
+    throw new SngError('Not open for registration', 'NOT_REGISTERING')
+  }
 
-    // 3. Get template
-    const { rows: templateRows } = await client.query(
-      'SELECT * FROM sng_templates WHERE id = $1',
-      [sng.template_id],
-    )
-    const template = templateRows[0]
+  // One table at a time. This belongs in the transaction so concurrent
+  // requests and non-HTTP callers cannot bypass it.
+  const conflict = await activeConflict(client, userId, sngId)
+  if (conflict) throw new SngError(conflict, 'ACTIVE_TABLE')
 
-    // 4. Assert not already actively registered
-    const { rows: existing } = await client.query(
-      'SELECT id FROM sng_registrations WHERE sng_id = $1 AND user_id = $2 AND unregistered_at IS NULL',
-      [sngId, userId],
-    )
-    if (existing.length > 0) {
-      throw new SngError('Already registered', 'ALREADY_REGISTERED')
-    }
+  // 3. Get template
+  const { rows: templateRows } = await client.query(
+    'SELECT * FROM sng_templates WHERE id = $1',
+    [sng.template_id],
+  )
+  const template = templateRows[0]
 
-    const { rows: [{ count: existingCount }] } = await client.query<{ count: string }>(
-      `SELECT COUNT(*)::text AS count FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL`, [sngId],
-    )
-    if (Number(existingCount) >= Number(template.max_players)) {
-      throw new SngError('Game is full', 'GAME_FULL')
-    }
+  // 4. Assert not already actively registered
+  const { rows: existing } = await client.query(
+    'SELECT id FROM sng_registrations WHERE sng_id = $1 AND user_id = $2 AND unregistered_at IS NULL',
+    [sngId, userId],
+  )
+  if (existing.length > 0) {
+    throw new SngError('Already registered', 'ALREADY_REGISTERED')
+  }
 
-    // 5. Check available balance within the serializable tx. Existing open
-    // registrations reserve their buy-in, but no funds move until game start.
-    const buyin = BigInt(template.buyin_uatom)
-    const fee = BigInt(template.fee_uatom)
-    const total = buyin + fee
+  const { rows: [{ count: existingCount }] } = await client.query<{ count: string }>(
+    `SELECT COUNT(*)::text AS count FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL`, [sngId],
+  )
+  if (Number(existingCount) >= Number(template.max_players)) {
+    throw new SngError('Game is full', 'GAME_FULL')
+  }
 
-    const available = await getAvailableBalance(userId, client)
-    if (!opts.skipBalanceCheck && available < total) {
-      throw new SngError('Insufficient balance', 'INSUFFICIENT_BALANCE')
-    }
+  // 5. Check available balance within the serializable tx. Existing open
+  // registrations reserve their buy-in, but no funds move until game start.
+  const buyin = BigInt(template.buyin_uatom)
+  const fee = BigInt(template.fee_uatom)
+  const total = buyin + fee
 
-    // 6. Insert registration. This is a reservation, not a ledger debit.
-    // Someone who left this game before it started joins it again on the same
-    // row (one row per player per game; a game that started can't be left).
-    await client.query(
-      `INSERT INTO sng_registrations (sng_id, user_id) VALUES ($1, $2)
-       ON CONFLICT (sng_id, user_id) DO UPDATE SET unregistered_at = NULL, registered_at = now()`,
-      [sngId, userId],
-    )
+  if (sng.wallet_creator) {
+    if (fee !== 0n || buyin <= 0n) throw new Error('Invalid wallet table')
+    const seats = await client.query('SELECT user_id FROM sng_registrations WHERE sng_id=$1 AND unregistered_at IS NULL', [sngId])
+    await assertFunded(client, 'poker', sngId, [...seats.rows.map(r => r.user_id), userId], buyin)
+  } else if (!opts.skipBalanceCheck && await getAvailableBalance(userId, client) < total) {
+    throw new SngError('Insufficient balance', 'INSUFFICIENT_BALANCE')
+  }
 
-    const { rows: [{ count }] } = await client.query<{ count: string }>(
-      `SELECT COUNT(*) AS count FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL`,
-      [sngId],
-    )
+  // 6. Insert registration. This is a reservation, not a ledger debit.
+  // Someone who left this game before it started joins it again on the same
+  // row (one row per player per game; a game that started can't be left).
+  await client.query(
+    `INSERT INTO sng_registrations (sng_id, user_id) VALUES ($1, $2)
+     ON CONFLICT (sng_id, user_id) DO UPDATE SET unregistered_at = NULL, registered_at = now()`,
+    [sngId, userId],
+  )
 
-    // 7. Charge every reserved player atomically when the table fills.
-    if (Number(count) === template.max_players) {
+  const { rows: [{ count }] } = await client.query<{ count: string }>(
+    `SELECT COUNT(*) AS count FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL`,
+    [sngId],
+  )
+
+  // 7. Charge every reserved player atomically when the table fills.
+  if (Number(count) === template.max_players) {
+    if (sng.wallet_creator) {
+      await client.query("UPDATE sngs SET prize_pool_uatom=$2,status='starting',started_at=now() WHERE id=$1",
+        [sngId, String(buyin * BigInt(count))])
+    } else {
       await chargeEntries(client, sngId, 'starting', !opts.skipBalanceCheck)
-      return { started: true }
     }
-    return { started: false }
-  })
+    return { started: true }
+  }
+  return { started: false }
 }
 
 /** Why this player can't join another table right now, if they can't. */
@@ -389,6 +404,8 @@ export async function unregister(pool: Pool, sngId: string, userId: string): Pro
       throw new SngError('Cannot unregister after seat assignment', 'SEAT_ASSIGNED')
     }
 
+    if (sng.escrow_contract) throw new SngError('Legacy contract requires review', 'LEGACY_ESCROW')
+    if (sng.wallet_creator) await refundWallet(client, 'poker', sngId, userId)
     // Mark registration as unregistered (audit trail preserved)
     await client.query(
       `UPDATE sng_registrations SET unregistered_at = now() WHERE id = $1`,
@@ -401,6 +418,7 @@ export async function unregister(pool: Pool, sngId: string, userId: string): Pro
       [sngId],
     )
     if (Number(count) === 0) {
+      if (sng.wallet_creator) await refundWallet(client, 'poker', sngId)
       await client.query(`UPDATE sngs SET status = 'cancelled' WHERE id = $1`, [sngId])
     }
   })
@@ -417,7 +435,16 @@ export async function cancelSng(pool: Pool, sngId: string, reason?: string, forc
     if (!sng) throw new SngError('SNG not found', 'NOT_FOUND')
 
     // Idempotent: already cancelled
-    if (sng.status === 'cancelled') return
+    if (sng.status === 'cancelled' || sng.status === 'finished') return
+    if (sng.escrow_contract) throw new SngError('Legacy contract requires review', 'LEGACY_ESCROW')
+    if (sng.wallet_creator) {
+      if (!force && !['registering','starting'].includes(sng.status)) throw new SngError('Cannot cancel', 'INVALID_STATUS')
+      await refundWallet(client, 'poker', sngId)
+      await client.query("UPDATE room_registry SET status='cancelled',updated_at=now() WHERE sng_id=$1 AND game_type='poker'", [sngId])
+      await client.query('UPDATE sng_registrations SET unregistered_at=now() WHERE sng_id=$1 AND unregistered_at IS NULL', [sngId])
+      await client.query("UPDATE sngs SET status='cancelled',cancelled_at=now() WHERE id=$1", [sngId])
+      return
+    }
 
     // ponytail: force=true allows disaster-recovery cancellation of running/needs_review SNGs
     if (!force && sng.status !== 'registering' && sng.status !== 'starting') {
@@ -639,41 +666,49 @@ export async function recordResults(
       throw new Error(`Payout sum ${finalTotal} !== prize pool ${prizePool}`)
     }
 
-    const houseId = await getHouseUserId(client)
-
-    // Credit house for the buyin portion of each registrant's payment.
-    // During registration, only the fee was credited to house (off-ledger prize pool).
-    // This settles that off-ledger amount back into the ledger so the books balance.
-    // ponytail: buyin_pool entries make register + recordResults sum to zero net
-    // Skip entirely in free-play mode (prizePool=0 means no real money was collected)
-    if (prizePool > 0n) {
-      for (const reg of regRows) {
-        await client.query(
-          `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
-           VALUES ($1, $2, 'buyin', 'sng_id', $3, $4)
-           ON CONFLICT (idempotency_key) DO NOTHING`,
-          [houseId, String(buyin), sngId, `buyin_pool:${sngId}:${reg.user_id}`],
-        )
-      }
+    if (sng.escrow_contract) {
+      throw new SngError('Legacy contract requires review', 'LEGACY_ESCROW')
     }
+    if (sng.wallet_creator) {
+      await settleWallet(client, 'poker', sngId, payouts, prizePool)
+    } else {
+      const houseId = await getHouseUserId(client)
 
-    if (prizePool > 0n) {
-      for (const [uid, amount] of payouts) {
-        const idemKey = `payout:${sngId}:${uid}`
-        await client.query(
-          `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
-           VALUES ($1, $2, 'payout', 'sng_id', $3, $4)
-           ON CONFLICT (idempotency_key) DO NOTHING`,
-          [uid, String(amount), sngId, idemKey],
-        )
-        // House pays out
-        await client.query(
-          `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
-           VALUES ($1, $2, 'payout', 'sng_id', $3, $4)
-           ON CONFLICT (idempotency_key) DO NOTHING`,
-          [houseId, String(-amount), sngId, `payout_house:${sngId}:${uid}`],
-        )
+      // Credit house for the buyin portion of each registrant's payment.
+      // During registration, only the fee was credited to house (off-ledger prize pool).
+      // This settles that off-ledger amount back into the ledger so the books balance.
+      // ponytail: buyin_pool entries make register + recordResults sum to zero net
+      // Skip entirely in free-play mode (prizePool=0 means no real money was collected)
+      if (prizePool > 0n) {
+        for (const reg of regRows) {
+          await client.query(
+            `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
+             VALUES ($1, $2, 'buyin', 'sng_id', $3, $4)
+             ON CONFLICT (idempotency_key) DO NOTHING`,
+            [houseId, String(buyin), sngId, `buyin_pool:${sngId}:${reg.user_id}`],
+          )
+        }
       }
+
+      if (prizePool > 0n) {
+        for (const [uid, amount] of payouts) {
+          const idemKey = `payout:${sngId}:${uid}`
+          await client.query(
+            `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
+             VALUES ($1, $2, 'payout', 'sng_id', $3, $4)
+             ON CONFLICT (idempotency_key) DO NOTHING`,
+            [uid, String(amount), sngId, idemKey],
+          )
+          // House pays out
+          await client.query(
+            `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
+             VALUES ($1, $2, 'payout', 'sng_id', $3, $4)
+             ON CONFLICT (idempotency_key) DO NOTHING`,
+            [houseId, String(-amount), sngId, `payout_house:${sngId}:${uid}`],
+          )
+        }
+      }
+
     }
 
     // Update registrations with finish_place and payout_uatom
@@ -741,6 +776,10 @@ export async function recordEarlyEnd(
     const prizePool = BigInt(sng.prize_pool_uatom)
     const totalChips = chipStacks.reduce((sum, s) => sum + s.chips, 0)
 
+    if (sng.wallet_creator && (!Number.isSafeInteger(totalChips) || totalChips <= 0 ||
+        chipStacks.some(s => !Number.isSafeInteger(s.chips) || s.chips < 0))) {
+      throw new SngError('Invalid chip stacks', 'INVALID_PLACEMENTS')
+    }
     // Compute proportional payouts
     const payouts = new Map<string, bigint>()
     let totalPayout = 0n
@@ -768,33 +807,41 @@ export async function recordEarlyEnd(
       placeMap.set(sorted[i].userId, place)
     }
 
-    const houseId = await getHouseUserId(client)
+    if (sng.escrow_contract) {
+      throw new SngError('Legacy contract requires review', 'LEGACY_ESCROW')
+    }
+    if (sng.wallet_creator) {
+      await settleWallet(client, 'poker', sngId, payouts, prizePool)
+    } else {
+      const houseId = await getHouseUserId(client)
 
-    // Ledger: buyin pool + payouts (same pattern as recordResults)
-    if (prizePool > 0n) {
-      for (const reg of regRows) {
-        await client.query(
-          `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
-           VALUES ($1, $2, 'buyin', 'sng_id', $3, $4)
-           ON CONFLICT (idempotency_key) DO NOTHING`,
-          [houseId, String(buyin), sngId, `buyin_pool:${sngId}:${reg.user_id}`],
-        )
+      // Ledger: buyin pool + payouts (same pattern as recordResults)
+      if (prizePool > 0n) {
+        for (const reg of regRows) {
+          await client.query(
+            `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
+             VALUES ($1, $2, 'buyin', 'sng_id', $3, $4)
+             ON CONFLICT (idempotency_key) DO NOTHING`,
+            [houseId, String(buyin), sngId, `buyin_pool:${sngId}:${reg.user_id}`],
+          )
+        }
+        for (const [uid, amount] of payouts) {
+          const idemKey = `payout:${sngId}:${uid}`
+          await client.query(
+            `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
+             VALUES ($1, $2, 'payout', 'sng_id', $3, $4)
+             ON CONFLICT (idempotency_key) DO NOTHING`,
+            [uid, String(amount), sngId, idemKey],
+          )
+          await client.query(
+            `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
+             VALUES ($1, $2, 'payout', 'sng_id', $3, $4)
+             ON CONFLICT (idempotency_key) DO NOTHING`,
+            [houseId, String(-amount), sngId, `payout_house:${sngId}:${uid}`],
+          )
+        }
       }
-      for (const [uid, amount] of payouts) {
-        const idemKey = `payout:${sngId}:${uid}`
-        await client.query(
-          `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
-           VALUES ($1, $2, 'payout', 'sng_id', $3, $4)
-           ON CONFLICT (idempotency_key) DO NOTHING`,
-          [uid, String(amount), sngId, idemKey],
-        )
-        await client.query(
-          `INSERT INTO ledger_entries (user_id, amount_uatom, reason, ref_type, ref_id, idempotency_key)
-           VALUES ($1, $2, 'payout', 'sng_id', $3, $4)
-           ON CONFLICT (idempotency_key) DO NOTHING`,
-          [houseId, String(-amount), sngId, `payout_house:${sngId}:${uid}`],
-        )
-      }
+
     }
 
     // Update registrations
@@ -845,7 +892,7 @@ export async function registerRoom(
 export async function tablesToLaunch(pool: Pool): Promise<string[]> {
   const { rows } = await pool.query<{ id: string }>(
     `SELECT s.id FROM sngs s
-     WHERE s.created_at > now() - interval '1 hour'
+     WHERE COALESCE(s.started_at,s.created_at) > now() - interval '1 hour'
        AND (s.status = 'starting'
          OR (s.status = 'running' AND NOT EXISTS (SELECT 1 FROM room_registry rr WHERE rr.sng_id = s.id::text)))
      ORDER BY s.created_at`,
@@ -879,6 +926,8 @@ export async function listOpenSngs(pool: Pool): Promise<SngDetail[]> {
      JOIN sng_templates t ON t.id = s.template_id
      LEFT JOIN sng_registrations r ON r.sng_id = s.id
      WHERE s.status = 'registering' AND s.parent_id IS NULL AND s.starts_at IS NULL
+       AND t.fee_uatom=0 AND s.escrow_contract IS NULL AND (t.buyin_uatom=0 OR (s.wallet_creator IS NOT NULL AND EXISTS (
+         SELECT 1 FROM wallet_tickets w WHERE w.sng_id=s.id AND w.status='held')))
      GROUP BY s.id, t.id
      ORDER BY s.created_at DESC`,
   )
@@ -927,6 +976,7 @@ export async function cancelEmptySngs(pool: Pool, gracePeriodMs = 60_000): Promi
     `UPDATE sngs s
      SET status = 'cancelled', cancelled_at = now()
      WHERE s.status = 'registering'
+       AND s.escrow_contract IS NULL AND s.wallet_creator IS NULL
        AND s.created_at < now() - ($1 * interval '1 millisecond')
        AND NOT EXISTS (
          SELECT 1 FROM sng_registrations r

@@ -6,15 +6,16 @@ import pg from 'pg'
 import { Redis } from 'ioredis'
 import * as ledger from '@poker/ledger'
 import { initRedis, closeRedis } from '@poker/auth'
-import { createRpcAdapter, createEscrowClient } from '@poker/chain'
-import type { EscrowClient } from '@poker/chain'
+import { COSMOS_HUB_CHAIN_ID, createRpcAdapter, reconcileSolvency } from '@poker/chain'
 import { runSolvencyCheck, startSolvencyCron } from './solvency-cron.js'
 import { defaultChainAlertLimits, startChainAlerts } from './chain-alerts.js'
 import { healthRoutes } from './routes/health.js'
+import { walletRoutes } from './routes/wallet.js'
 import { sessionRoutes } from './routes/session.js'
 import { meRoutes } from './routes/me.js'
 import { adminRoutes } from './routes/admin.js'
 import { ledgerRoutes } from './routes/ledger.js'
+import { faucetRoutes } from './routes/faucet.js'
 import { sngRoutes } from './routes/sng.js'
 import type { OnSngStarted } from './routes/sng.js'
 import * as sng from '@poker/sng'
@@ -49,19 +50,8 @@ export interface AppExtras {
 }
 
 export async function buildApp(config: Config, extras?: AppExtras): Promise<FastifyInstance> {
-  const rpc = config.RPC_URL ? await createRpcAdapter(config.RPC_URL) : undefined
+  const rpc = !config.walletPolicy && config.RPC_URL ? await createRpcAdapter(config.RPC_URL, config.CHAIN_ID, config.DENOM) : undefined
 
-  // On-chain escrow for paid games (requires a CosmWasm chain + deployed contract)
-  let escrow: EscrowClient | undefined
-  if (config.ESCROW_CONTRACT && config.RPC_URL) {
-    escrow = await createEscrowClient({
-      rpcUrl: config.RPC_URL,
-      contractAddress: config.ESCROW_CONTRACT,
-      denom: config.DENOM,
-      mnemonic: process.env['WITHDRAWAL_MNEMONIC'],
-      bech32Prefix: config.BECH32_PREFIX,
-    })
-  }
   const fastify = Fastify({
     // Production sits behind nginx on the same machine: take the client's
     // address from X-Forwarded-For, but only when the proxy is local.
@@ -126,11 +116,22 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
   })
 
   // ── Routes ────────────────────────────────────────────────────────────────
-  await fastify.register(healthRoutes, { pool: sngPool })
-  await fastify.register(sessionRoutes, { appConfig: config })
+  await fastify.register(healthRoutes, { pool: sngPool, wallet: config.walletPolicy })
+  await fastify.register(sessionRoutes, { appConfig: config, pool: sngPool })
+  await fastify.register(walletRoutes, { pool: sngPool })
   await fastify.register(meRoutes, { appConfig: config, pool: sngPool })
   await fastify.register(ledgerRoutes)
   await fastify.register(adminRoutes, { pool: sngPool, adminToken: config.ADMIN_TOKEN })
+  // Faucet proxy is strictly forbidden on Cosmos Hub mainnet (cosmoshub-4).
+  if (config.FAUCET_URL && config.CHAIN_ID !== COSMOS_HUB_CHAIN_ID) {
+    await fastify.register(faucetRoutes, {
+      redis: pubRedis,
+      faucetUrl: config.FAUCET_URL,
+      bech32Prefix: config.BECH32_PREFIX,
+      denom: config.DENOM,
+      creditAmount: config.FAUCET_CREDIT_AMOUNT ?? 10_000_000n,
+    })
+  }
   // If no in-process callback supplied (separate-process deploy), call the
   // gateway management HTTP API instead.
   const onSngStarted = extras?.onSngStarted ?? buildGatewayCallback(config.GATEWAY_MGMT_URL, config.GATEWAY_MGMT_SECRET)
@@ -144,11 +145,11 @@ export async function buildApp(config: Config, extras?: AppExtras): Promise<Fast
     showdownTransitionMs: extras?.showdownTransitionMs ?? config.SHOWDOWN_TRANSITION_MS,
     publishEvent: config.NODE_ENV !== 'test' ? publishEvent : undefined,
     freePlay: config.FREE_PLAY,
-    escrow,
+    wallet: config.walletPolicy,
   })
   await fastify.register(chessRoutes, {
     pool: sngPool,
-    escrow,
+    wallet: config.walletPolicy,
   })
 
   // Public lobbies must never accumulate empty 0/N tables. This also covers

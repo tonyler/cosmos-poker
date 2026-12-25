@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react'
-import { T } from '../../lib/tokens.js'
-import { Button, Field, Segmented, card } from '../ui/kit.js'
-import { lobbyContentStyle } from '../lobby/LobbyNavigation.js'
+import { useState, useEffect, useRef } from 'react'
 import { TableCreateForm } from '../lobby/TableCreateForm.js'
 import { formatAtom } from '../../lib/atoms.js'
+import { getCoinDenom } from '../../lib/network.js'
 import { chessApi } from '../../lib/chessApi.js'
 import { useStore } from '../../store/index.js'
+import { PayingRow, PickRow, Row, Tile } from '../../lounge/ui.js'
+import { Icon } from '../../lounge/icons.js'
 import type { ChessMatchInfo } from '../../types/chess.js'
 
 const TIME_CONTROLS = [
@@ -22,57 +22,42 @@ function formatTimeControl(initialMs: number, incrementMs: number): string {
   return s > 0 ? `${m}+${s}` : `${m} min`
 }
 
-function MatchRow({ match, mine, busy, onJoin }: {
-  match: ChessMatchInfo; mine: boolean; busy: boolean; onJoin: (match: ChessMatchInfo) => void
+const entryCost = (match: ChessMatchInfo) => BigInt(match.buyInUatom) + BigInt(match.feeUatom)
+
+function MatchRow({ match, mine, busy, paying, paidOpen, onJoin }: {
+  match: ChessMatchInfo; mine: boolean; busy: boolean; paying: boolean; paidOpen: boolean; onJoin: (match: ChessMatchInfo) => void
 }) {
   const tc = formatTimeControl(match.timeControl.initialTimeMs, match.timeControl.incrementMs)
-  const entry = BigInt(match.buyInUatom) + BigInt(match.feeUatom)
-  const isFree = entry === 0n
+  const entry = entryCost(match)
+  const free = entry === 0n
+  const closed = !free && !paidOpen && !mine
   return (
-    <div style={{
-      ...card,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      padding: '13px 13px 13px 16px',
-      gap: 10,
-      position: 'relative',
-      overflow: 'hidden',
-      background: isFree
-        ? `linear-gradient(135deg, rgba(16, 185, 129, 0.07) 0%, ${T.cardBg} 42%)`
-        : `linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0%, ${T.cardBg} 42%)`,
-      borderColor: isFree ? 'rgba(52, 211, 153, 0.16)' : 'rgba(245, 158, 11, 0.18)',
-    }}>
-      <div aria-hidden style={{
-        position: 'absolute', left: 0, top: 10, bottom: 10, width: 3,
-        borderRadius: '0 3px 3px 0',
-        background: isFree ? T.textGreen : T.textAmber,
-        boxShadow: isFree ? '0 0 10px rgba(52,211,153,0.45)' : '0 0 10px rgba(245,158,11,0.45)',
-      }} />
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <div style={{ fontFamily: T.sans, fontSize: 14, fontWeight: 700, color: T.textPrimary }}>
-          {tc} · {isFree ? 'Free' : `${formatAtom(String(entry))} ATOM`}
-        </div>
-      </div>
-      <Button
-        disabled={busy}
-        onClick={() => onJoin(match)}
-        style={{ width: 'auto', minWidth: 80, padding: '0 16px' }}
-      >
-        {mine ? 'Open' : isFree ? 'Join' : `Join · ${formatAtom(String(entry))} ATOM`}
-      </Button>
-    </div>
+    <li>
+      {paying ? <PayingRow /> : (
+        <Row
+          lead={<Tile icon="knight" color={free ? 'mint' : 'coral'} />}
+          title={free
+            ? <span className="lg-price lg-price--free">Free</span>
+            : <span className="lg-price">{formatAtom(String(entry))} <small>{getCoinDenom()}</small></span>}
+          info={<span className="lg-chip"><Icon name="clock" size={14} />{tc}</span>}
+          end={mine ? 'Open' : closed
+            ? <><Icon name="lock" size={18} /><span className="lg-sr">Not open yet</span></>
+            : <span className="lg-sr">Join</span>}
+          disabled={busy || closed}
+          onClick={() => onJoin(match)}
+        />
+      )}
+    </li>
   )
 }
 
-export function ChessLobby() {
+export function ChessLobby({ paidOpen }: { paidOpen: boolean }) {
   const token = useStore((s) => s.token)
   const setScreen = useStore((s) => s.setScreen)
   const setChessMatch = useStore((s) => s.setChessMatch)
   const showToast = useStore((s) => s.showToast)
 
   const [tab, setTab] = useState<ChessLobbyTab>('games')
-  const [returnTab, setReturnTab] = useState<Exclude<ChessLobbyTab, 'create'>>('games')
   const [addBot, setAddBot] = useState(true)
   const [createError, setCreateError] = useState<string | null>(null)
   const [matches, setMatches] = useState<ChessMatchInfo[]>([])
@@ -82,6 +67,9 @@ export function ChessLobby() {
   // ponytail: no loading spinner — show empty state instantly, matches pop in when ready
   const [joining, setJoining] = useState(false)
   const [creating, setCreating] = useState(false)
+  // The id of the match being paid for, or 'new' while creating one.
+  const [payingId, setPayingId] = useState<string | null>(null)
+  const actingRef = useRef(false)
   const [timeControl, setTimeControl] = useState('5+0')
   const [buyIn, setBuyIn] = useState('0')
 
@@ -97,7 +85,7 @@ export function ChessLobby() {
         }
       } catch (err) {
         if (active) setLoadError(err instanceof Error ? err.message : "Couldn't load chess matches")
-      } finally { /* noop */ }
+      }
     }
     void load()
     const id = setInterval(load, 3000)
@@ -106,7 +94,12 @@ export function ChessLobby() {
 
   const handleCreate = async (amount: string, withBot: boolean) => {
     if (!token) { setScreen('connect'); return }
+    if (actingRef.current) return
+    actingRef.current = true
     setCreating(true)
+    const paid = Number(amount) > 0
+    setPayingId(paid ? 'new' : null)
+    useStore.setState({ paying: paid })
     setCreateError(null)
     try {
       const [minutes, seconds] = timeControl.split('+').map(Number)
@@ -118,118 +111,79 @@ export function ChessLobby() {
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : "Couldn't create match")
     } finally {
+      actingRef.current = false
       setCreating(false)
+      setPayingId(null)
+      useStore.setState({ paying: false })
     }
   }
 
   const handleJoin = async (match: ChessMatchInfo) => {
     if (!token) { setScreen('connect'); return }
+    if (actingRef.current) return
+    actingRef.current = true
+    const mine = match.creatorId === myId
     setJoining(true)
+    const paid = !mine && entryCost(match) > 0n
+    setPayingId(paid ? match.id : null)
+    useStore.setState({ paying: paid })
     try {
-      const current = match.creatorId === myId ? match : await chessApi.joinMatch(token, match.id)
+      const current = mine ? match : await chessApi.joinMatch(token, match.id)
       setChessMatch(current.id)
       setScreen(current.status === 'finished' ? 'chess-result' : current.status === 'running' ? 'chess' : 'chess-waiting')
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Couldn't join match")
     } finally {
+      actingRef.current = false
       setJoining(false)
+      setPayingId(null)
+      useStore.setState({ paying: false })
     }
   }
 
   const toggleCreate = () => {
-    if (tab === 'create') {
-      setTab(returnTab)
-    } else {
-      setReturnTab(tab)
-      setCreateError(null)
-      setTab('create')
-    }
+    setCreateError(null)
+    setTab(tab === 'create' ? 'games' : 'create')
   }
 
   return (
-    <div className="lobby-measure" style={lobbyContentStyle}>
-      {/* Inline toolbar */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10 }}>
-        <button
-          className="tactile-btn"
-          onClick={toggleCreate}
-          style={{
-            minHeight: 38, padding: '0 14px', borderRadius: 10, flexShrink: 0,
-            border: tab === 'create' ? `1px solid ${T.borderStrong}` : `1px solid ${T.borderBrass}`,
-            borderBottom: tab === 'create' ? `1px solid ${T.borderStrong}` : `3px solid ${T.amberEdge}`,
-            background: tab === 'create'
-              ? T.bgPurple
-              : `linear-gradient(180deg, rgba(245, 158, 11, 0.22) 0%, rgba(245, 158, 11, 0.11) 100%)`,
-            boxShadow: `inset 0 1px 0 ${T.highlightEdge}`,
-            color: tab === 'create' ? T.textPrimary : T.textAmberBright,
-            fontFamily: T.sans, fontSize: 13, fontWeight: 700,
-            cursor: 'pointer', WebkitTapHighlightColor: 'transparent',
-          }}
-        >
-          {tab === 'create' ? '← Back' : '+ New'}
-        </button>
-      </div>
-
-      {tab === 'create' && (
-          <div className="lobby-create" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <TableCreateForm
-              buyIn={buyIn}
-              setBuyIn={setBuyIn}
-              bot={{ label: 'Add bot', checked: addBot, onChange: setAddBot }}
-              loading={creating || joining}
-              onCreate={handleCreate}
-            >
-              <Field label="Time control">
-                <Segmented label="Time control" options={TIME_CONTROLS} value={timeControl} onChange={setTimeControl} mono />
-              </Field>
-            </TableCreateForm>
-            {createError && <p role="alert" style={{ margin: 0, color: T.textRed }}>{createError}</p>}
-          </div>
+    <>
+      {tab === 'create' ? (
+        <>
+          <Row tone="back" lead={<Tile icon="back" />} title="New match" end={<span className="lg-sr">Back</span>} onClick={toggleCreate} />
+          <TableCreateForm
+            noun="match"
+            paidOpen={paidOpen}
+            buyIn={buyIn}
+            setBuyIn={setBuyIn}
+            bot={{ label: 'Bot', checked: addBot, onChange: setAddBot }}
+            loading={creating || joining}
+            paying={payingId === 'new'}
+            onCreate={handleCreate}
+          >
+            <PickRow label="Time" lead={<Tile icon="clock" />} options={TIME_CONTROLS} value={timeControl} onChange={setTimeControl} />
+          </TableCreateForm>
+          {createError && <p role="alert" className="lg-error">{createError}</p>}
+        </>
+      ) : <>
+        <Row tone={myId ? 'main' : undefined} lead={<Tile icon="plus" color="sun" />} title="New match" onClick={toggleCreate} />
+        {activeMatchId && !matches.some(match => match.id === activeMatchId) && (
+          <Row lead={<Tile icon="knight" />} title="Resume match" onClick={() => {
+            setChessMatch(activeMatchId)
+            setScreen('chess-waiting')
+          }} />
         )}
-        {tab === 'games' && <>
-          {/* Open matches */}
-          {matches.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ fontFamily: T.sans, fontSize: 13, fontWeight: 700, color: T.textMuted, padding: '0 2px' }}>
-                Open matches
-              </div>
-              {matches.map((m) => (
-                <MatchRow key={m.id} match={m} mine={m.creatorId === myId} busy={joining || creating} onJoin={handleJoin} />
-              ))}
-            </div>
-          )}
+        {matches.length > 0 && (
+          <ul className="lg-list" aria-label="Open matches">
+            {matches.map((m) => (
+              <MatchRow key={m.id} match={m} mine={m.creatorId === myId} busy={joining || creating} paying={payingId === m.id} paidOpen={paidOpen} onJoin={handleJoin} />
+            ))}
+          </ul>
+        )}
 
-          {loadError && <p role="status" style={{ color: T.textMuted }}>{loadError}</p>}
-          {!loadError && matches.length === 0 && (
-            <div style={{
-              ...card,
-              marginTop: 12,
-              padding: '32px 20px',
-              alignItems: 'center',
-              textAlign: 'center',
-              gap: 12,
-              background: `radial-gradient(ellipse at 50% 0%, rgba(140, 100, 255, 0.18) 0%, ${T.cardBg} 70%)`,
-              borderColor: T.borderStrong,
-            }}>
-              <div style={{ fontSize: 28, color: T.textPurple }} aria-hidden>♟</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <div style={{ fontFamily: T.syne, fontSize: 17, fontWeight: 700, color: T.textPrimary, letterSpacing: '-0.01em' }}>
-                  No open matches
-                </div>
-                <div style={{ fontFamily: T.sans, fontSize: 13, color: T.textMuted, maxWidth: 260, lineHeight: 1.45 }}>
-                  Open a free match with a bot or wait for another player to join.
-                </div>
-              </div>
-              <Button onClick={toggleCreate} style={{ width: 'auto', minWidth: 164, marginTop: 4, padding: '0 22px' }}>Create a table</Button>
-            </div>
-          )}
-          {activeMatchId && !matches.some(match => match.id === activeMatchId) && (
-            <Button variant="secondary" onClick={() => {
-              setChessMatch(activeMatchId)
-              setScreen('chess-waiting')
-            }}>Resume match</Button>
-          )}
-        </>}
-    </div>
+        {loadError && <p role="status" className="lg-status">{loadError}</p>}
+        {!loadError && matches.length === 0 && <p className="lg-status">No open matches</p>}
+      </>}
+    </>
   )
 }

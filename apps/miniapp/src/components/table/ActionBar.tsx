@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
 import type { ActionType, ClientView, LegalAction, WsStatus } from '../../types.js'
-import { T } from '../../lib/tokens.js'
+import type { Push } from './three/push.js'
+import './table3d.css'
 
 interface ActionBarProps {
   view: ClientView
@@ -11,6 +11,12 @@ interface ActionBarProps {
   onBack?: () => void
   seq: number
   actionResultVersion?: number
+  /** Chips pushed on the table: opens the confirmation for that action. */
+  pushed?: (Push & { id: number }) | null
+  /** What the open confirmation would send, so the table can show the chips. */
+  onPreview?: (preview: { action: ActionType; amount: number } | null) => void
+  /** The player confirmed a sized or pushed action and it went out. */
+  onCommit?: () => void
 }
 
 interface Preset { label: string; value: number }
@@ -27,6 +33,8 @@ function buildPresets(min: number, max: number, potTotal: number): Preset[] {
   const seen = new Set<number>()
   const out: Preset[] = []
   for (const c of candidates) {
+    // A preset that takes the whole stack must say so, not hide All In behind "½ Pot".
+    if (c.value === max) c.label = 'All In'
     if (seen.has(c.value)) continue
     seen.add(c.value)
     out.push(c)
@@ -34,7 +42,7 @@ function buildPresets(min: number, max: number, potTotal: number): Preset[] {
   return out
 }
 
-export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, seq, actionResultVersion = 0 }: ActionBarProps) {
+export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, seq, actionResultVersion = 0, pushed = null, onPreview, onCommit }: ActionBarProps) {
   const [expandedAction, setExpandedAction] = useState<ActionType | null>(null)
   const [amount, setAmount] = useState(0)
   const [raw, setRaw] = useState<string | null>(null)
@@ -51,8 +59,33 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
     setPending(true)
     setExpandedAction(null)
     setRaw(null)
-    if (!onAction(action, amt)) setPending(false)
+    const sent = onAction(action, amt)
+    if (!sent) setPending(false)
+    return sent
   }
+
+  useEffect(() => {
+    if (!pushed || pending || view.actingUserId !== view.myUserId) return
+    setExpandedAction(pushed.action)
+    setAmount(pushed.amount)
+    setRaw(null)
+    // Only a new push opens the row, not a new state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pushed?.id])
+
+  const open = !pending && view.actingUserId === view.myUserId && wsStatus === 'connected' && expandedAction
+    ? view.legalActions.find((a) => a.action === expandedAction)
+    : undefined
+  const typed = raw !== null ? parseInt(raw, 10) : amount
+  const openAmount = open
+    ? Math.min(open.maxAmount ?? open.minAmount ?? 0, Math.max(open.minAmount ?? 0, Number.isNaN(typed) ? 0 : typed))
+    : 0
+  const openName = open?.action
+  useEffect(() => {
+    onPreview?.(openName ? { action: openName, amount: openAmount } : null)
+  }, [openName, openAmount, onPreview])
+  // The bar can leave the table (end-game vote): take the staged chips with it.
+  useEffect(() => () => onPreview?.(null), [onPreview])
 
   const openSizer = (la: LegalAction) => {
     setAmount(la.minAmount ?? 0)
@@ -69,119 +102,27 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
   const callAmount = view.legalActions.find((la) => la.action === 'call')?.minAmount ?? 0
   const buttons = view.legalActions.filter((la) => la.action !== 'allin' || (!canSize && (la.minAmount ?? 0) > callAmount))
 
-  if (myStatus === 'eliminated') {
-    return (
-      <div data-testid="action-bar" style={{ display: 'flex', gap: 8, padding: '11px 12px', justifyContent: 'center' }}>
-        <button
-          className="tactile-btn"
-          onClick={onExitAfterBust}
-          style={{
-            flex: 1,
-            minHeight: 48,
-            borderRadius: 12,
-            border: 'none',
-            borderBottom: `3px solid ${T.redEdge}`,
-            background: `linear-gradient(180deg, #c43d38 0%, ${T.red} 100%)`,
-            boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.18), 0 4px 14px rgba(0,0,0,0.40)',
-            color: T.textPrimary,
-            fontSize: 14,
-            fontFamily: T.sans,
-            fontWeight: 700,
-            cursor: 'pointer',
-          }}
-        >
-          Back to lobby
-        </button>
-      </div>
-    )
-  }
+  const homeRow = (tone: string, glyph: keyof typeof GLYPHS, label: string, onClick?: () => void, testId?: string) => (
+    <div data-testid="action-bar" className="t3-rows">
+      <button type="button" className={`t3-row ${tone}`} data-testid={testId} onClick={onClick}>
+        <Glyph action={glyph} />
+        <span>{label}</span>
+      </button>
+    </div>
+  )
 
-  if (myStatus === 'won') {
-    return (
-      <div data-testid="action-bar" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '10px 12px 12px' }}>
-        <div style={{
-          textAlign: 'center',
-          fontFamily: T.syne,
-          fontSize: 13,
-          fontWeight: 800,
-          color: T.textPurple,
-          letterSpacing: '0.08em',
-          textTransform: 'uppercase',
-        }}>
-          You won 🏆
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button
-            className="tactile-btn"
-            onClick={onExitAfterBust}
-            style={{
-              flex: 1,
-              minHeight: 44,
-              borderRadius: 12,
-              border: 'none',
-              borderBottom: `3px solid ${T.purpleEdge}`,
-              background: `linear-gradient(180deg, #f5d030 0%, ${T.purple} 100%)`,
-              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.35), 0 4px 14px rgba(0,0,0,0.40)',
-              color: '#1a0800',
-              fontSize: 14,
-              fontFamily: T.sans,
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            Back to lobby
-          </button>
-        </div>
-      </div>
-    )
-  }
+  if (myStatus === 'eliminated') return homeRow('', 'back', 'Back to lobby', onExitAfterBust)
+  if (myStatus === 'won') return homeRow('t3-allin', 'allin', 'Back to lobby', onExitAfterBust)
 
   if (!isConnected) {
     return (
-      <div
-        data-testid="action-bar-disconnected"
-        style={{
-          minHeight: 70,
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-        }}
-      >
-        <span style={{ color: T.textMuted, fontSize: 13, fontFamily: T.sans, fontWeight: 600 }}>
-          Reconnecting...
-        </span>
+      <div data-testid="action-bar-disconnected" className="t3-rows">
+        <div className="t3-row t3-wait">Reconnecting…</div>
       </div>
     )
   }
 
-  if (view.sittingOut && onBack) {
-    return (
-      <div data-testid="action-bar" style={{ display: 'flex', alignItems: 'center', padding: '11px 12px' }}>
-        <button
-          className="tactile-btn"
-          data-testid="im-back"
-          onClick={onBack}
-          style={{
-            flex: 1,
-            minHeight: 48,
-            borderRadius: 12,
-            borderTop: 'none',
-            borderLeft: 'none',
-            borderRight: 'none',
-            borderBottom: `3px solid ${T.purpleEdge}`,
-            background: `linear-gradient(180deg, #c4b5fd 0%, ${T.purple} 100%)`,
-            color: '#0a0b1a',
-            fontSize: 14,
-            fontFamily: T.sans,
-            fontWeight: 700,
-            cursor: 'pointer',
-          }}
-        >
-          I'm back
-        </button>
-      </div>
-    )
-  }
+  if (view.sittingOut && onBack) return homeRow('t3-call', 'ok', "I'm back", onBack, 'im-back')
 
   if (myStatus === 'folded' || !isMyTurn) {
     return null
@@ -204,247 +145,83 @@ export function ActionBar({ view, wsStatus, onAction, onExitAfterBust, onBack, s
   }
   const presets = expandedLegal ? buildPresets(min, max, pot) : []
 
+  const sized = expandedLegal?.action === 'bet' || expandedLegal?.action === 'raise'
+  const cancel = () => { setExpandedAction(null); setRaw(null) }
+  const confirm = () => {
+    if (!expandedLegal) return
+    const finalAmt = resolveAmount()
+    setAmount(finalAmt)
+    if (handleAction(expandedLegal.action, finalAmt)) onCommit?.()
+  }
+  const back = (
+    <button type="button" className="t3-back" aria-label="Cancel" onClick={cancel}>
+      <Glyph action="back" />
+    </button>
+  )
   return (
-    <div data-testid="action-bar" style={{ position: 'relative' }}>
-      {/* Compact floating sizing strip (~84px) above the bar so hero's cards stay readable */}
-      <AnimatePresence>
-        {expandedLegal && (
-          <motion.div
-            key="slider-strip"
-            initial={{ y: 12, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 12, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 520, damping: 36 }}
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: '100%',
-              zIndex: 55,
-              padding: '9px 12px',
-              background: T.modalBg,
-              backdropFilter: 'blur(12px)',
-              borderRadius: '16px 16px 0 0',
-              borderTop: `1px solid ${T.borderStrong}`,
-              boxShadow: '0 -8px 26px rgba(0, 0, 0, 0.58)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-            }}
-          >
-            {/* Context strip: pot, stack, to-call — the three numbers a raise decision requires */}
-            <div style={{ display: 'flex', gap: 12, justifyContent: 'center', paddingBottom: 2 }}>
-              {[
-                { label: 'Pot', value: pot },
-                { label: 'Stack', value: me?.stack ?? 0 },
-                ...(callAmount > 0 ? [{ label: 'To call', value: callAmount }] : []),
-              ].map(({ label, value }) => (
-                <span key={label} style={{ fontFamily: T.sans, fontSize: 11, color: T.textMuted }}>
-                  {label}{' '}
-                  <span style={{ fontFamily: T.mono, fontVariantNumeric: 'tabular-nums', color: T.textSecondary, fontWeight: 600 }}>
-                    {value.toLocaleString()}
-                  </span>
-                </span>
+    <div data-testid="action-bar" className="t3-rows">
+      {pending ? (
+        <div className="t3-row t3-wait">Action sent…</div>
+      ) : expandedLegal ? (
+        <>
+          {sized && (
+            <div className="t3-seg" role="group" aria-label="Quick amounts">
+              {presets.map(({ label, value }) => (
+                <button key={label} type="button" aria-pressed={clamp(amount) === value && raw === null} onClick={() => { setRaw(null); setAmount(value) }}>
+                  {label}
+                </button>
               ))}
             </div>
-
-            {/* Deduplicated single-line preset pills */}
-            <div style={{ display: 'flex', gap: 6 }}>
-              {presets.map(({ label, value }) => {
-                const active = clamp(amount) === value && raw === null
-                return (
-                  <button
-                    key={label}
-                    type="button"
-                    onClick={() => { setRaw(null); setAmount(value) }}
-                    style={{
-                      flex: 1,
-                      minHeight: 34,
-                      padding: '0 8px',
-                      borderRadius: 10,
-                      border: active ? `1px solid ${T.borderStrong}` : `1px solid ${T.border}`,
-                      background: active ? T.bgPurple : T.rowBg,
-                      color: T.textPrimary,
-                      fontSize: 12,
-                      fontFamily: T.sans,
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 5,
-                      WebkitTapHighlightColor: 'transparent',
-                    }}
-                  >
-                    <span>{label}</span>
-                    <span style={{ fontFamily: T.mono, fontVariantNumeric: 'tabular-nums', fontSize: 11, color: active ? T.textAmberBright : T.textMuted }}>
-                      {value.toLocaleString()}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-
-            {/* Tactile slider + inline editable mono readout */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <input
-                className="poker-slider"
-                type="range"
-                min={min}
-                max={max}
-                value={clamp(amount)}
-                onChange={(e) => { setRaw(null); setAmount(Number(e.target.value)) }}
-                style={{ flex: 1 }}
-              />
-              <input
-                type="text"
-                inputMode="numeric"
-                aria-label="Bet amount"
-                value={raw !== null ? raw : clamp(amount)}
-                onChange={(e) => {
-                  setRaw(e.target.value)
-                  const v = parseInt(e.target.value, 10)
-                  if (!isNaN(v)) setAmount(clamp(v))
-                }}
-                onBlur={commitRaw}
-                style={{
-                  width: 84,
-                  flexShrink: 0,
-                  textAlign: 'center',
-                  fontFamily: T.mono,
-                  fontVariantNumeric: 'tabular-nums',
-                  fontSize: 15,
-                  fontWeight: 600,
-                  color: T.textAmberBright,
-                  background: T.inputBg,
-                  border: `1px solid ${T.borderStrong}`,
-                  borderRadius: 10,
-                  padding: '6px 4px',
-                  outline: 'none',
-                }}
-              />
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Bottom button row: switches in-place between main actions and Cancel/Confirm */}
-      <div style={{ display: 'flex', gap: 8, padding: '11px 12px', justifyContent: 'center' }}>
-        {pending ? (
-          <div style={{
-            flex: 1,
-            minHeight: 48,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: T.textMuted,
-            fontFamily: T.sans,
-            fontSize: 13,
-            fontWeight: 600,
-          }}>
-            Action sent…
+          )}
+          <div className="t3-fine">
+            {back}
+            {sized ? (
+              <>
+                <input
+                  className="poker-slider"
+                  type="range"
+                  aria-label="Amount"
+                  min={min}
+                  max={max}
+                  value={clamp(amount)}
+                  onChange={(e) => { setRaw(null); setAmount(Number(e.target.value)) }}
+                />
+                <input
+                  className="t3-number"
+                  type="text"
+                  inputMode="numeric"
+                  aria-label="Bet amount"
+                  value={raw !== null ? raw : clamp(amount)}
+                  onChange={(e) => {
+                    setRaw(e.target.value)
+                    const value = parseInt(e.target.value, 10)
+                    if (!isNaN(value)) setAmount(clamp(value))
+                  }}
+                  onBlur={commitRaw}
+                />
+              </>
+            ) : <span className="t3-to">{expandedLegal.action === 'allin' ? 'All in' : 'Call'}</span>}
           </div>
-        ) : expandedLegal ? (
-          <>
-            <button
-              className="tactile-btn"
-              type="button"
-              onClick={() => { setExpandedAction(null); setRaw(null) }}
-              style={{
-                flex: 1,
-                minHeight: 48,
-                borderRadius: 12,
-                borderTop: `1px solid ${T.border}`,
-                borderLeft: `1px solid ${T.border}`,
-                borderRight: `1px solid ${T.border}`,
-                borderBottom: `1px solid ${T.border}`,
-                background: T.rowBg,
-                color: T.textSecondary,
-                fontSize: 14,
-                fontFamily: T.sans,
-                fontWeight: 700,
-                cursor: 'pointer',
-                WebkitTapHighlightColor: 'transparent',
-              }}
-            >
-              Cancel
-            </button>
-            <button
-              className="tactile-btn"
-              type="button"
-              onClick={() => {
-                const finalAmt = resolveAmount()
-                setRaw(null)
-                setAmount(finalAmt)
-                handleAction(expandedLegal.action, finalAmt)
-              }}
-              style={{
-                flex: 2,
-                minHeight: 48,
-                borderRadius: 12,
-                borderTop: 'none',
-                borderLeft: 'none',
-                borderRight: 'none',
-                borderBottom: `3px solid ${T.amberEdge}`,
-                background: `linear-gradient(180deg, #f0c75e 0%, ${T.amber} 100%)`,
-                boxShadow: `inset 0 1px 0 rgba(255,255,255,0.35), 0 4px 14px rgba(0, 0, 0, 0.36)`,
-                color: T.amberText,
-                fontSize: 14,
-                fontFamily: T.sans,
-                fontWeight: 700,
-                fontVariantNumeric: 'tabular-nums',
-                cursor: 'pointer',
-                WebkitTapHighlightColor: 'transparent',
-              }}
-            >
-              {expandedLegal.action === 'raise' ? 'Raise by' : 'Bet'} {resolveAmount().toLocaleString()}
-            </button>
-          </>
-        ) : buttons.map((la) => {
-          const { action, minAmount } = la
-          const st = actionStyle(action)
-
-          const label = actionLabel(action, minAmount)
-
-          return (
-            <button
-              className="tactile-btn"
-              key={action}
-              data-testid={`action-${action}`}
-              onClick={() => {
-                if (action === 'bet' || action === 'raise') {
-                  openSizer(la)
-                } else {
-                  handleAction(action, minAmount)
-                }
-              }}
-              style={{
-                flex: 1,
-                minHeight: 48,
-                borderRadius: 12,
-                borderTop: 'none',
-                borderLeft: 'none',
-                borderRight: 'none',
-                borderBottom: `3px solid ${st.edge}`,
-                background: st.bg,
-                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.22), 0 4px 12px rgba(0,0,0,0.35)',
-                color: st.color,
-                fontSize: 'var(--action-btn-fs, 14px)',
-                fontFamily: T.sans,
-                fontVariantNumeric: 'tabular-nums',
-                fontWeight: 700,
-                cursor: 'pointer',
-                WebkitTapHighlightColor: 'transparent',
-                overflow: 'hidden',
-                whiteSpace: 'nowrap',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              {label}
-            </button>
-          )
-        })}
-      </div>
+          <button type="button" className={`t3-row t3-go t3-${expandedLegal.action}`} onClick={confirm}>
+            <Glyph action="ok" />
+            <span>{confirmVerb(expandedLegal.action, resolveAmount() === max)} {resolveAmount().toLocaleString()}</span>
+          </button>
+        </>
+      ) : buttons.map((la) => (
+        <button
+          key={la.action}
+          type="button"
+          className={`t3-row t3-${la.action}`}
+          data-testid={`action-${la.action}`}
+          onClick={() => {
+            if (la.action === 'bet' || la.action === 'raise') openSizer(la)
+            else handleAction(la.action, la.minAmount)
+          }}
+        >
+          <Glyph action={la.action} />
+          <span>{actionLabel(la.action, la.minAmount)}</span>
+        </button>
+      ))}
     </div>
   )
 }
@@ -460,17 +237,27 @@ function actionLabel(action: ActionType, minAmount?: number): string {
   }
 }
 
-function actionStyle(action: ActionType): { bg: string; edge: string; color: string } {
-  switch (action) {
-    case 'fold':
-      return { bg: `linear-gradient(180deg, #c43d38 0%, ${T.red} 100%)`, edge: T.redEdge, color: T.textPrimary }
-    case 'check':
-    case 'call':
-      return { bg: `linear-gradient(180deg, #30c868 0%, ${T.green} 100%)`, edge: T.greenEdge, color: T.textPrimary }
-    case 'bet':
-    case 'raise':
-      return { bg: `linear-gradient(180deg, #ff9848 0%, ${T.amber} 100%)`, edge: T.amberEdge, color: T.amberText }
-    case 'allin':
-      return { bg: `linear-gradient(180deg, #f5d030 0%, ${T.purple} 100%)`, edge: T.purpleEdge, color: '#1a0800' }
-  }
+/** Amounts are chips to add, so the maximum is always the whole stack. */
+function confirmVerb(action: ActionType, allChips: boolean): string {
+  if (allChips || action === 'allin') return 'All in'
+  return action === 'raise' ? 'Raise by' : action === 'bet' ? 'Bet' : 'Call'
+}
+
+const GLYPHS: Record<ActionType | 'ok' | 'back', string> = {
+  fold: 'M6 6l12 12M18 6 6 18',
+  check: 'M4 12.5 9.5 18 20 6.5',
+  call: 'M4 12h14m-6-6 6 6-6 6',
+  bet: 'M12 20V5m-6 6 6-6 6 6',
+  raise: 'M6 13l6-6 6 6M6 19l6-6 6 6',
+  allin: 'M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6-4.5-4.1 6-.7z',
+  ok: 'M4 12.5 9.5 18 20 6.5',
+  back: 'M15 5l-7 7 7 7',
+}
+
+function Glyph({ action }: { action: ActionType | 'ok' | 'back' }) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={GLYPHS[action]} />
+    </svg>
+  )
 }

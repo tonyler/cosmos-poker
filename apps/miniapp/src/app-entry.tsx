@@ -1,6 +1,5 @@
 import { StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import './menu.css'
 import { App } from './App.js'
 
 let root: Root | null = null

@@ -1,4 +1,5 @@
-import { ApiError, req } from './api.js'
+import { ApiError, req, fundTicket, atomicBuyIn } from './api.js'
+import type { WalletTicket } from './keplr.js'
 import type { ChessMatchInfo } from '../types/chess.js'
 
 function chessAvailability(error: unknown): never {
@@ -18,13 +19,21 @@ export const chessApi = {
   match: (token: string, id: string) =>
     req<ChessMatchInfo>(`/api/chess/${id}`, { token, cache: 'no-store' }),
 
-  createMatch: (token: string, buyInAtom: string, timeControl: ChessMatchInfo['timeControl'], addBot: boolean) =>
-    req<ChessMatchInfo>('/api/chess', {
+  createMatch: async (token: string, buyInAtom: string, timeControl: ChessMatchInfo['timeControl'], addBot: boolean): Promise<ChessMatchInfo> => {
+    const game = await req<ChessMatchInfo & { ticket?: WalletTicket }>('/api/chess', {
       method: 'POST', token, body: JSON.stringify({ buyInAtom, timeControl, addBot }),
-    }).catch(chessAvailability),
+    }).catch(chessAvailability)
+    if (!game.ticket) return game
+    await fundTicket(token,game.id,game.ticket,atomicBuyIn(buyInAtom))
+    return chessApi.match(token,game.id)
+  },
 
-  joinMatch: (token: string, id: string) =>
-    req<ChessMatchInfo>(`/api/chess/${id}/join`, { method: 'POST', token }),
+  joinMatch: async (token: string, id: string): Promise<ChessMatchInfo> => {
+    const game = await req<ChessMatchInfo & { ticket?: WalletTicket }>(`/api/chess/${id}/join`, { method: 'POST', token })
+    if (!game.ticket) return game
+    await fundTicket(token,id,game.ticket,BigInt(game.buyInUatom))
+    return chessApi.match(token,id)
+  },
 
   cancelMatch: (token: string, id: string) =>
     req<{ ok: boolean }>(`/api/chess/${id}`, { method: 'DELETE', token }),

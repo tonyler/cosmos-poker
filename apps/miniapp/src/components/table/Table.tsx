@@ -1,11 +1,12 @@
-import { useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { MotionConfig, useReducedMotion } from 'framer-motion'
 import type { ActionType, ClientPlayerView, ClientView, WsStatus } from '../../types.js'
 import { Seat, type SeatCue } from './Seat.js'
 import { CommunityCards } from './CommunityCards.js'
 import { ActionBar } from './ActionBar.js'
-import { BlindIndicator } from './BlindIndicator.js'
-import { SoundSettings } from './SoundSettings.js'
+import { TableMenu } from './TableMenu.js'
+import { FirstPerson } from './FirstPerson.js'
+import { useTableView } from './tableView.js'
 import { GameLog } from './GameLog.js'
 import { VoteEndModal } from './VoteEndModal.js'
 import { BetSpots, Flights, Pot } from './MotionLayer.js'
@@ -15,7 +16,8 @@ import { useStore } from '../../store/index.js'
 import { T } from '../../lib/tokens.js'
 import { MS } from '../../lib/motion.js'
 
-const ACTION_BAR_H = 72
+// Room for three action rows, so the 2D table never jumps between turns.
+const ACTION_BAR_H = 172
 
 interface TableProps {
   view: ClientView
@@ -74,6 +76,11 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
   const gameLog = useStore((s) => s.gameLog)
   const voteEnd = useStore((s) => s.voteEnd)
   const [logOpen, setLogOpen] = useState(false)
+  // A vote takes the screen: the log and the menu give way to it.
+  const voting = Boolean(voteEnd && onSendWs)
+  if (voting && logOpen) setLogOpen(false)
+  const closeLog = useCallback(() => setLogOpen(false), [])
+  const table = useTableView()
   const myPlayer = view.players.find(p => p.userId === view.myUserId)
 
   const [feltRef, size] = useSize<HTMLDivElement>()
@@ -143,11 +150,44 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
         height: '100%',
         background: `radial-gradient(ellipse at 50% 0%, rgba(22, 97, 77, 0.24) 0%, ${T.base} 52%, ${T.roomVoid} 100%)`,
         overflow: 'hidden',
+        position: 'relative',
       }}>
         {/* Top safe-area spacer so 6-max top seat never collides with phone notch */}
         <div style={{ height: 'env(safe-area-inset-top)', flexShrink: 0 }} />
 
-        <div ref={feltRef} style={{ flex: 1, position: 'relative' }}>
+        <TableMenu
+          blindLevel={view.blindLevel}
+          levelEndsAt={view.levelEndsAt}
+          view3d={table.view3d}
+          onToggleView={table.toggle}
+          onLog={() => setLogOpen(true)}
+          onOpen={() => setLogOpen(false)}
+          locked={voting}
+          onSoundPreferenceChange={onSoundPreferenceChange}
+          onEndGame={myPlayer && myPlayer.status !== 'eliminated' && view.status === 'running' && onSendWs
+            ? () => onSendWs({ type: 'vote_end_propose', tableId: view.sngId })
+            : undefined}
+          endGameDisabled={!!voteEnd || view.actingUserId !== null}
+        />
+
+        <div ref={feltRef} style={{ flex: 1, position: 'relative', minHeight: 0 }}>
+          {table.view3d ? (
+            <FirstPerson
+              view={view}
+              wsStatus={wsStatus}
+              cue={cue}
+              players={visiblePlayers}
+              nameMap={nameMap}
+              winnerIds={winnerIds}
+              hideActions={dealing || voting}
+              seq={lastSeq}
+              actionResultVersion={actionResultVersion}
+              onAction={onAction}
+              onExitAfterBust={onExitAfterBust}
+              onBack={onBack}
+              onFail={table.fail}
+            />
+          ) : (<>
           {/* 2.5D Sculpted Midnight Felt Poker Table (shallow 7deg perspective) */}
           <div
             aria-hidden
@@ -206,78 +246,6 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
             </div>
           </div>
 
-          {/* Quiet top-left 44x44 Game Log trigger opposite BlindIndicator */}
-          <button
-            data-testid="log-button"
-            aria-label="Game log"
-            onClick={() => setLogOpen(o => !o)}
-            className="tactile-btn"
-            style={{
-              position: 'absolute',
-              top: 10,
-              left: 10,
-              zIndex: 20,
-              width: 44,
-              height: 44,
-              borderRadius: 12,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: logOpen ? T.bgPurple : T.glass,
-              border: `1px solid ${logOpen ? T.borderStrong : T.border}`,
-              boxShadow: T.shadowPill,
-              cursor: 'pointer',
-              color: logOpen ? T.textPurple : T.textSecondary,
-              WebkitTapHighlightColor: 'transparent',
-            }}
-          >
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden>
-              <path d="M3 4.5h12M3 9h9M3 13.5h11" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-            </svg>
-          </button>
-
-          {/* End Game vote button — only when player is active and game is running */}
-          {myPlayer && myPlayer.status !== 'eliminated' && view.status === 'running' && onSendWs && (
-            <button
-              data-testid="end-game-button"
-              aria-label="End game"
-              onClick={() => onSendWs({ type: 'vote_end_propose', tableId: view.sngId })}
-              disabled={!!voteEnd || view.actingUserId !== null}
-              className="tactile-btn"
-              style={{
-                position: 'absolute',
-                top: 10,
-                left: 62,
-                zIndex: 20,
-                width: 44,
-                height: 44,
-                borderRadius: 12,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: T.glass,
-                border: `1px solid ${T.border}`,
-                boxShadow: T.shadowPill,
-                cursor: (voteEnd || view.actingUserId !== null) ? 'not-allowed' : 'pointer',
-                color: T.textSecondary,
-                opacity: (voteEnd || view.actingUserId !== null) ? 0.4 : 1,
-                WebkitTapHighlightColor: 'transparent',
-              }}
-            >
-              {/* Door/exit icon */}
-              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden>
-                <path d="M7 2H4a1 1 0 00-1 1v12a1 1 0 001 1h3M12 13l4-4-4-4M7 9h9" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-          )}
-
-          <SoundSettings onChange={onSoundPreferenceChange} />
-
-          {/* Top-right Blind & level timer */}
-          <div style={{ position: 'absolute', top: 10, right: 10, zIndex: 20 }}>
-            <BlindIndicator blindLevel={view.blindLevel} levelEndsAt={view.levelEndsAt} />
-          </div>
-
           {/* Community cards */}
           <div style={{ position: 'absolute', top: `${boardYPercent(view.players.length)}%`, left: '50%', transform: 'translate(-50%, -50%) translateZ(0)', zIndex: 5 }}>
             <CommunityCards
@@ -322,21 +290,22 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
           })}
 
           <Flights cue={cue} geo={geo} myUserId={view.myUserId} />
+          </>)}
 
-          {logOpen && <GameLog entries={gameLog} onClose={() => setLogOpen(false)} />}
-
-          {voteEnd && onSendWs && (
-            <VoteEndModal
-              vote={voteEnd}
-              myUserId={view.myUserId}
-              nameMap={nameMap}
-              onRespond={(accept) => onSendWs({ type: 'vote_end_respond', tableId: view.sngId, accept })}
-            />
-          )}
+          {logOpen && !voting && <GameLog entries={gameLog} onClose={closeLog} />}
         </div>
 
+        {voteEnd && onSendWs && (
+          <VoteEndModal
+            vote={voteEnd}
+            myUserId={view.myUserId}
+            nameMap={nameMap}
+            onRespond={(accept) => onSendWs({ type: 'vote_end_respond', tableId: view.sngId, accept })}
+          />
+        )}
+
         {/* Fixed bottom glass rail with safe-area padding so the table never jumps between turns */}
-        <div style={{
+        {!table.view3d && <div style={{
           flexShrink: 0,
           minHeight: ACTION_BAR_H,
           paddingBottom: 'env(safe-area-inset-bottom)',
@@ -345,10 +314,10 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
           background: T.glass,
           borderTop: `1px solid ${T.borderRow}`,
         }}>
-          {dealing
+          {dealing || voting
             ? null
             : <ActionBar view={view} wsStatus={wsStatus} onAction={onAction} onExitAfterBust={onExitAfterBust} onBack={onBack} seq={lastSeq} actionResultVersion={actionResultVersion} />}
-        </div>
+        </div>}
       </div>
     </MotionConfig>
   )

@@ -1,26 +1,25 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { api } from '../src/lib/api.js'
+import { api, type ChainConfig } from '../src/lib/api.js'
 import { MOCK_ME } from '../src/lib/fixtures.js'
 import { Lobby } from '../src/screens/Lobby.js'
 import { useStore } from '../src/store/index.js'
 import type { SngInfo } from '../src/types.js'
 
 vi.mock('../src/lib/api.js', () => ({
-  api: { me: vi.fn(), sngs: vi.fn(), register: vi.fn() },
+  api: { config: vi.fn(), me: vi.fn(), sngs: vi.fn(), register: vi.fn(), createSng: vi.fn() },
 }))
 
 const free: SngInfo = {
   id: 'free', buyIn: '0', fee: '0', maxPlayers: 4, registeredCount: 1, status: 'open',
 }
-const paid: SngInfo = {
-  ...free, id: 'paid', buyIn: '1000000', fee: '50000', maxPlayers: 6,
-}
+const paid: SngInfo = { ...free, id: 'paid', buyIn: '1000000', maxPlayers: 6 }
+const config = (walletEscrowEnabled?: boolean) => ({ walletEscrowEnabled }) as ChainConfig
 
 beforeEach(() => {
-  const player = { ...MOCK_ME, availableBalanceUatom: '2000000' }
-  useStore.setState({ token: 'session', me: player })
-  vi.mocked(api.me).mockResolvedValue(player)
+  useStore.setState({ token: 'session', me: MOCK_ME })
+  vi.mocked(api.me).mockResolvedValue(MOCK_ME)
+  vi.mocked(api.config).mockResolvedValue(config())
 })
 
 afterEach(() => {
@@ -29,39 +28,68 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
-it('filters both lobby lists by stakes and registers for the displayed table', async () => {
-  vi.mocked(api.sngs).mockResolvedValue([
-    free,
-    paid,
-    { ...paid, id: 'tournament', buyIn: '0', startsAt: '2027-01-01T14:00:00Z' },
-  ])
-  vi.mocked(api.register).mockResolvedValue({})
+it('filters by stakes and keeps paid tables closed until the server opens them', async () => {
+  vi.mocked(api.sngs).mockResolvedValue([free, paid])
   render(<Lobby />)
 
-  const filters = within(await screen.findByRole('group', { name: 'Filter by stakes' }))
-  expect(filters.getByRole('button', { name: 'All stakes' })).toHaveAttribute('aria-pressed', 'true')
-  expect(screen.getAllByRole('button', { name: 'Register' })).toHaveLength(2)
+  // The whole row is the control: the table row itself joins.
+  expect(await screen.findByRole('button', { name: /Free.*Join/ })).toBeEnabled()
+  expect(screen.getByRole('button', { name: /Not open yet/ })).toBeDisabled()
 
-  fireEvent.click(filters.getByRole('button', { name: 'Free' }))
-  expect(screen.getByText('4-max Sit & Go')).toBeVisible()
-  expect(screen.queryByText('6-max Sit & Go')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /^Stakes: All/ }))
+  expect(screen.queryByRole('button', { name: /Not open yet/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /^Stakes: Free/ }))
+  expect(screen.queryByRole('button', { name: /Free.*Join/ })).toBeNull()
 
-  fireEvent.click(screen.getByRole('tab', { name: /Tournaments/ }))
-  expect(screen.getByText('No tournaments match this filter.')).toBeVisible()
-  expect(screen.queryByText('No upcoming tournaments')).toBeNull()
-
-  fireEvent.click(filters.getByRole('button', { name: 'ATOM' }))
-  expect(screen.getByRole('button', { name: 'Register' })).toBeVisible()
-  fireEvent.click(screen.getByRole('tab', { name: /Games/ }))
-  expect(screen.getByText('6-max Sit & Go')).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: 'Register' }))
-
-  await waitFor(() => expect(useStore.getState().screen).toBe('waiting'))
-  expect(api.register).toHaveBeenCalledWith('session', 'paid')
-  expect(useStore.getState().sngId).toBe('paid')
+  fireEvent.click(screen.getByRole('button', { name: /New table/ }))
+  expect(screen.getByText('Paid tables are not open yet')).toBeInTheDocument()
+  expect(screen.queryByLabelText(/Buy-in in/)).toBeNull()
 })
 
-it('shows retry after a failed load and refreshes tables after a failed registration', async () => {
+it('asks for the Keplr confirmation once when paid tables are open', async () => {
+  vi.mocked(api.config).mockResolvedValue(config(true))
+  vi.mocked(api.sngs).mockResolvedValue([paid])
+  vi.mocked(api.register).mockReturnValue(new Promise(() => {}))
+  render(<Lobby />)
+
+  await waitFor(() => expect(screen.getByRole('button', { name: /Join/ })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: /Join/ }))
+
+  // No popup: the row itself waits for Keplr, and the rest of the menu is locked.
+  expect(screen.getByText('Confirm in Keplr')).toBeVisible()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.queryByRole('button', { name: /Join/ })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Chess' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: /New table/ })).toBeDisabled()
+  expect(api.register).toHaveBeenCalledTimes(1)
+})
+
+it('creates a free table and opens its waiting room', async () => {
+  vi.mocked(api.sngs).mockResolvedValue([])
+  vi.mocked(api.createSng).mockResolvedValue({ ...free, id: 'mine' })
+  render(<Lobby />)
+
+  await screen.findByText('No open tables')
+  fireEvent.click(screen.getByRole('button', { name: /New table/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Create table' }))
+
+  await waitFor(() => expect(useStore.getState().screen).toBe('waiting'))
+  expect(api.createSng).toHaveBeenCalledWith('session', '0', true, 6)
+  expect(useStore.getState().sngId).toBe('mine')
+})
+
+it('sends a signed-out player to the sign-in screen instead of joining', async () => {
+  useStore.setState({ token: null, me: null })
+  vi.mocked(api.sngs).mockResolvedValue([free])
+  render(<Lobby />)
+
+  fireEvent.click(await screen.findByRole('button', { name: /Join/ }))
+
+  expect(useStore.getState().screen).toBe('connect')
+  expect(api.register).not.toHaveBeenCalled()
+})
+
+it('shows retry after a failed load and refreshes tables after a failed join', async () => {
   vi.mocked(api.sngs)
     .mockRejectedValueOnce(new Error('Offline'))
     .mockResolvedValueOnce([free])
@@ -70,8 +98,8 @@ it('shows retry after a failed load and refreshes tables after a failed registra
   render(<Lobby />)
 
   expect(screen.getByText('Loading lobby…')).toBeVisible()
-  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Register' }))
+  fireEvent.click(await screen.findByRole('button', { name: /Retry/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /Join/ }))
 
   expect(await screen.findByText('No open tables')).toBeVisible()
   expect(api.sngs).toHaveBeenCalledTimes(3)

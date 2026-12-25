@@ -1,10 +1,8 @@
 import { useEffect, useState, useCallback } from 'react'
-import { motion } from 'framer-motion'
 import { useStore } from '../store/index.js'
-import { T } from '../lib/tokens.js'
 import { ApiError } from '../lib/api.js'
 import { chessApi } from '../lib/chessApi.js'
-import { Button } from '../components/ui/kit.js'
+import { BackHeader, Hero, Row, Tile } from '../lounge/ui.js'
 
 export function ChessWaiting() {
   const setScreen = useStore((s) => s.setScreen)
@@ -70,57 +68,22 @@ export function ChessWaiting() {
   }, [token, chessMatchId, clearChess, setScreen])
 
   return (
-    <div style={{
-      height: '100%',
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 24,
-      background: `radial-gradient(ellipse 80% 50% at 50% 30%, rgba(22, 97, 77, 0.3) 0%, ${T.base} 65%)`,
-      padding: '24px 20px',
-    }}>
-      {/* Chess piece spinner */}
-      <motion.div
-        animate={{ rotate: 360 }}
-        transition={{ duration: 2.5, repeat: Infinity, ease: 'linear' }}
-        style={{ fontSize: 44, lineHeight: 1, color: T.textPurple }}
-        aria-hidden
-      >
-        ♟
-      </motion.div>
-
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, textAlign: 'center' }}>
-        <div style={{ fontFamily: T.syne, fontSize: 24, fontWeight: 800, color: T.textPrimary, letterSpacing: '-0.02em' }}>
-          Waiting for opponent
-        </div>
-        <div style={{ fontFamily: T.sans, fontSize: 14, color: T.textMuted }}>
-          Match ID: {chessMatchId?.slice(0, 8)}…
-        </div>
-        <div style={{ fontFamily: T.mono, fontSize: 13, color: T.textDim }}>
-          {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}
+    <div className="lg-page">
+      <BackHeader title="Chess table" onBack={() => setScreen('lobby')} />
+      <div className="lg-scroll">
+        <Hero />
+        <div className="lg-col">
+          <main className="lg-panel">
+            <div className="lg-empty">
+              <span className="lg-sr">Waiting for opponent</span>
+              <span className="lg-spinner" aria-hidden />
+              <div className="lg-clock">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</div>
+              {error && <p role="status" className="lg-error">{error}</p>}
+            </div>
+            <Row tone="danger" lead={<Tile icon="close" color="coral" />} title={cancelling ? 'Cancelling…' : 'Cancel match'} disabled={cancelling} onClick={handleCancel} />
+          </main>
         </div>
       </div>
-
-      <div style={{
-        padding: '14px 20px',
-        borderRadius: 14,
-        background: T.cardBg,
-        border: `1px solid ${T.border}`,
-        fontFamily: T.sans,
-        fontSize: 13,
-        color: T.textMuted,
-        textAlign: 'center',
-        maxWidth: 280,
-        lineHeight: 1.5,
-      }}>
-        Your match is listed in the chess lobby.
-      </div>
-
-      {error && <p role="status" style={{ color: T.textRed }}>{error}</p>}
-      <Button variant="secondary" disabled={cancelling} onClick={handleCancel} style={{ width: 'auto', minWidth: 160 }}>
-        {cancelling ? 'Cancelling…' : 'Cancel match'}
-      </Button>
     </div>
   )
 }

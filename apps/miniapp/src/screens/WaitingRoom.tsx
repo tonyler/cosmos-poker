@@ -1,13 +1,13 @@
 import { pokerSound } from '../lib/sound.js'
 import { useEffect, useState, useCallback, useRef } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
 import { useStore } from '../store/index.js'
 import { api } from '../lib/api.js'
 import { formatAtom, ordinal } from '../lib/atoms.js'
 import { computePayoutPreview } from '../lib/payouts.js'
-import { Atom, Button, Screen, card } from '../components/ui/kit.js'
+import { BackHeader, Hero, PayingRow, Row, Tile } from '../lounge/ui.js'
+import { useWalletEscrow } from '../lounge/useWalletEscrow.js'
 import type { SngInfo } from '../types.js'
-import { T } from '../lib/tokens.js'
+import { getCoinDenom } from '../lib/network.js'
 function title(sng: SngInfo | null): string {
   if (!sng) return ''
   if (sng.status === 'needs_review') return 'Paused for review'
@@ -19,45 +19,18 @@ function title(sng: SngInfo | null): string {
   return sng.myRegistered ? 'Waiting for players' : 'Sit & Go'
 }
 
-function Row({ label, mono = false, children }: { label: string; mono?: boolean; children: React.ReactNode }) {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, fontFamily: T.sans, fontSize: 14 }}>
-      <span style={{ color: T.textMuted, fontWeight: 500 }}>{label}</span>
-      <span style={{
-        color: T.textPrimary,
-        fontFamily: mono ? T.mono : T.sans,
-        fontVariantNumeric: mono ? 'tabular-nums' : undefined,
-        fontWeight: 600,
-        textAlign: 'right',
-      }}>
-        {children}
-      </span>
-    </div>
-  )
-}
-
-function ExactAtom({ uatom, size = 15, free = true }: { uatom: string; size?: number; free?: boolean }) {
-  if (free && BigInt(uatom) === 0n) return <Atom uatom={uatom} size={size} free />
-  return (
-    <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 5 }}>
-      <Atom uatom={uatom} size={size} free={false} />
-      <span style={{ fontFamily: T.mono, fontSize: Math.max(11, size - 3), fontWeight: 500, color: T.textMuted }}>
-        ATOM
-      </span>
-    </span>
-  )
-}
-
 export function WaitingRoom() {
   const token = useStore((s) => s.token)!
   const sngId = useStore((s) => s.sngId)!
   const setScreen = useStore((s) => s.setScreen)
   const showToast = useStore((s) => s.showToast)
-  const reduce = useReducedMotion()
+  const paidOpen = useWalletEscrow()
 
   const [sng, setSng] = useState<SngInfo | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [busy, setBusy] = useState(false)
+  const paying = useStore((s) => s.paying)
+  const actingRef = useRef(false)
   const requestVersionRef = useRef(0)
 
   const fetchSng = useCallback(async () => {
@@ -93,6 +66,8 @@ export function WaitingRoom() {
   const back = () => setScreen('lobby')
 
   const act = async (fn: () => Promise<unknown>, fallback: string, then?: () => void) => {
+    if (actingRef.current) return
+    actingRef.current = true
     setBusy(true)
     try {
       await fn()
@@ -101,18 +76,23 @@ export function WaitingRoom() {
     } catch (err) {
       showToast(err instanceof Error && err.message ? err.message : fallback)
     } finally {
+      actingRef.current = false
       setBusy(false)
+      useStore.setState({ paying: false })
     }
   }
 
-  const join = () => act(() => api.register(token, sngId), 'Couldn’t join')
-  const leave = () => act(() => api.unregister(token, sngId), 'Couldn’t leave', back)
+  const join = () => {
+    useStore.setState({ paying: required > 0n })
+    void act(() => api.register(token, sngId), 'Couldn’t join')
+  }
+  const leave = () => void act(() => api.unregister(token, sngId), 'Couldn’t leave', back)
 
   const open = sng?.status === 'open'
   const buyInUatom = sng ? BigInt(sng.buyIn) : 0n
   const feeUatom = sng ? BigInt(sng.fee) : 0n
   const required = buyInUatom + feeUatom
-  const hasFunds = required === 0n  // paid tables require deposit-to-join from Lobby
+  const canPay = required === 0n || paidOpen
   const full = sng ? sng.registeredCount >= sng.maxPlayers : false
   const myPrize = sng?.myPayoutUatom && BigInt(sng.myPayoutUatom) > 0n ? sng.myPayoutUatom : null
 
@@ -125,121 +105,52 @@ export function WaitingRoom() {
   const payoutLines = previewPool > 0n ? computePayoutPreview(previewPool, entrantCountForSplit) : []
 
   let primary: React.ReactNode = null
-  if (open && !sng.myRegistered && !full) {
-    primary = (
-      <Button disabled={busy || !hasFunds} onClick={join}>
-        {hasFunds ? 'Join' : 'Deposit required'}
-      </Button>
-    )
+  if (paying) {
+    primary = <PayingRow />
+  } else if (open && !sng.myRegistered && !full) {
+    primary = <Row tone="main" lead={<Tile icon={canPay ? 'spade' : 'lock'} />} title={canPay ? 'Join' : 'Not open yet'} disabled={busy || !canPay} onClick={join} />
   } else if (open && sng.myRegistered) {
-    primary = <Button variant="secondary" disabled={busy} onClick={leave}>Leave</Button>
+    primary = <Row tone="danger" lead={<Tile icon="close" color="coral" />} title="Leave" disabled={busy} onClick={leave} />
   }
 
-  return (
-    <Screen onBack={back} title={title(sng)}>
-      {!sng && loadError && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-start' }}>
-          <span role="status" style={{ color: T.textMuted, fontFamily: T.sans, fontSize: 14 }}>
-            Couldn't load game info.
-          </span>
-          <Button variant="secondary" onClick={() => void fetchSng()} style={{ width: 'auto' }}>Retry</Button>
-        </div>
-      )}
-      {!sng && !loadError && (
-        <span role="status" style={{ color: T.textMuted, fontFamily: T.sans, fontSize: 14 }}>Loading…</span>
-      )}
-      {sng && (
-        <div className="waiting-details">
-          {/* Prize pool hero card for paid games (exact, unanimated ATOM) */}
-          {previewPool > 0n && (
-            <div style={{
-              ...card,
-              background: `radial-gradient(ellipse 90% 120% at 50% 0%, rgba(245, 158, 11, 0.16) 0%, ${T.cardBg} 72%)`,
-              borderColor: T.borderBrass,
-              gap: 10,
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontFamily: T.sans, fontSize: 12, fontWeight: 700, color: T.textAmber, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                  Prize pool
-                </span>
-                <ExactAtom uatom={String(previewPool)} size={20} free={false} />
-              </div>
+  const coin = (uatom: string) => BigInt(uatom) === 0n ? 'Free' : `${formatAtom(uatom)} ${getCoinDenom()}`
 
-              {payoutLines.length > 0 && (
-                <div style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6,
-                  paddingTop: 8,
-                  borderTop: `1px solid ${T.borderRow}`,
-                }}>
+  return (
+    <fieldset className="lg-page lg-lock" disabled={paying}>
+      <BackHeader title={title(sng)} onBack={back} />
+      <div className="lg-scroll">
+        <Hero />
+        <div className="lg-col">
+          <main className="lg-panel">
+            {!sng && loadError && (
+              <Row lead={<Tile icon="refresh" color="coral" />} title={<span role="status">Couldn't load</span>} end="Retry" onClick={() => void fetchSng()} />
+            )}
+            {!sng && !loadError && <p role="status" className="lg-status">Loading…</p>}
+            {sng && (
+              <>
+                <span className="lg-seats lg-seats--big" role="img" aria-label={`${sng.registeredCount} of ${sng.maxPlayers} seats taken`}>
+                  {Array.from({ length: sng.maxPlayers }, (_, i) => <i key={i} data-taken={i < sng.registeredCount || undefined} />)}
+                </span>
+                <dl className="lg-details">
+                  <div><dt>Buy-in</dt><dd>{coin(sng.buyIn)}</dd></div>
+                  {feeUatom > 0n && <div><dt>Fee</dt><dd>{coin(sng.fee)}</dd></div>}
+                  {previewPool > 0n && <div><dt>Prize pool</dt><dd>{coin(String(previewPool))}</dd></div>}
                   {payoutLines.map((line) => (
-                    <div
-                      key={line.place}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        fontSize: 13,
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{
-                          fontFamily: T.mono,
-                          fontVariantNumeric: 'tabular-nums',
-                          fontWeight: 600,
-                          color: line.place === 1 ? T.textAmberBright : T.textSecondary,
-                          minWidth: 28,
-                        }}>
-                          {ordinal(line.place)}
-                        </span>
-                        <span style={{ fontFamily: T.mono, fontVariantNumeric: 'tabular-nums', fontSize: 12, color: T.textMuted }}>
-                          {line.pct}%
-                        </span>
-                      </div>
-                      <span style={{
-                        fontFamily: T.mono,
-                        fontVariantNumeric: 'tabular-nums',
-                        fontWeight: 600,
-                        color: T.textPrimary,
-                      }}>
-                        {formatAtom(line.amountUatom)} ATOM
-                      </span>
+                    <div key={line.place}>
+                      <dt>{ordinal(line.place)} place · {line.pct}%</dt>
+                      <dd>{coin(line.amountUatom)}</dd>
                     </div>
                   ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Game details + live fill progress */}
-          <div style={card}>
-            {myPrize && <Row label="Your payout"><ExactAtom uatom={myPrize} size={15} free={false} /></Row>}
-            <Row label="Buy-in"><ExactAtom uatom={sng.buyIn} size={15} /></Row>
-            {feeUatom > 0n && <Row label="Fee"><ExactAtom uatom={sng.fee} size={14} free={false} /></Row>}
-            {sng.status === 'needs_review' && <Row label="Game ID" mono>{sng.id.slice(0, 12)}</Row>}
-            <Row label="Players" mono>{`${sng.registeredCount} / ${sng.maxPlayers}`}</Row>
-            {open && (
-              <>
-                <div style={{ height: 6, borderRadius: 99, overflow: 'hidden', background: T.rowBg }}>
-                  <motion.div
-                    initial={reduce ? false : { width: 0 }}
-                    animate={{ width: `${Math.min(100, (sng.registeredCount / Math.max(1, sng.maxPlayers)) * 100)}%` }}
-                    transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 260, damping: 28 }}
-                    style={{ height: '100%', borderRadius: 99, background: `linear-gradient(90deg, ${T.purple}, ${T.amber})` }}
-                  />
-                </div>
-                {sng.myRegistered && sng.registeredCount < sng.maxPlayers && (
-                  <div style={{ fontFamily: T.sans, fontSize: 12, color: T.textMuted, textAlign: 'center', paddingTop: 2 }}>
-                    Game starts automatically when all seats fill.
-                  </div>
-                )}
+                  {myPrize && <div><dt>Your payout</dt><dd>{coin(myPrize)}</dd></div>}
+                  {sng.status === 'needs_review' && <div><dt>Game ID</dt><dd>{sng.id.slice(0, 12)}</dd></div>}
+                </dl>
               </>
             )}
-          </div>
+            {sng?.status === 'starting' && <p role="status" className="lg-status">Shuffling…</p>}
+            {primary}
+          </main>
         </div>
-      )}
-      {primary && <div className="menu-action">{primary}</div>}
-    </Screen>
+      </div>
+    </fieldset>
   )
 }

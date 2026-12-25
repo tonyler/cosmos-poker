@@ -9,6 +9,7 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "paths": {
+      "@poker/ledger": ["../ledger/src/index.ts"],
       "@poker/chess": ["../chess/src/index.ts"]
     }
   },

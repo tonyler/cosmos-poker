@@ -76,6 +76,10 @@ export interface TableState {
 
   currentBet: number
   minRaise: number
+  /** Highest bet level established by a full bet/raise on this street (used to detect partial all-in raises). */
+  fullBetLevel?: number
+  /** Players who have already acted since the last full bet/raise on this street (cannot re-raise a partial all-in). */
+  actedOnFullBet?: string[]
   actingQueue: string[]  // ordered userIds yet to act this betting round
 
   events: GameEvent[]

@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
+import { walletTotals } from '@poker/chain'
 import { ChessMatchError, resolvePausedMatch } from '@poker/chess-match'
 import * as sng from '@poker/sng'
 
@@ -28,6 +29,19 @@ export const adminRoutes: FastifyPluginAsync<{ pool: Pool; adminToken?: string }
       if (!authorized(request)) return reply.status(401).send({ error: 'Wrong admin token' })
     })
 
+    api.get('/api/admin/wallet', { config }, async () => {
+      const [totals, cursor, review, legacy, joins, feeAlerts] = await Promise.all([
+        walletTotals(pool),
+        pool.query('SELECT chain_id,denom,height::text,healthy_at FROM wallet_cursor'),
+        pool.query("SELECT hash,payment_id::text FROM wallet_attempts WHERE status='review'"),
+        pool.query('SELECT * FROM legacy_escrow_review'),
+        pool.query('SELECT * FROM legacy_join_review'),
+        pool.query("SELECT id::text,reason,detail,created_at FROM alerts WHERE reason IN ('wallet_fee_low','wallet_fee_reserve_low','wallet_worker_paused') AND resolved_at IS NULL ORDER BY created_at DESC"),
+      ])
+      return { totals: Object.fromEntries(Object.entries(totals).map(([k,v]) => [k,String(v)])),
+        cursor: cursor.rows[0] ?? null, review: review.rows, legacy: legacy.rows, legacyJoins: joins.rows, feeAlerts: feeAlerts.rows }
+    })
+
     api.get('/api/admin/overview', { config }, async () => {
       const [alerts, games, books, actions, chess] = await Promise.all([
         pool.query(`SELECT id::text, reason, detail, created_at FROM alerts WHERE resolved_at IS NULL ORDER BY created_at DESC LIMIT 100`),
@@ -38,8 +52,8 @@ export const adminRoutes: FastifyPluginAsync<{ pool: Pool; adminToken?: string }
         pool.query<{ total: string; in_play: string; players: string; house: string }>(
           `SELECT COALESCE(SUM(l.amount_uatom), 0)::text AS total,
                   ((SELECT COALESCE(SUM(prize_pool_uatom), 0) FROM sngs
-                    WHERE parent_id IS NULL AND status IN ('starting', 'running', 'needs_review'))
-                   + (SELECT COALESCE(SUM(prize_pool_uatom), 0) FROM chess_matches WHERE status = 'running'))::text AS in_play,
+                    WHERE parent_id IS NULL AND wallet_creator IS NULL AND escrow_contract IS NULL AND status IN ('starting', 'running', 'needs_review'))
+                   + (SELECT COALESCE(SUM(prize_pool_uatom), 0) FROM chess_matches WHERE NOT wallet_escrow AND escrow_contract IS NULL AND status = 'running'))::text AS in_play,
                   COALESCE(SUM(l.amount_uatom) FILTER (WHERE u.telegram_id IS DISTINCT FROM 0), 0)::text AS players,
                   COALESCE(SUM(l.amount_uatom) FILTER (WHERE u.telegram_id = 0), 0)::text AS house
            FROM ledger_entries l JOIN users u ON u.id = l.user_id`,

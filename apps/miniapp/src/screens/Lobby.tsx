@@ -1,383 +1,34 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { useState, useEffect } from 'react'
 import { useStore } from '../store/index.js'
 import { api } from '../lib/api.js'
-import { formatAtom } from '../lib/atoms.js'
-import { Atom, Button, Field, Segmented, card } from '../components/ui/kit.js'
-import { TableCreateForm } from '../components/lobby/TableCreateForm.js'
-import { lobbyContentStyle } from '../components/lobby/LobbyNavigation.js'
-import { ChessLobby } from '../components/chess/ChessLobby.js'
 import { keplr, signInWithKeplr } from '../lib/keplr.js'
-import type { SngInfo, JoinRequestResponse } from '../types.js'
-import { T } from '../lib/tokens.js'
-
-type LobbyGame = 'poker' | 'chess'
-
-// ponytail: shared fade for lobby sub-panels
-const fade = {
-  initial: { opacity: 0 },
-  animate: { opacity: 1 },
-  exit: { opacity: 0 },
-  transition: { duration: 0.18, ease: 'easeOut' },
-}
-
-const SEATS = [4, 5, 6].map((n) => ({ value: n, label: String(n) }))
-type Stakes = 'all' | 'free' | 'atom'
-const STAKES: { value: Stakes; label: string }[] = [
-  { value: 'all', label: 'All stakes' },
-  { value: 'free', label: 'Free' },
-  { value: 'atom', label: 'ATOM' },
-]
-const entryCost = (sng: SngInfo) => BigInt(sng.buyIn) + BigInt(sng.fee)
-
-/** Minimalist fanned Ace-King card mark in brushed brass & ivory for the empty lounge card. */
-function CardsEmblem() {
-  return (
-    <svg width="58" height="46" viewBox="0 0 58 46" fill="none" aria-hidden style={{ display: 'block' }}>
-      <g transform="rotate(-11 22 28)">
-        <rect x="7" y="6" width="24" height="33" rx="4.5" fill="rgba(255,255,255,0.05)" stroke="rgba(245,158,11,0.34)" strokeWidth="1.2" />
-        <text x="12" y="17" fill="#fcd34d" fontSize="9" fontWeight="700" fontFamily="DM Mono, monospace">A</text>
-        <path d="M19 22c-2.6 2.8-4.2 4.3-4.2 5.8a2.3 2.3 0 0 0 3.7 1.8c-.2 1-.6 1.7-1.2 2.2h3.4c-.6-.5-1-1.2-1.2-2.2a2.3 2.3 0 0 0 3.7-1.8c0-1.5-1.6-3-4.2-5.8Z" fill="#fcd34d" opacity="0.88" />
-      </g>
-      <g transform="rotate(9 36 28)">
-        <rect x="26" y="6" width="24" height="33" rx="4.5" fill="#251d4c" stroke="rgba(240,200,32,0.50)" strokeWidth="1.2" />
-        <text x="31" y="17" fill="#ffffff" fontSize="9" fontWeight="700" fontFamily="JetBrains Mono, monospace">K</text>
-        <path d="M38 22.5 42 27l-4 4.5-4-4.5 4-4.5Z" fill="#a78bfa" opacity="0.92" />
-      </g>
-    </svg>
-  )
-}
-
-// ── Deposit-to-join modal ─────────────────────────────────────────────────────
-
-function CopyButton({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false)
-  const copy = async () => {
-    await navigator.clipboard.writeText(value).catch(() => {})
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }
-  return (
-    <Button variant="secondary" onClick={copy}
-      style={{ flex: '0 0 auto', width: 'auto', minWidth: 72, minHeight: 40, fontSize: 12, color: copied ? T.textGreen : T.textPrimary }}>
-      {copied ? 'Copied!' : 'Copy'}
-    </Button>
-  )
-}
-
-function CopyRow({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
-  return (
-    <div style={{ ...card, padding: 12, gap: 6, ...(highlight ? { background: T.bgAmber, borderColor: T.borderAmber } : {}) }}>
-      <div style={{ fontFamily: T.sans, fontSize: 11, fontWeight: 700, color: highlight ? T.textAmberBright : T.textMuted }}>{label}</div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <div style={{ flex: 1, fontFamily: T.mono, fontSize: highlight ? 20 : 13, color: T.textPrimary, wordBreak: 'break-all', userSelect: 'text' }}>
-          {value}
-        </div>
-        <CopyButton value={value} />
-      </div>
-    </div>
-  )
-}
-
-interface JoinModalProps {
-  sngId: string
-  joinReq: JoinRequestResponse
-  token: string
-  onRegistered: () => void
-  onCancel: () => void
-}
-
-function JoinModal({ sngId, joinReq, token, onRegistered, onCancel }: JoinModalProps) {
-  const [status, setStatus] = useState<'pending' | 'confirmed' | 'expired'>('pending')
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
-
-  useEffect(() => {
-    intervalRef.current = setInterval(async () => {
-      try {
-        const res = await api.joinStatus(token, sngId, joinReq.joinCode)
-        setStatus(res.status)
-        if (res.status === 'confirmed') {
-          clearInterval(intervalRef.current!)
-          setTimeout(onRegistered, 800)
-        }
-        if (res.status === 'expired') clearInterval(intervalRef.current!)
-      } catch { /* network blip, retry next tick */ }
-    }, 3000)
-    return () => clearInterval(intervalRef.current!)
-  }, [token, sngId, joinReq.joinCode, onRegistered])
-
-  const cancel = async () => {
-    clearInterval(intervalRef.current!)
-    await api.cancelJoin(token, sngId, joinReq.joinCode).catch(() => {})
-    onCancel()
-  }
-
-  return (
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 100,
-      background: 'rgba(0,0,0,0.75)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: 20,
-    }}>
-      <div style={{ ...card, maxWidth: 380, width: '100%', gap: 14, padding: 20 }}>
-        <div style={{ fontFamily: T.syne, fontSize: 18, fontWeight: 700, color: T.textPrimary }}>
-          Deposit to Join
-        </div>
-        <p style={{ fontFamily: T.sans, fontSize: 13, color: T.textMuted, margin: 0 }}>
-          Send exactly <strong style={{ color: T.textAmberBright }}>{formatAtom(joinReq.amountUatom)} ATOM</strong> to
-          the address below, with the memo shown. Payouts go back to the same address automatically.
-        </p>
-
-        <CopyRow label="Amount (uatom — exact)" value={joinReq.amountUatom} />
-        <CopyRow label="Deposit address" value={joinReq.depositAddress} />
-        <CopyRow label="Memo (required)" value={joinReq.memo} highlight />
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0' }}>
-          {status === 'pending' && (
-            <>
-              <span style={{
-                display: 'inline-block', width: 10, height: 10, borderRadius: '50%',
-                background: T.textAmber, animation: 'pulse 1.5s infinite',
-              }} />
-              <span style={{ fontFamily: T.sans, fontSize: 13, color: T.textMuted }}>
-                Waiting for deposit…
-              </span>
-            </>
-          )}
-          {status === 'confirmed' && (
-            <span style={{ fontFamily: T.sans, fontSize: 13, fontWeight: 700, color: T.textGreen }}>
-              Deposit confirmed! Joining…
-            </span>
-          )}
-          {status === 'expired' && (
-            <span style={{ fontFamily: T.sans, fontSize: 13, color: T.textMuted }}>
-              Request expired. Please try again.
-            </span>
-          )}
-        </div>
-
-        <Button variant="secondary" onClick={cancel} style={{ marginTop: 4 }}>
-          Cancel
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-// ── Lobby components ──────────────────────────────────────────────────────────
-
-/** Compact right-aligned action for single-row lobby tiles. */
-function RowAction({ sng, loading, onRegister, onOpen, signedIn }: {
-  sng: SngInfo; loading: boolean; onRegister: (id: string) => void; onOpen: (id: string) => void; signedIn: boolean
-}) {
-  if (!signedIn && sng.status === 'open' && sng.registeredCount < sng.maxPlayers) {
-    return (
-      <Button onClick={() => onRegister(sng.id)} style={{ width: 'auto', minWidth: 96, padding: '0 18px' }}>
-        Join
-      </Button>
-    )
-  }
-  if (sng.myRegistered) {
-    return (
-      <Button
-        variant="secondary"
-        onClick={() => onOpen(sng.id)}
-        style={{ width: 'auto', minWidth: 108, color: T.textPurple, borderColor: T.borderStrong }}
-      >
-        Registered ›
-      </Button>
-    )
-  }
-  if (sng.status === 'starting') {
-    return (
-      <span style={{ fontFamily: T.sans, fontSize: 13, fontWeight: 700, color: T.textAmber, paddingRight: 4 }}>
-        Starting…
-      </span>
-    )
-  }
-  if (sng.status !== 'open' || sng.registeredCount >= sng.maxPlayers) return null
-  return (
-    <Button
-      disabled={loading}
-      onClick={() => onRegister(sng.id)}
-      style={{ width: 'auto', minWidth: 96, padding: '0 18px' }}
-    >
-      Join
-    </Button>
-  )
-}
-
-function Price({ sng }: { sng: SngInfo }) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-      <Atom uatom={sng.buyIn} size={17} free={entryCost(sng) === 0n} />
-      {BigInt(sng.fee) > 0n && (
-        <span style={{ fontFamily: T.mono, fontVariantNumeric: 'tabular-nums', fontSize: 11, color: T.textDim }}>
-          +{formatAtom(sng.fee)}
-        </span>
-      )}
-    </div>
-  )
-}
-
-function SeatBadge({ filled, max, free }: { filled: number; max: number; free: boolean }) {
-  const pct = Math.min(100, Math.round((filled / Math.max(1, max)) * 100))
-  return (
-    <span style={{
-      display: 'inline-flex', alignItems: 'center', gap: 6,
-      fontFamily: T.mono, fontVariantNumeric: 'tabular-nums', fontSize: 11, fontWeight: 600,
-      color: T.textSecondary, background: T.rowBg, border: `1px solid ${T.borderRow}`,
-      borderRadius: 8, padding: '3px 8px',
-    }}>
-      <span>{filled}/{max}</span>
-      <span aria-hidden style={{ width: 24, height: 4, borderRadius: 999, background: 'rgba(255,255,255,0.09)', overflow: 'hidden', display: 'inline-block' }}>
-        <span style={{ display: 'block', height: '100%', width: `${pct}%`, borderRadius: 999, background: free ? T.textGreen : T.textAmber }} />
-      </span>
-    </span>
-  )
-}
-
-function TableCard({ sng, onCancel, isAdmin, ...entry }: Parameters<typeof RowAction>[0] & { onCancel: (id: string) => void; isAdmin: boolean }) {
-  const isFree = entryCost(sng) === 0n
-  return (
-    <div
-      className={`lobby-card ${isFree ? 'lobby-card-free' : ''}`}
-      style={{
-        ...card,
-        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-        padding: '13px 13px 13px 16px', gap: 10, position: 'relative', overflow: 'hidden',
-        background: isFree
-          ? `linear-gradient(135deg, rgba(16, 185, 129, 0.07) 0%, ${T.cardBg} 42%)`
-          : `linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0%, ${T.cardBg} 42%)`,
-        borderColor: isFree ? 'rgba(52, 211, 153, 0.16)' : 'rgba(245, 158, 11, 0.18)',
-      }}
-    >
-      <div aria-hidden style={{
-        position: 'absolute', left: 0, top: 10, bottom: 10, width: 3,
-        borderRadius: '0 3px 3px 0',
-        background: isFree ? T.textGreen : T.textAmber,
-        boxShadow: isFree ? '0 0 10px rgba(52,211,153,0.45)' : '0 0 10px rgba(245,158,11,0.45)',
-      }} />
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 7, minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <Price sng={sng} />
-          {sng.botsEnabled && (
-            <span style={{
-              fontFamily: T.sans, fontSize: 10, fontWeight: 700, letterSpacing: '0.03em',
-              textTransform: 'uppercase', color: T.textGreen, background: T.bgGreen,
-              border: '1px solid rgba(52,211,153,0.24)', borderRadius: 6, padding: '2px 6px',
-            }}>Bots</span>
-          )}
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <SeatBadge filled={sng.registeredCount} max={sng.maxPlayers} free={isFree} />
-          <span style={{ fontFamily: T.sans, fontSize: 12, color: T.textMuted }}>
-            {sng.maxPlayers}-max Sit &amp; Go
-          </span>
-        </div>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-        {isAdmin && sng.status === 'open' && (
-          <Button variant="danger" disabled={entry.loading} onClick={() => onCancel(sng.id)} style={{ width: 44, padding: 0 }}>
-            ✕
-          </Button>
-        )}
-        <RowAction sng={sng} {...entry} />
-      </div>
-    </div>
-  )
-}
-
-function Empty({ title, subtitle, actionLabel, onAction }: { title: string; subtitle: string; actionLabel: string; onAction: () => void }) {
-  return (
-    <div style={{
-      ...card, marginTop: 12, padding: '32px 20px', alignItems: 'center', textAlign: 'center', gap: 12,
-      background: `radial-gradient(ellipse at 50% 0%, rgba(22, 97, 77, 0.22) 0%, ${T.cardBg} 70%)`,
-      borderColor: 'rgba(245, 158, 11, 0.16)',
-    }}>
-      <CardsEmblem />
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <div style={{ fontFamily: T.syne, fontSize: 17, fontWeight: 700, color: T.textPrimary, letterSpacing: '-0.01em' }}>{title}</div>
-        <div style={{ fontFamily: T.sans, fontSize: 13, color: T.textMuted, maxWidth: 260, lineHeight: 1.45 }}>{subtitle}</div>
-      </div>
-      <Button onClick={onAction} style={{ width: 'auto', minWidth: 164, marginTop: 4, padding: '0 22px' }}>{actionLabel}</Button>
-    </div>
-  )
-}
-
-function CreateTable({ loading, onCreate }: { loading: boolean; onCreate: (buyInAtom: string, addBots: boolean, maxPlayers: number) => void }) {
-  const [buyIn, setBuyIn] = useState('0')
-  const [bots, setBots] = useState(true)
-  const [players, setPlayers] = useState(6)
-  return (
-    <TableCreateForm
-      buyIn={buyIn} setBuyIn={setBuyIn}
-      bot={{ label: 'Add bots', checked: bots, onChange: setBots }}
-      loading={loading}
-      onCreate={(amount, addBots) => onCreate(amount, addBots, players)}
-    >
-      <Field label="Players">
-        <Segmented options={SEATS} value={players} onChange={setPlayers} mono />
-      </Field>
-    </TableCreateForm>
-  )
-}
-
-// ── Main Lobby ────────────────────────────────────────────────────────────────
+import { gameById, GAMES } from '../games/registry.js'
+import { Hero, Row, Tile } from '../lounge/ui.js'
+import { useWalletEscrow } from '../lounge/useWalletEscrow.js'
 
 export function Lobby() {
   const token = useStore((s) => s.token)
   const me = useStore((s) => s.me)
   const setMe = useStore((s) => s.setMe)
+  const setToken = useStore((s) => s.setToken)
   const setScreen = useStore((s) => s.setScreen)
-  const tab = useStore((s) => s.lobbyTab)
-  const setTab = useStore((s) => s.setLobbyTab)
   const showToast = useStore((s) => s.showToast)
+  const showMoneyInfo = useStore((s) => s.showDisclaimer)
   const lobbyGame = useStore(s => s.lobbyGame)
   const setLobbyGame = useStore(s => s.setLobbyGame)
-
-  const setToken = useStore((s) => s.setToken)
-  const [sngs, setSngs] = useState<SngInfo[] | null>(null)
-  const [listFailed, setListFailed] = useState(false)
-  const [loading, setLoading] = useState(false)
+  const paying = useStore((s) => s.paying)
+  const paidOpen = useWalletEscrow()
   const [connecting, setConnecting] = useState(false)
-  const [stakes, setStakes] = useState<Stakes>('all')
-  const [joinModal, setJoinModal] = useState<{ sngId: string; req: JoinRequestResponse } | null>(null)
-  const requestVersionRef = useRef(0)
-
-  const refresh = useCallback(async () => {
-    const requestVersion = ++requestVersionRef.current
-    if (token) api.me(token).then((m) => { if (requestVersion === requestVersionRef.current) setMe(m) }).catch(() => {})
-    try {
-      const data = await api.sngs(token)
-      if (requestVersion === requestVersionRef.current) {
-        setSngs(data)
-        setListFailed(false)
-      }
-    } catch {
-      if (requestVersion === requestVersionRef.current) setListFailed(true)
-    }
-  }, [token, setMe])
+  const game = gameById(lobbyGame)
 
   useEffect(() => {
-    void refresh()
-    const id = setInterval(refresh, 3000)
-    return () => {
-      clearInterval(id)
-      requestVersionRef.current += 1
-    }
-  }, [refresh])
-
-  const run = async (fn: () => Promise<void>, fallback: string) => {
-    setLoading(true)
-    try {
-      await fn()
-    } catch (err) {
-      showToast(err instanceof Error && err.message ? err.message : fallback)
-    } finally {
-      setLoading(false)
-    }
-  }
+    if (!token) return
+    let active = true
+    const load = () => { api.me(token).then((m) => { if (active) setMe(m) }).catch(() => {}) }
+    load()
+    const id = setInterval(load, 3000)
+    return () => { active = false; clearInterval(id) }
+  }, [token, setMe])
 
   const connectWallet = async () => {
     if (connecting) return
@@ -397,259 +48,56 @@ export function Lobby() {
       setConnecting(false)
     }
   }
-  const requireAuth = () => { if (!token) { void connectWallet(); return false }; return true }
-  const open = (sngId: string) => setScreen('waiting', { sngId })
-
-  const register = (sngId: string) => {
-    if (!requireAuth()) return
-    run(async () => {
-      try {
-        const result = await api.register(token!, sngId)
-        if ('pending' in result && result.pending) {
-          // Paid table: show deposit modal
-          setJoinModal({ sngId, req: result as JoinRequestResponse })
-        } else {
-          await refresh()
-          open(sngId)
-        }
-      } catch (error) {
-        void refresh()
-        throw error
-      }
-    }, 'Registration failed')
-  }
-
-  const cancel = (sngId: string) => {
-    if (!requireAuth()) return
-    run(async () => { await api.cancelSng(token!, sngId); await refresh() }, "Couldn't cancel")
-  }
-
-  const createTable = (buyInAtom: string, addBots: boolean, maxPlayers: number) => {
-    if (!requireAuth()) return
-    run(async () => {
-      const result = await api.createSng(token!, buyInAtom, addBots, maxPlayers)
-      if (result.joinRequest) {
-        // Paid table: show deposit modal for the creator too
-        setJoinModal({ sngId: result.id, req: result.joinRequest })
-      } else {
-        open(result.id)
-      }
-    }, "Couldn't create table")
-  }
-
-  const tables = sngs ?? []
-  const filteredTables = stakes === 'all' ? tables : tables.filter((sng) =>
-    (entryCost(sng) === 0n) === (stakes === 'free'),
-  )
-
-  const openCreate = () => { setTab('create') }
+  const shortWallet = me?.walletAddress
+    ? `${me.walletAddress.slice(0, 8)}…${me.walletAddress.slice(-4)}`
+    : ''
   const profileLabel = me?.displayName ?? me?.username ?? me?.firstName ?? ''
-  const profileInitials = profileLabel.replace(/^cosmos1/i, '').slice(0, 2).toUpperCase()
+  const profileDisplayName = profileLabel || shortWallet || 'Profile'
+  const profileInitials = (profileLabel || me?.walletAddress || '').replace(/^cosmos1/i, '').slice(0, 2).toUpperCase()
 
   return (
-    <div style={{
-      height: '100%', display: 'flex', flexDirection: 'column',
-      background: 'transparent',
-      overflow: 'hidden',
-    }}>
-      {/* Top bar */}
-      <div className="lobby-measure" style={{
-        paddingTop: 'max(16px, env(safe-area-inset-top))',
-        paddingInline: 'clamp(12px, calc(18vw - 48px), 18px)',
-        paddingBottom: 14,
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexShrink: 0,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <img src="logo.png" alt="MEOW" style={{ width: 42, height: 42, borderRadius: 10, flexShrink: 0 }} />
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
-            <span className="lobby-brand-atom" style={{ fontFamily: T.syne, fontWeight: 800, fontSize: 22, color: T.textAmberBright, letterSpacing: '-0.01em', lineHeight: 1 }}>MEOW</span>
-            <span style={{ fontFamily: T.sans, fontSize: 10, fontWeight: 600, color: T.textMuted, letterSpacing: '0.03em', lineHeight: 1.2 }}>Massively Entertaining On-chain Wagers</span>
-          </div>
+    // A disabled fieldset locks every row while a payment is being confirmed.
+    <fieldset className="lg-page lg-lock" disabled={paying}>
+      <header className="lg-head">
+        <div className="lg-brand">
+          <img src="logo.png" alt="MEOW" />
+          <span aria-hidden>MEOW</span>
         </div>
-        {!me && (
-          <button
-            disabled={connecting}
-            onClick={() => void connectWallet()}
-            style={{
-              height: 38, padding: '0 18px', borderRadius: 12, border: 'none',
-              borderBottom: `3px solid ${T.purpleEdge}`,
-              background: `linear-gradient(180deg, #f5d030 0%, ${T.purple} 100%)`,
-              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.44), 0 4px 20px rgba(0,0,0,0.45)`,
-              color: '#1a0800', fontFamily: T.sans, fontSize: 13, fontWeight: 700, cursor: 'pointer',
-              WebkitTapHighlightColor: 'transparent', flexShrink: 0,
-              opacity: connecting ? 0.7 : 1,
-            }}
-          >
-            {connecting ? 'Connecting…' : 'Connect Wallet'}
-          </button>
-        )}
-        {me && (
-          <button
-            className="tactile-btn"
-            aria-label="Settings"
-            onClick={() => setScreen('settings')}
-            style={{
-              width: 44, height: 44, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
-              background: me.customPhoto
-                ? 'transparent'
-                : 'linear-gradient(145deg, rgba(31, 61, 35, 0.92) 0%, rgba(15, 31, 16, 0.96) 100%)',
-              border: `1px solid ${me.displayName || me.customPhoto ? T.borderBrass : T.border}`,
-              boxShadow: `inset 0 1px 0 ${T.highlightEdge}`, borderRadius: 12, overflow: 'hidden',
-              cursor: 'pointer', WebkitTapHighlightColor: 'transparent',
-            }}
-          >
-            {me.customPhoto ? (
-              <img src={me.customPhoto} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-            ) : profileInitials ? (
-              <span style={{ fontFamily: T.sans, fontSize: 13, fontWeight: 700, color: T.textAmberBright, letterSpacing: '0.02em' }}>
-                {profileInitials}
-              </span>
-            ) : (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: T.textMuted }}>
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-              </svg>
-            )}
-          </button>
-        )}
-      </div>
 
-      {/* Game switcher: Poker | Chess */}
-      <div className="lobby-measure" style={{
-        display: 'flex', gap: 0, paddingInline: 16, paddingBottom: 10,
-        borderBottom: `1px solid ${T.borderRow}`, flexShrink: 0,
-        position: 'relative',
-      }}>
-        {(['poker', 'chess'] as LobbyGame[]).map((game) => {
-          const on = lobbyGame === game
-          return (
-            <button
-              key={game} aria-pressed={on} onClick={() => setLobbyGame(game)}
-              style={{
-                flex: 1, minHeight: 36, borderRadius: 0, border: 'none',
-                borderBottom: '2px solid transparent',
-                background: 'transparent', color: on ? T.textPurple : T.textMuted,
-                fontFamily: T.sans, fontSize: 14, fontWeight: 700, letterSpacing: '0.03em',
-                textTransform: 'uppercase', cursor: 'pointer', WebkitTapHighlightColor: 'transparent',
-                transition: 'color 0.2s',
-                position: 'relative',
-              }}
-            >
-              {game}
+        <nav className="lg-tabs" aria-label="Game">
+          {GAMES.map(({ id, label }) => (
+            <button key={id} type="button" aria-pressed={game.id === id} onClick={() => setLobbyGame(id)}>
+              {label}
             </button>
-          )
-        })}
-        {/* Animated underline indicator */}
-        <motion.div
-          layout
-          style={{
-            position: 'absolute', bottom: -1, height: 2,
-            width: '50%', borderRadius: 1,
-            background: T.textPurple,
-            left: lobbyGame === 'poker' ? '0%' : '50%',
-          }}
-          transition={{ type: 'spring', stiffness: 500, damping: 35 }}
-        />
+          ))}
+        </nav>
+      </header>
+
+      <div className="lg-scroll">
+        <Hero title={game.title} />
+
+        <div className="lg-col">
+          <main className="lg-panel">
+            {!me && (
+              <Row
+                tone="main" lead={<Tile icon="wallet" />} title={connecting ? 'Connecting…' : 'Connect wallet'}
+                disabled={connecting} onClick={() => void connectWallet()}
+              />
+            )}
+            <game.Lobby paidOpen={paidOpen} />
+          </main>
+
+          <nav className="lg-panel" aria-label="Menu">
+            {me && (
+              <Row
+                lead={<span className="lg-avatar">{me.customPhoto ? <img src={me.customPhoto} alt="" /> : profileInitials || 'ME'}</span>}
+                title={profileDisplayName} label={`Profile: ${profileDisplayName}`} onClick={() => setScreen('settings')}
+              />
+            )}
+            <Row lead={<Tile icon="help" />} title="How money works" onClick={showMoneyInfo} />
+          </nav>
+        </div>
       </div>
-
-      <AnimatePresence mode="wait">
-        {lobbyGame === 'chess' && (
-          <motion.div key="chess" {...fade} style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-            <ChessLobby />
-          </motion.div>
-        )}
-
-        {lobbyGame === 'poker' && (
-          <motion.div key="poker" {...fade} style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-            <div className="lobby-measure" style={lobbyContentStyle}>
-              {/* Inline toolbar: filter + new button */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                {tab !== 'create' && tables.length > 0 ? (
-                  <div style={{ flex: 1, maxWidth: 280 }}>
-                    <Segmented label="Filter by stakes" options={STAKES} value={stakes} onChange={setStakes} />
-                  </div>
-                ) : <div style={{ flex: 1 }} />}
-                <button
-                  className="tactile-btn"
-                  onClick={() => (tab === 'create' ? setTab('games') : openCreate())}
-                  style={{
-                    minHeight: 38, padding: '0 14px', borderRadius: 10, flexShrink: 0,
-                    border: tab === 'create' ? `1px solid ${T.borderStrong}` : `1px solid ${T.borderBrass}`,
-                    borderBottom: tab === 'create' ? `1px solid ${T.borderStrong}` : `3px solid ${T.amberEdge}`,
-                    background: tab === 'create'
-                      ? T.bgPurple
-                      : `linear-gradient(180deg, rgba(245, 158, 11, 0.22) 0%, rgba(245, 158, 11, 0.11) 100%)`,
-                    boxShadow: `inset 0 1px 0 ${T.highlightEdge}`,
-                    color: tab === 'create' ? T.textPrimary : T.textAmberBright,
-                    fontFamily: T.sans, fontSize: 13, fontWeight: 700,
-                    cursor: 'pointer', WebkitTapHighlightColor: 'transparent',
-                  }}
-                >
-                  {tab === 'create' ? '← Back' : '+ New'}
-                </button>
-              </div>
-
-              <AnimatePresence mode="wait">
-                {tab !== 'create' && (
-                  <motion.div key="list" {...fade} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    {listFailed && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <span role="status" style={{ color: T.textMuted }}>Couldn't load the latest lobby.</span>
-                        <Button variant="secondary" onClick={() => void refresh()} style={{ width: 'auto' }}>Retry</Button>
-                      </div>
-                    )}
-                    {sngs === null && !listFailed && (
-                      <span role="status" style={{ color: T.textMuted }}>Loading lobby…</span>
-                    )}
-                    {sngs !== null && !listFailed && tables.length === 0 && (
-                      <Empty
-                        title="No open tables"
-                        subtitle="Open a free table with bots or deal a Sit & Go for ATOM stakes."
-                        actionLabel="Create a table"
-                        onAction={openCreate}
-                      />
-                    )}
-                    {tables.length > 0 && filteredTables.length === 0 && (
-                      <span role="status" style={{ color: T.textMuted }}>No tables match this filter.</span>
-                    )}
-                    {filteredTables.length > 0 && (
-                      <div className="lobby-games">
-                        {filteredTables.map((sng) => (
-                          <TableCard
-                            key={sng.id} sng={sng}
-                            loading={loading}
-                            onRegister={register}
-                            onOpen={open}
-                            signedIn={Boolean(me)}
-                            onCancel={cancel}
-                            isAdmin={me?.isAdmin ?? false}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </motion.div>
-                )}
-
-                {tab === 'create' && (
-                  <motion.div key="create" {...fade} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    <CreateTable loading={loading} onCreate={createTable} />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {joinModal && token && (
-        <JoinModal
-          sngId={joinModal.sngId}
-          joinReq={joinModal.req}
-          token={token}
-          onRegistered={() => { setJoinModal(null); open(joinModal.sngId) }}
-          onCancel={() => setJoinModal(null)}
-        />
-      )}
-    </div>
+    </fieldset>
   )
 }

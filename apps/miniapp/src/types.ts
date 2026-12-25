@@ -138,7 +138,7 @@ export interface GameHistoryItem {
   payoutUatom: string | null
 }
 
-export type Screen = 'lobby' | 'connect' | 'waiting' | 'table' | 'result' | 'history' | 'settings' | 'hand-history' | 'chess-waiting' | 'chess' | 'chess-result'
+export type Screen = 'lobby' | 'connect' | 'waiting' | 'table' | 'result' | 'history' | 'settings' | 'hand-history' | 'chess-waiting' | 'chess' | 'chess-result' | `game:${string}`
 
 export interface HandHistoryEvent {
   seq: number

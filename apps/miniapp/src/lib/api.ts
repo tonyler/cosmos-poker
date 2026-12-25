@@ -1,6 +1,6 @@
-import type { MeResponse, SngInfo, JoinRequestResponse, GameHistoryItem, HandHistoryResponse } from '../types.js'
-
-const BASE = import.meta.env.VITE_API_BASE ?? ''
+import type { MeResponse, SngInfo, GameHistoryItem, HandHistoryResponse } from '../types.js'
+import type { WalletTicket } from './keplr.js'
+import { getApiBase } from './network.js'
 
 export class ApiError extends Error {
   constructor(message: string, public readonly status: number, public readonly code?: string) {
@@ -23,7 +23,7 @@ export async function req<T>(path: string, opts: RequestInit & { token?: string 
   if (token) headers['Authorization'] = `Bearer ${token}`
   let res: Response
   try {
-    res = await fetch(`${BASE}${path}`, { ...fetchOpts, headers })
+    res = await fetch(`${getApiBase()}${path}`, { ...fetchOpts, headers })
   } catch {
     throw new ApiError('No internet connection. Check your network and try again.', 0)
   }
@@ -39,7 +39,12 @@ export interface ChainConfig {
   rpcUrl: string | null
   bech32Prefix: string
   denom: string
+  coinDenom: string
+  chainName: string
   depositAddress: string
+  walletEscrowEnabled?: boolean
+  walletEscrowAddress?: string
+  walletFeeGranter?: string
   withdrawalFeeUatom: number
 }
 
@@ -56,7 +61,7 @@ export const api = {
     req<{ token: string }>('/api/session/wallet', { method: 'POST', body: JSON.stringify({ address, pubKey, signature }) }),
 
   signOut: (token: string) =>
-    fetch(`${BASE}/api/session`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }).then(() => undefined),
+    fetch(`${getApiBase()}/api/session`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }).then(() => undefined),
 
   me: (token: string) =>
     req<MeResponse>('/api/me', { token, cache: 'no-store' }),
@@ -64,24 +69,25 @@ export const api = {
   sngs: (token?: string | null) =>
     req<SngInfo[]>('/api/sngs', { token: token ?? undefined }),
 
-  createSng: (token: string, buyInAtom: string, addBots = false, maxPlayers?: number) =>
-    req<SngInfo & { joinRequest?: JoinRequestResponse }>('/api/sngs', { method: 'POST', token, body: JSON.stringify({ buyInAtom, addBots, maxPlayers }) }),
+  createSng: async (token: string, buyInAtom: string, addBots = false, maxPlayers?: number): Promise<SngInfo> => {
+    const game = await req<SngInfo & { ticket?: WalletTicket }>('/api/sngs',
+      { method: 'POST', token, body: JSON.stringify({ buyInAtom, addBots, maxPlayers }) })
+    if (!game.ticket) return game
+    await fundTicket(token,game.id,game.ticket,atomicBuyIn(buyInAtom))
+    return api.sng(token,game.id)
+  },
 
   sng: (token: string, id: string) =>
     req<SngInfo>('/api/sngs/' + id, { token }),
 
-  /** For free tables: returns { started }. For paid tables: returns JoinRequestResponse. */
-  register: (token: string, id: string) =>
-    req<{ started?: boolean } | JoinRequestResponse>(`/api/sngs/${id}/register`, { method: 'POST', token, body: '{}' }),
-
-  /** Poll until status = 'confirmed'. */
-  joinStatus: (token: string, sngId: string, code: string) =>
-    req<{ status: 'pending' | 'confirmed' | 'expired'; registered?: boolean; started?: boolean }>(
-      `/api/sngs/${sngId}/join/${code}`, { token },
-    ),
-
-  cancelJoin: (token: string, sngId: string, code: string) =>
-    req<{ ok: boolean }>(`/api/sngs/${sngId}/join/${code}`, { method: 'DELETE', token }),
+  register: async (token: string, id: string): Promise<{ started?: boolean }> => {
+    const res = await req<{ started?: boolean; ticket?: WalletTicket }>(`/api/sngs/${id}/register`,
+      { method: 'POST', token, body: '{}' })
+    if (!res.ticket) return res
+    const game = await api.sng(token,id)
+    await fundTicket(token,id,res.ticket,BigInt(game.buyIn))
+    return { started: (await api.sng(token,id)).status === 'running' }
+  },
 
   unregister: (token: string, id: string) =>
     req<{ ok: boolean }>(`/api/sngs/${id}/register`, { method: 'DELETE', token }),
@@ -101,4 +107,79 @@ export const api = {
 
   handHistory: (token: string, id: string) =>
     req<HandHistoryResponse>(`/api/sngs/${id}/hand-history`, { token }),
+
+}
+
+export function atomicBuyIn(value: string) {
+  if (!/^\d+(?:\.\d{1,6})?$/.test(value)) throw new Error('Invalid buy-in')
+  const [whole, fraction=''] = value.split('.')
+  return BigInt(whole)*1000000n + BigInt(fraction.padEnd(6,'0'))
+}
+
+export async function fundTicket(
+  token: string,
+  id: string,
+  ticket: WalletTicket,
+  amount: bigint,
+  opts: { grantPollMs?: number; grantPollTries?: number } = {},
+) {
+  const path = '/api/wallet/' + encodeURIComponent(ticket.memo)
+  // Wait for the isolated sponsor worker to confirm the player's short-lived x/feegrant
+  // before opening Keplr so the user never signs a tx that would fail fee sponsorship.
+  if (ticket.feegrantStatus && ticket.feegrantStatus !== 'active') {
+    if (ticket.feegrantStatus === 'failed' || ticket.feegrantStatus === 'expired') {
+      await req(path, { method: 'DELETE', token }).catch(() => {})
+      throw new Error('Sponsored gas grant unavailable. Please try again.')
+    }
+    const pollMs = opts.grantPollMs ?? 1500
+    const pollTries = opts.grantPollTries ?? 30
+    let grantReady = false
+    for (let i = 0; i < pollTries; i++) {
+      const state = await req<{
+        status: string
+        id: string
+        feegrantStatus?: string | null
+        feegrantError?: string | null
+      }>(path, { token, cache: 'no-store' }).catch(() => null)
+      if (state && state.id !== id) throw new Error('Unexpected game. Do not send again.')
+      if (state?.status && state.status !== 'pending') {
+        await req(path, { method: 'DELETE', token }).catch(() => {})
+        throw new Error('Ticket is no longer pending. Please try again.')
+      }
+      if (state?.feegrantStatus === 'active') {
+        grantReady = true
+        break
+      }
+      if (state?.feegrantStatus === 'failed' || state?.feegrantStatus === 'expired') {
+        await req(path, { method: 'DELETE', token }).catch(() => {})
+        throw new Error(state.feegrantError || 'Sponsored gas grant unavailable. Please try again.')
+      }
+      await new Promise((resolve) => setTimeout(resolve, pollMs))
+    }
+    if (!grantReady) {
+      await req(path, { method: 'DELETE', token }).catch(() => {})
+      throw new Error('Sponsored gas approval timed out. Please try again.')
+    }
+  }
+  let signed = false
+  try {
+    const { sponsoredBuyIn } = await import('./keplr.js')
+    await sponsoredBuyIn(await api.config(),ticket,amount,() => { signed = true })
+  } catch (e) {
+    if (!signed) {
+      await req(path,{ method:'DELETE',token }).catch(() => {})
+      throw e
+    }
+    // A broadcast error after signing is ambiguous. Check the original memo only.
+  }
+  for (let i=0; i<45; i++) {
+    const state = await req<{ status: string; id: string }>(path,{ token,cache:'no-store' }).catch(() => null)
+    if (state && state.id !== id) throw new Error('Unexpected game. Do not send again.')
+    if (state?.status === 'held' || state?.status === 'settled') return
+    if (state?.status === 'expired' || state?.status === 'refunded') {
+      throw new Error('Seat unavailable. Matching payments will be returned to your wallet.')
+    }
+    await new Promise(resolve => setTimeout(resolve,2000))
+  }
+  throw new Error('Confirmation pending. Check your games before retrying. Do not send again.')
 }

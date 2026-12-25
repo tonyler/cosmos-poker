@@ -1,145 +1,69 @@
 import type { ReactNode } from 'react'
-import { T } from '../../lib/tokens.js'
-import { Button, Field, card, inputStyle } from '../ui/kit.js'
+import { getCoinDenom } from '../../lib/network.js'
+import { PayingRow, PickRow, Row, Tile } from '../../lounge/ui.js'
+import { Icon } from '../../lounge/icons.js'
 
-const BUYIN_PRESETS = [
+const getBuyInPresets = () => [
   { value: '0', label: 'Free' },
   { value: '0.01', label: '0.01' },
   { value: '0.1', label: '0.1' },
-  { value: '1', label: '1 ATOM' },
+  { value: '1', label: '1' },
 ]
 const isZero = (atom: string) => /^0(?:\.0{1,6})?$/.test(atom.trim())
 
-function BuyInPresets({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function BuyInRows({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const trimmed = value.trim()
   return (
-    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
-      {BUYIN_PRESETS.map((p) => {
-        const active = trimmed === p.value || (p.value === '0' && isZero(trimmed))
-        return (
-          <button
-            key={p.value}
-            type="button"
-            className="tactile-btn"
-            onClick={() => onChange(p.value)}
-            style={{
-              minHeight: 32,
-              padding: '0 10px',
-              borderRadius: 8,
-              border: `1px solid ${active ? (p.value === '0' ? 'rgba(52,211,153,0.45)' : T.borderBrass) : T.border}`,
-              background: active ? (p.value === '0' ? T.bgGreen : T.bgAmber) : T.rowBg,
-              color: active ? (p.value === '0' ? T.textGreen : T.textAmberBright) : T.textMuted,
-              fontFamily: p.value === '0' ? T.sans : T.mono,
-              fontVariantNumeric: 'tabular-nums',
-              fontSize: 12,
-              fontWeight: 700,
-              cursor: 'pointer',
-              WebkitTapHighlightColor: 'transparent',
-            }}
-          >
-            {p.label}
-          </button>
-        )
-      })}
-    </div>
+    <>
+      <label className="lg-row lg-row--field">
+        <span className="lg-row-lead" aria-hidden><Tile icon="coin" color="coral" /></span>
+        <span className="lg-row-title">Buy-in</span>
+        <input
+          aria-label={`Buy-in in ${getCoinDenom()}`}
+          inputMode="decimal"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <small>{getCoinDenom()}</small>
+      </label>
+      <PickRow label="Preset" lead={<Tile icon="diamond" color="coral" />} options={getBuyInPresets()} value={isZero(trimmed) ? '0' : trimmed} onChange={onChange} />
+    </>
   )
 }
 
-function AtomInput({ value, onChange, ariaLabel }: { value: string; onChange: (v: string) => void; ariaLabel: string }) {
-  return (
-    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-      <input
-        aria-label={ariaLabel}
-        inputMode="decimal"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        style={{ ...inputStyle, paddingRight: 64 }}
-      />
-      <span style={{
-        position: 'absolute',
-        right: 12,
-        fontFamily: T.mono,
-        fontSize: 12,
-        fontWeight: 600,
-        color: T.textAmber,
-        pointerEvents: 'none',
-      }}>
-        ATOM
-      </span>
-    </div>
-  )
-}
-
-function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        minHeight: 44,
-        padding: '0 12px',
-        borderRadius: 12,
-        background: T.rowBg,
-        border: `1px solid ${T.border}`,
-        color: T.textSecondary,
-        fontFamily: T.sans,
-        fontSize: 14,
-        fontWeight: 600,
-        cursor: 'pointer',
-        WebkitTapHighlightColor: 'transparent',
-      }}
-    >
-      <span>{label}</span>
-      <span style={{
-        width: 42,
-        height: 24,
-        borderRadius: 999,
-        padding: 2,
-        background: checked ? T.purple : 'rgba(255,255,255,0.14)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: checked ? 'flex-end' : 'flex-start',
-        transition: 'background 0.15s ease',
-      }}>
-        <span style={{ width: 20, height: 20, borderRadius: '50%', background: T.textPrimary, boxShadow: '0 1px 4px rgba(0,0,0,0.4)' }} />
-      </span>
-    </button>
-  )
-}
-
-export function BuyInField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  return (
-    <Field label="Buy-in">
-      <AtomInput ariaLabel="Buy-in in ATOM" value={value} onChange={onChange} />
-      <BuyInPresets value={value} onChange={onChange} />
-    </Field>
-  )
-}
-
-export function TableCreateForm({ buyIn, setBuyIn, bot, loading, onCreate, children }: {
+export function TableCreateForm({ noun = 'table', paidOpen, buyIn, setBuyIn, bot, loading, paying, onCreate, children }: {
+  noun?: 'table' | 'match'
+  /** Custodial transfers are on: paid tables can be opened. */
+  paidOpen: boolean
   buyIn: string
   setBuyIn: (value: string) => void
   bot: { label: string; checked: boolean; onChange: (value: boolean) => void }
   loading: boolean
+  paying: boolean
   onCreate: (buyIn: string, addBot: boolean) => void
   children: ReactNode
 }) {
-  const free = isZero(buyIn)
+  const free = !paidOpen || isZero(buyIn)
   return (
-    <div style={{ ...card, borderColor: 'rgba(245, 158, 11, 0.16)' }}>
-      <div className="create-fields">
-        <BuyInField value={buyIn} onChange={setBuyIn} />
-        {children}
-      </div>
-      {free && <Toggle {...bot} />}
-      <div className="menu-action">
-        <Button disabled={loading} onClick={() => onCreate(buyIn.trim(), free && bot.checked)}>Create table</Button>
-      </div>
-    </div>
+    <>
+      {paidOpen
+        ? <BuyInRows value={buyIn} onChange={setBuyIn} />
+        : <Row
+            disabled lead={<Tile icon="coin" color="mint" />} title="Buy-in"
+            info={<span className="lg-chip">Free</span>}
+            end={<><Icon name="lock" size={18} /><span className="lg-sr">{`Paid ${noun === 'match' ? 'matches' : 'tables'} are not open yet`}</span></>}
+          />}
+      {children}
+      {free && (
+        <button type="button" className="lg-row lg-switch" role="switch" aria-checked={bot.checked} onClick={() => bot.onChange(!bot.checked)}>
+          <span className="lg-row-lead" aria-hidden><Tile icon="bot" /></span>
+          <span className="lg-row-title">{bot.label}</span>
+          <i aria-hidden />
+        </button>
+      )}
+      {paying
+        ? <PayingRow />
+        : <Row tone="main" lead={<Tile icon="check" color="sun" />} title={`Create ${noun}`} disabled={loading} onClick={() => onCreate(paidOpen ? buyIn.trim() : '0', free && bot.checked)} />}
+    </>
   )
 }

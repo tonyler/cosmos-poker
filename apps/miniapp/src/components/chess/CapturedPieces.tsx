@@ -1,14 +1,11 @@
 import { useMemo } from 'react'
 import { parseFen } from '../../lib/fen.js'
-import { T } from '../../lib/tokens.js'
+import './chess.css'
+import { Piece } from './Piece.js'
 import type { ChessClientView, ChessColor, ChessPieceType } from '../../types/chess.js'
 
 const PIECE_VALUES: Record<ChessPieceType, number> = {
   pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9, king: 0,
-}
-
-const PIECE_SYMBOLS: Record<ChessPieceType, string> = {
-  pawn: '♟', knight: '♞', bishop: '♝', rook: '♜', queen: '♛', king: '♚',
 }
 
 const STARTING_COUNTS: Record<ChessPieceType, number> = {
@@ -55,17 +52,11 @@ export function CapturedPieces({ view, side }: Props) {
   if (captured.length === 0 && advantage <= 0) return null
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-      {captured.map(({ type, count }) => (
-        <span key={type} style={{ fontFamily: T.mono, fontSize: 14, color: T.textMuted, letterSpacing: '-0.03em' }}>
-          {PIECE_SYMBOLS[type].repeat(count)}
-        </span>
-      ))}
-      {advantage > 0 && (
-        <span style={{ fontFamily: T.mono, fontSize: 12, fontWeight: 700, color: T.textAmber }}>
-          +{advantage}
-        </span>
-      )}
+    <div className="cb-taken">
+      {captured.flatMap(({ type, count }) => Array.from({ length: count }, (_, i) => (
+        <span key={type + i}><Piece type={type} color={side === 'white' ? 'black' : 'white'} /></span>
+      )))}
+      {advantage > 0 && <b>+{advantage}</b>}
     </div>
   )
 }

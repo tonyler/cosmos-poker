@@ -1,14 +1,18 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { type ComponentType, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useStore } from './store/index.js'
 import { api } from './lib/api.js'
+import { chessApi } from './lib/chessApi.js'
 import { resolveStartParam, takeLinkedGame } from './lib/startParam.js'
 import { Lobby } from './screens/Lobby.js'
-import { WaitingRoom } from './screens/WaitingRoom.js'
+import { gameById, GAMES } from './games/registry.js'
 import { Toast } from './components/ui/Toast.js'
 import { Connect } from './screens/Connect.js'
 import { ProfileSettings } from './screens/ProfileSettings.js'
 import { savedSession } from './lib/keplr.js'
+import { LoungeStage } from './lounge/LoungeStage.js'
+import { MoneyInfo } from './lounge/MoneyInfo.js'
+import { Row, Tile } from './lounge/ui.js'
 // Dev fixtures loaded dynamically so they're tree-shaken from production builds.
 // The promise resolves before first render because the IS_DEV useEffect awaits it.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -18,92 +22,39 @@ const fixturesReady = import.meta.env.DEV
   : Promise.resolve()
 import { pokerSound } from './lib/sound.js'
 import { T } from './lib/tokens.js'
+import type { GameModule } from './games/types.js'
 
-// ponytail: lazy-loaded so table components, QR code, and animations don't bloat the initial bundle
+// ponytail: lazy-loaded so it stays out of the initial bundle
 const Wallet = lazy(() => import('./screens/Wallet.js').then(m => ({ default: m.Wallet })))
-const TableScreen = lazy(() => import('./screens/TableScreen.js').then(m => ({ default: m.TableScreen })))
-const Result = lazy(() => import('./screens/Result.js').then(m => ({ default: m.Result })))
-const HandHistory = lazy(() => import('./screens/HandHistory.js').then(m => ({ default: m.HandHistory })))
-// Chess screens — deferred because three.js is heavy (~500KB)
-const ChessWaiting = lazy(() => import('./screens/ChessWaiting.js').then(m => ({ default: m.ChessWaiting })))
-const ChessScreen = lazy(() => import('./screens/ChessScreen.js').then(m => ({ default: m.ChessScreen })))
-const ChessResult = lazy(() => import('./screens/ChessResult.js').then(m => ({ default: m.ChessResult })))
 
 const IS_DEV = import.meta.env.DEV
 const AUDIO_GESTURES = ['pointerup', 'touchend', 'click', 'keydown'] as const
-const DISCLAIMER_KEY = 'meow:disclaimer-ack'
-
-const GITHUB_URL = 'https://github.com/tonyler/cosmos-poker'
-const CONTRACT_URL = 'https://www.mintscan.io/cosmos/address/cosmos13uegnca7x98ca40qqq079yaq5acraas8q95hupnnutlmxzdxae6qct8yq0'
+// v2: the money terms changed to operator custody, so everyone sees them again.
+const DISCLAIMER_KEY = 'meow:disclaimer-ack:v2'
+// Screens before a game share the lounge and its 3D table.
+const GAME_LOUNGE = Object.assign({}, ...GAMES.map((game) => game.loungeScreens)) as GameModule['loungeScreens']
+const LOUNGE_SCREENS = new Set<string>(['connect', 'lobby', 'settings', ...Object.keys(GAME_LOUNGE)])
+const GAME_SCREENS = GAMES.flatMap((game) => Object.entries(game.screens) as [string, ComponentType][])
 
 function Disclaimer({ onAccept }: { onAccept: () => void }) {
-  const linkStyle = { color: T.textAmberBright, textDecoration: 'underline', textUnderlineOffset: 3 } as const
   return (
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 9999,
-      background: 'rgba(0,0,0,0.85)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: 20,
-    }}>
-      <div style={{
-        background: T.glass, border: `1px solid ${T.borderBrass}`, borderRadius: 20,
-        boxShadow: T.shadowModal, maxWidth: 380, width: '100%', padding: '28px 24px 24px',
-        display: 'flex', flexDirection: 'column', gap: 16,
-      }}>
-        <div style={{ fontFamily: T.syne, fontSize: 20, fontWeight: 800, color: T.textPrimary, textAlign: 'center' }}>
-          Welcome to MEOW
-        </div>
-        <div style={{ fontFamily: T.sans, fontSize: 13, color: T.textSecondary, lineHeight: 1.6 }}>
-          MEOW is a <strong style={{ color: T.textPrimary }}>free, non-profit, fully open-source</strong> project.
-          There are no fees, no commissions, and no operator revenue of any kind.
-        </div>
-        <div style={{ fontFamily: T.sans, fontSize: 13, color: T.textSecondary, lineHeight: 1.6 }}>
-          All funds are held and settled by an{' '}
-          <a href={CONTRACT_URL} target="_blank" rel="noopener noreferrer" style={linkStyle}>
-            on-chain CosmWasm smart contract
-          </a>{' '}
-          on the Cosmos Hub. No person or entity has custody of player funds at any point.
-        </div>
-        <div style={{ fontFamily: T.sans, fontSize: 13, color: T.textSecondary, lineHeight: 1.6 }}>
-          The entire source code is public on{' '}
-          <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" style={linkStyle}>
-            GitHub
-          </a>
-          . Anyone can audit, fork, and deploy it on any CosmWasm-compatible chain.
-        </div>
-        <div style={{
-          fontFamily: T.sans, fontSize: 12, color: T.textMuted, lineHeight: 1.5,
-          background: T.rowBg, border: `1px solid ${T.borderRow}`, borderRadius: 10, padding: '10px 12px',
-        }}>
-          This software is provided as-is, with no warranty. By using MEOW you acknowledge
-          that you interact with decentralized smart contracts at your own risk. This is not
-          a commercial platform and is not operated for profit.
-        </div>
-        <button
-          onClick={onAccept}
-          style={{
-            minHeight: 48, borderRadius: 14, border: 'none',
-            borderBottom: `3px solid ${T.amberEdge}`,
-            background: `linear-gradient(180deg, rgba(245, 158, 11, 0.32) 0%, rgba(245, 158, 11, 0.14) 100%)`,
-            boxShadow: `inset 0 1px 0 ${T.highlightEdge}`,
-            color: T.textAmberBright, fontFamily: T.sans, fontSize: 15, fontWeight: 700,
-            cursor: 'pointer', WebkitTapHighlightColor: 'transparent',
-          }}
-        >
-          Understood, don't show again
-        </button>
+    <div className="lg-overlay">
+      <div className="lg-dialog" role="dialog" aria-modal="true" aria-label="Welcome to MEOW">
+        <h2>Welcome to MEOW</h2>
+        <MoneyInfo />
+        <Row tone="main" lead={<Tile icon="check" />} title="Got it" onClick={onAccept} />
       </div>
     </div>
   )
 }
 
-// ponytail: minimal screen transition — crossfade + subtle vertical shift
+// Quick crossfade: the next screen is usable almost at once.
 const screenVariants = {
-  enter: { opacity: 0, y: 12 },
+  enter: { opacity: 0, y: 8 },
   center: { opacity: 1, y: 0 },
-  exit: { opacity: 0, y: -8 },
+  exit: { opacity: 0, transition: { duration: 0.07 } },
 }
-const screenTransition = { duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }
+const screenTransition = { duration: 0.16, ease: [0.22, 1, 0.36, 1] }
 
 export function App() {
   useEffect(() => {
@@ -122,6 +73,7 @@ export function App() {
   }, [])
 
   const screen = useStore((s) => s.screen)
+  const lobbyGame = useStore((s) => s.lobbyGame)
   const token = useStore((s) => s.token)
   const setToken = useStore((s) => s.setToken)
   const setMe = useStore((s) => s.setMe)
@@ -243,51 +195,57 @@ export function App() {
     }
   }, [ready, activeGameId, screen, setScreen])
 
+  // Leaving the chess waiting screen keeps the match open, so bring the player
+  // back the moment an opponent joins: their clock is already running.
+  const chessMatchId = useStore((s) => s.chessMatchId)
+  const awaitedChess = useRef<string | null>(null)
+  useEffect(() => {
+    if (screen === 'chess-waiting') awaitedChess.current = chessMatchId
+    if (screen === 'chess') awaitedChess.current = null
+    const id = awaitedChess.current
+    if (!token || !id || !['lobby', 'history', 'settings', 'waiting'].includes(screen)) return
+    let active = true
+    const timer = setInterval(() => {
+      void chessApi.match(token, id).then((match) => {
+        if (!active || match.status === 'open') return
+        awaitedChess.current = null
+        if (match.status !== 'running') return
+        pokerSound.play('ready', 'table')
+        useStore.getState().setChessMatch(id)
+        setScreen('chess')
+      }, () => {})
+    }, 3000)
+    return () => { active = false; clearInterval(timer) }
+  }, [screen, token, chessMatchId, setScreen])
+
   if (!ready) {
     return (
-      <div
-        style={{
-          height: '100%',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: 'transparent',
-          color: initError ? T.textRed : T.textDim,
-          fontFamily: T.sans,
-          fontSize: 13,
-          padding: 24,
-          textAlign: 'center',
-        }}
-      >
-        {initError ?? 'Loading...'}
+      <div className="lg" data-screen="connect" style={{ height: '100%' }}>
+        <div className="lg-splash" role="status">
+          <img src="logo.png" alt="" />
+          <span className={initError ? 'lg-error' : 'lg-status'}>{initError ?? 'Setting the table…'}</span>
+        </div>
       </div>
     )
   }
 
+  const lounge = LOUNGE_SCREENS.has(screen)
+  const view = screen === 'connect' ? 'home' : GAME_LOUNGE[screen] ?? gameById(lobbyGame).view
+
   return (
     <div
+      className={lounge ? 'lg' : undefined}
+      data-screen={screen}
       style={{
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
-        background: [
-          `radial-gradient(ellipse 100% 55% at 50% -5%, rgba(240, 200, 32, 0.18) 0%, transparent 60%)`,
-          `radial-gradient(ellipse 60% 40% at 10% 90%, rgba(140, 100, 255, 0.14) 0%, transparent 55%)`,
-          `radial-gradient(ellipse 60% 40% at 90% 80%, rgba(255, 112, 48, 0.09) 0%, transparent 55%)`,
-          `linear-gradient(180deg, ${T.base} 0%, ${T.roomVoid} 100%)`,
-        ].join(', '),
+        background: lounge ? undefined : T.base,
         overflow: 'hidden',
         position: 'relative',
       }}
     >
-      {/* Suit watermarks */}
-      <div aria-hidden style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden', zIndex: 0 }}>
-        <span style={{ position: 'absolute', top: '8%', left: '6%', fontSize: 96, opacity: 0.04, color: '#fff', lineHeight: 1 }}>♠</span>
-        <span style={{ position: 'absolute', bottom: '10%', right: '8%', fontSize: 112, opacity: 0.04, color: '#e11d48', lineHeight: 1 }}>♥</span>
-        <span style={{ position: 'absolute', top: '42%', right: '4%', fontSize: 72, opacity: 0.03, color: '#fff', lineHeight: 1 }}>♦</span>
-        <span style={{ position: 'absolute', bottom: '28%', left: '5%', fontSize: 64, opacity: 0.03, color: '#fff', lineHeight: 1 }}>♣</span>
-      </div>
-
+      {lounge && <LoungeStage view={view} />}
       {/* Dev panel */}
       {IS_DEV && (
         <div
@@ -299,6 +257,8 @@ export function App() {
             borderBottom: '1px solid rgba(143,166,142,0.3)',
             flexShrink: 0,
             flexWrap: 'wrap',
+            position: 'relative',
+            zIndex: 1,
           }}
         >
           <span
@@ -360,7 +320,7 @@ export function App() {
       )}
 
       {/* Screen content */}
-      <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
+      <div style={{ flex: 1, overflow: 'auto', position: 'relative', zIndex: 1 }}>
         <AnimatePresence mode="wait">
           <motion.div
             key={screen}
@@ -379,23 +339,18 @@ export function App() {
               }} />
             )}
             {screen === 'lobby' && <Lobby />}
-            {screen === 'waiting' && <WaitingRoom />}
             {screen === 'settings' && <ProfileSettings />}
-            <Suspense fallback={<div style={{ height: '100%', background: T.base }} />}>
+            <Suspense fallback={<div style={{ height: '100%', background: 'transparent' }} />}>
               {screen === 'history' && <Wallet />}
-              {screen === 'table' && <TableScreen />}
-              {screen === 'result' && <Result />}
-              {screen === 'hand-history' && <HandHistory />}
-              {screen === 'chess-waiting' && <ChessWaiting />}
-              {screen === 'chess' && <ChessScreen />}
-              {screen === 'chess-result' && <ChessResult />}
+              {GAME_SCREENS.map(([id, GameScreen]) => screen === id && <GameScreen key={id} />)}
             </Suspense>
           </motion.div>
         </AnimatePresence>
       </div>
 
       <Toast />
-      {disclaimerVisible && <Disclaimer onAccept={() => {
+      {/* Never over a game screen, which has dialogs of its own. */}
+      {disclaimerVisible && lounge && <Disclaimer onAccept={() => {
         try { localStorage.setItem(DISCLAIMER_KEY, '1') } catch {}
         hideDisclaimer()
       }} />}

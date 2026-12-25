@@ -70,7 +70,7 @@ describe('wallet sign-in (Keplr)', () => {
     const { token } = JSON.parse(res.payload)
 
     const me = JSON.parse((await app.inject({ method: 'GET', url: '/api/me', headers: { authorization: `Bearer ${token}` } })).payload)
-    expect(me).toMatchObject({ walletAddress: address, telegramId: null, balanceUatom: '0' })
+    expect(me).toMatchObject({ walletAddress: address, telegramId: null, activeGameId: null, activeChessMatchId: null })
 
     // Signing in again finds the same account.
     const again = JSON.parse((await post('/api/session/wallet/challenge', { address })).payload)

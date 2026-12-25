@@ -1,0 +1,577 @@
+import { beforeAll, afterAll, expect, it, vi } from 'vitest'
+import { createRequire } from 'node:module'
+import { readFileSync, readdirSync } from 'node:fs'
+import { toBech32 } from '@cosmjs/encoding'
+import type { Pool } from 'pg'
+import * as sng from '@poker/sng'
+import * as chess from '@poker/chess-match'
+import { balanced, inspectReceipt, walletTotals, walletPolicy, type TxData } from '@poker/chain'
+import { checkPot } from '@poker/ledger'
+import { paymentOutcome, recoverPayment, sendNextPayment } from '../../chain/src/wallet-payments.js'
+import { expireWalletGames, ingestWalletTx, issueTicket, walletReady } from '../src/wallet.js'
+import { walletTick } from '../src/wallet-worker.js'
+import { walletRoutes } from '../src/routes/wallet.js'
+import Fastify from 'fastify'
+import { sngRoutes } from '../src/routes/sng.js'
+import { chessRoutes } from '../src/routes/chess.js'
+
+const require = createRequire(import.meta.url)
+const types = createRequire(new URL('../../chain/package.json', import.meta.url))
+const { TxRaw, TxBody, AuthInfo } = types('cosmjs-types/cosmos/tx/v1beta1/tx.js')
+const { MsgSend } = types('cosmjs-types/cosmos/bank/v1beta1/tx.js')
+const { PGlite } = process.env.TEST_PG_URL ? { PGlite: null } : require(process.env.WALLET_MOCK_MODULE || '@electric-sql/pglite')
+const pgMod = process.env.TEST_PG_URL ? (await import('pg')).default : null
+const pgPool = pgMod ? new pgMod.Pool({ connectionString: process.env.TEST_PG_URL }) : null
+const db = pgPool
+  ? { exec: (sql: string) => pgPool.query(sql), close: () => pgPool.end() }
+  : new PGlite()
+const query = pgPool
+  ? async (sql: string, args: unknown[] = []) => {
+      const r = await pgPool.query(sql, args)
+      return { rows: r.rows, rowCount: r.rowCount ?? r.rows.length }
+    }
+  : async (sql: string, args: unknown[] = []) => {
+      const r = await db.query(sql, args)
+      return { rows: r.rows, rowCount: r.rows.length || r.affectedRows }
+    }
+const pool = (pgPool ?? { query, connect: async () => ({ query, release() {} }) }) as unknown as Pool
+const addr = (i: number) => toBech32('cosmos', new Uint8Array(20).fill(i))
+const net = {
+  CHAIN_ID: 'mock',
+  DENOM: 'uatom',
+  BECH32_PREFIX: 'cosmos',
+  DEPOSIT_ADDRESS: addr(10),
+  RPC_URL: 'https://mock.invalid',
+}
+const env = {
+  WALLET_ESCROW_ENABLED: 'true',
+  WALLET_ESCROW_ADDRESS: addr(11),
+  WALLET_FEE_GRANTER: addr(12),
+  WALLET_GAS_FEE: '2500',
+  WALLET_START_HEIGHT: '1',
+}
+const p = walletPolicy(env, net)!
+const ids: string[] = []
+let hashCounter = 0
+const hash = () => (++hashCounter).toString(16).padStart(64, '0').toUpperCase()
+const tx = (memo: string, i: number, amount = '101', denom = 'uatom'): TxData => ({
+  hash: hash(),
+  code: 0,
+  memo,
+  height: 98,
+  messages: [
+    {
+      typeUrl: '/cosmos.bank.v1beta1.MsgSend',
+      fromAddress: addr(i),
+      toAddress: p.address,
+      amount: [{ amount, denom }],
+    },
+  ],
+  transfers: [{ sender: addr(i), recipient: p.address, amount: amount + denom }],
+})
+const ticket = (game: 'poker' | 'chess', id: string, i: number) => issueTicket(pool, p, game, id, ids[i])
+const fund = async (game: 'poker' | 'chess', id: string, i: number) => {
+  const t = await ticket(game, id, i)
+  const receipt = tx(t.memo, i, t.amountUatom)
+  await ingestWalletTx(pool, p, receipt, 100)
+  await ingestWalletTx(pool, p, receipt, 100)
+  return receipt
+}
+const poker = async (n = 2) =>
+  (await sng.createSngWithBuyIn(pool, 101n, { walletCreator: ids[1], maxPlayers: n })).id
+const match = async () =>
+  (
+    await chess.createMatch(pool, ids[1], 101n, { initialTimeMs: 60000, incrementMs: 0 }, false, {
+      walletEscrow: true,
+    })
+  ).id
+const payouts = async (id: string) =>
+  (
+    await query(
+      `SELECT t.user_id,p.kind,p.amount::text FROM wallet_payments p
+  JOIN wallet_tickets t ON t.memo=p.ticket WHERE COALESCE(t.sng_id,t.chess_id)=$1 ORDER BY t.sender,p.id`,
+      [id],
+    )
+  ).rows
+const count = async (table: string) => (await query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n
+const rpc = {
+  getHeight: async () => 100,
+  getIncomingTxs: async () => [],
+  getBalanceAt: async () => 0n,
+  sponsorReady: async () => true,
+}
+const signer = {
+  fromAddress: p.address,
+  getAccountInfo: async () => ({ chainId: p.chainId, height: 100, sequence: 9, accountNumber: 1 }),
+  getTx: vi.fn(),
+  getSequenceAt: vi.fn(),
+  broadcastSync: vi.fn(),
+  buildTxBytes: vi.fn(),
+}
+function bytes(to: string, amount: bigint, sponsor = p.sponsor, sequence = 9n, timeoutHeight = 130n) {
+  const value = MsgSend.encode(
+    MsgSend.fromPartial({
+      fromAddress: p.address,
+      toAddress: to,
+      amount: [{ denom: p.denom, amount: String(amount) }],
+    }),
+  ).finish()
+  const bodyBytes = TxBody.encode(
+    TxBody.fromPartial({ timeoutHeight, messages: [{ typeUrl: '/cosmos.bank.v1beta1.MsgSend', value }] }),
+  ).finish()
+  const authInfoBytes = AuthInfo.encode(
+    AuthInfo.fromPartial({
+      signerInfos: [{ sequence }],
+      fee: {
+        amount: [{ denom: p.denom, amount: p.gasFee }],
+        granter: sponsor,
+        gasLimit: BigInt(p.gas),
+      },
+    }),
+  ).finish()
+  return TxRaw.encode(TxRaw.fromPartial({ bodyBytes, authInfoBytes, signatures: [new Uint8Array([0])] })).finish()
+}
+vi.mock('../src/plugins/auth.js', () => ({
+  authenticate: async (req: any) => {
+    req.user = { id: ids[1] }
+  },
+  optionalAuthenticate: async () => {},
+  authedRateLimitKey: () => 'mock',
+}))
+beforeAll(async () => {
+  if (pgPool) {
+    await pgPool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;')
+  }
+  const dir = new URL('../../../migrations/', import.meta.url)
+  for (const name of readdirSync(dir)
+    .filter((n) => n.endsWith('.sql'))
+    .sort())
+    await db.exec(readFileSync(new URL(name, dir), 'utf8'))
+  for (let i = 1; i <= 6; i++)
+    ids[i] = (
+      await query('INSERT INTO users(wallet_address,memo_code) VALUES ($1,$2) RETURNING id', [
+        addr(i),
+        'PLAYER' + i,
+      ])
+    ).rows[0].id
+  await walletTick(pool, p, rpc, signer)
+})
+afterAll(async () => {
+  await db.close()
+})
+
+it('defaults to closed, rejects fee wallets shared with principal, stale workers and configuration drift', async () => {
+  expect(walletPolicy({}, net)).toBeUndefined()
+  expect(walletPolicy({ ...env, WALLET_ESCROW_ENABLED: 'false' }, net)).toBeUndefined()
+  expect(() => walletPolicy({ ...env, WALLET_FEE_GRANTER: p.address }, net)).toThrow()
+  expect(() => walletPolicy({ ...env, WALLET_CONFIRMATIONS: '1' }, net)).toThrow()
+  expect(() => walletPolicy({ ...env, ESCROW_CONTRACT: 'old' }, net)).toThrow()
+  expect(await walletReady(pool, { ...p, chainId: 'other' })).toBe(false)
+  expect(await walletReady(pool, p)).toBe(true)
+  expect(await walletReady(pool, { ...p, gasFee: '1' })).toBe(false)
+  await expect(walletTick(pool, p, { ...rpc, sponsorReady: async () => false }, signer)).rejects.toThrow(
+    'fee grant',
+  )
+  expect(await walletReady(pool, p)).toBe(false)
+  await expect(walletTick(pool, p, { ...rpc, getBalanceAt: async () => 1n }, signer)).rejects.toThrow('differ')
+  expect(await walletReady(pool, p)).toBe(false)
+  await walletTick(pool, p, rpc, signer)
+})
+it('HTTP defaults block paid games while free poker and chess still work', async () => {
+  const app = Fastify()
+  await app.register(sngRoutes, { pool, depositAddress: addr(10) })
+  await app.register(chessRoutes, { pool })
+  const timeControl = { initialTimeMs: 60000, incrementMs: 0 }
+  try {
+    for (const url of ['/api/sngs', '/api/chess']) {
+      const post = (buyInAtom: string) => app.inject({ url, method: 'POST', payload: { buyInAtom, timeControl } })
+      expect((await post('0.01')).statusCode).toBe(503)
+      const res = await post('0')
+      expect(res.statusCode).toBe(201)
+      if (url === '/api/sngs') await sng.unregister(pool, res.json().id, ids[1])
+      else await chess.cancelMatch(pool, res.json().id, ids[1])
+    }
+  } finally {
+    await app.close()
+  }
+})
+it('rejects premature, failed, ambiguous or mismatched transfers', () => {
+  const r = tx('x', 1)
+  expect(inspectReceipt(r, p, 99)).toBeUndefined()
+  expect(inspectReceipt({ ...r, code: 5 }, p, 100)).toBeUndefined()
+  expect(inspectReceipt({ ...r, messages: [...r.messages, ...r.messages] }, p, 100)?.exact).toBe(false)
+  expect(inspectReceipt({ ...r, transfers: [] }, p, 100)?.exact).toBe(false)
+  expect(inspectReceipt({ ...r, messages: [{ ...r.messages[0], toAddress: addr(5) }] }, p, 100)?.exact).toBe(false)
+  expect(inspectReceipt(tx('x', 1, '101', 'other'), p, 100)?.exact).toBe(false)
+})
+it('funds a seat exactly once, quarantines wrong senders and pays all 404 units including rounding', async () => {
+  const id = await poker(4)
+  const other = await poker(2)
+  const t = await ticket('poker', id, 1)
+  await expect(ticket('poker', id, 1)).rejects.toThrow('awaiting')
+  await expect(ticket('poker', other, 1)).rejects.toThrow('awaiting')
+  await sng.cancelSng(pool, other, 'unused', true)
+  await expect(ticket('poker', id, 2)).rejects.toThrow('creator')
+  await ingestWalletTx(pool, p, tx(t.memo, 2), 100)
+  await ingestWalletTx(pool, p, tx(t.memo, 1, '101', 'other'), 100)
+  expect((await sng.getSng(pool, id))?.registrant_count).toBe(0)
+  const r = tx(t.memo, 1)
+  await ingestWalletTx(pool, p, r, 100)
+  await ingestWalletTx(pool, p, r, 100)
+  for (const i of [2, 3, 4]) await fund('poker', id, i)
+  await sng.assignSeats(pool, id)
+  const placements = [1, 2, 3, 4].map((i) => ({ userId: ids[i], place: i }))
+  await sng.recordResults(pool, id, placements)
+  await sng.recordResults(pool, id, placements)
+  await sng.cancelSng(pool, id, 'late cancellation', true)
+  expect((await payouts(id)).map((r: any) => r.amount).sort()).toEqual(['141', '263'])
+  expect(await count('ledger_entries')).toBe(0)
+})
+it('rolls back both funding and seat on a database failure and retries the same hash', async () => {
+  const id = await poker()
+  const t = await ticket('poker', id, 1)
+  const r = tx(t.memo, 1)
+  const before = await count('wallet_receipts')
+  await db.exec('ALTER TABLE sng_registrations ADD CONSTRAINT mock_failure CHECK (false) NOT VALID')
+  await expect(ingestWalletTx(pool, p, r, 100)).rejects.toThrow()
+  await db.exec('ALTER TABLE sng_registrations DROP CONSTRAINT mock_failure')
+  expect(await count('wallet_receipts')).toBe(before)
+  await ingestWalletTx(pool, p, r, 100)
+  await sng.unregister(pool, id, ids[1])
+  await ingestWalletTx(pool, p, { ...r, hash: hash() }, 100)
+  expect((await payouts(id)).map((r: any) => r.amount)).toEqual(['101', '101'])
+})
+it('returns actual underpayment and late transfers, without funding another seat', async () => {
+  const id = await poker()
+  const a = await ticket('poker', id, 1)
+  await ingestWalletTx(pool, p, tx(a.memo, 1, '99'), 100)
+  const b = await ticket('poker', id, 1)
+  await expect(query('UPDATE wallet_tickets SET sender=$2 WHERE memo=$1', [b.memo, addr(2)])).rejects.toThrow(
+    'Immutable',
+  )
+  await query("UPDATE wallet_tickets SET status='expired' WHERE memo=$1", [b.memo])
+  await expireWalletGames(pool)
+  await ingestWalletTx(pool, p, tx(b.memo, 1), 100)
+  expect((await payouts(id)).map((r: any) => r.amount)).toEqual(['99', '101'])
+  expect((await sng.getSng(pool, id))?.registrant_count).toBe(0)
+})
+it('protects the entire early-end pot, including an eliminated entrant', async () => {
+  const id = await poker(3)
+  for (const i of [1, 2, 3]) await fund('poker', id, i)
+  await sng.assignSeats(pool, id)
+  await sng.markEliminated(pool, id, ids[3], 3)
+  await sng.recordEarlyEnd(pool, id, [
+    { userId: ids[1], chips: 1 },
+    { userId: ids[2], chips: 3 },
+  ])
+  expect((await payouts(id)).map((r: any) => r.amount).sort()).toEqual(['228', '75'])
+  expect(() => checkPot(new Map([['a', 10n]]), new Map([['b', 10n]]), 10n)).toThrow()
+})
+it('requires both chess deposits, atomically pays draws and a winner, returns cancelled stakes', async () => {
+  for (const result of ['cancel', 'draw', 'white', 'paused']) {
+    const id = await match()
+    await expect(chess.joinMatch(pool, id, ids[2])).rejects.toThrow('Unfunded')
+    await fund('chess', id, 1)
+    if (result === 'cancel') {
+      const late = await ticket('chess', id, 2)
+      await chess.cancelMatch(pool, id, ids[1])
+      await ingestWalletTx(pool, p, tx(late.memo, 2), 100)
+    } else {
+      await fund('chess', id, 2)
+      const game = await chess.getMatch(pool, id)
+      expect(game?.status).toBe('running')
+      if (result === 'paused') {
+        await chess.failRoom(pool, id)
+        await chess.resolvePausedMatch(pool, id, 'refund')
+      } else {
+        const winner = result === 'white' ? game!.white_user_id : null
+        await chess.recordResult(pool, id, result as 'white' | 'draw', winner)
+        await chess.recordResult(pool, id, result as 'white' | 'draw', winner)
+      }
+    }
+    const rows = await payouts(id)
+    expect(rows.map((r: any) => r.amount)).toEqual(result === 'white' ? ['202'] : ['101', '101'])
+    expect(rows.every((r: any) => r.kind === (['cancel', 'paused'].includes(result) ? 'refund' : 'prize'))).toBe(
+      true,
+    )
+  }
+  expect(await count('ledger_entries')).toBe(0)
+})
+it('does not convert a pre-existing contract into a wallet game or mint refunds', async () => {
+  const { id } = await sng.createSngWithBuyIn(pool, 101n, { maxPlayers: 2 })
+  await query("UPDATE sngs SET escrow_contract='legacy' WHERE id=$1", [id])
+  await expect(ticket('poker', id, 1)).rejects.toThrow('legacy')
+  await expect(sng.cancelSng(pool, id, 'refund', true)).rejects.toThrow('Legacy')
+  expect(await count('legacy_escrow_review')).toBe(1)
+  expect(await payouts(id)).toEqual([])
+})
+it('serves a scoped ticket and a read-only player confirmation', async () => {
+  const app = Fastify()
+  await app.register(sngRoutes, { pool, wallet: p, depositAddress: net.DEPOSIT_ADDRESS })
+  await app.register(walletRoutes, { pool })
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/sngs',
+      payload: { buyInAtom: '0.000101', maxPlayers: 2 },
+    })
+    expect(response.statusCode).toBe(201)
+    const { id, ticket: t } = response.json()
+    expect(t).toMatchObject({ amountUatom: '101', sender: addr(1), sponsor: p.sponsor })
+    const path = '/api/wallet/' + t.memo
+    expect((await app.inject(path)).json().status).toBe('pending')
+    await ingestWalletTx(pool, p, tx(t.memo, 1), 100)
+    expect((await app.inject(path)).json().status).toBe('held')
+    expect((await app.inject({ method: 'DELETE', url: path })).statusCode).toBe(409)
+    await sng.unregister(pool, id, ids[1])
+  } finally {
+    await app.close()
+  }
+})
+it('persists before broadcast, never charges player gas, replays identical bytes and confirms once', async () => {
+  signer.buildTxBytes.mockImplementation((to, value) => bytes(to, value, ''))
+  await expect(sendNextPayment(pool, signer, p)).rejects.toThrow('sponsored')
+  expect(signer.broadcastSync).not.toHaveBeenCalled()
+  signer.buildTxBytes.mockImplementation((to, value) => bytes(to, value))
+  signer.broadcastSync.mockImplementationOnce(async () => {
+    expect(await count('wallet_attempts')).toBe(1)
+    throw new Error('lost reply')
+  })
+  await expect(sendNextPayment(pool, signer, p)).rejects.toThrow('lost reply')
+  signer.getTx.mockResolvedValue(null)
+  await expect(walletTick(pool, p, rpc, signer)).rejects.toThrow('differ')
+  expect(signer.broadcastSync).toHaveBeenCalledTimes(1)
+  expect(await recoverPayment(pool, signer, p, 110, async () => {})).toBe(false)
+  expect(Buffer.from(signer.broadcastSync.mock.calls[0][0])).toEqual(
+    Buffer.from(signer.broadcastSync.mock.calls[1][0]),
+  )
+  signer.broadcastSync.mockRejectedValueOnce(new Error('Mempool rejected (code 19): tx already in mempool'))
+  const totalsNow = await walletTotals(pool)
+  const healthyRpc = { ...rpc, getHeight: async () => 110, getBalanceAt: async () => totalsNow.received - totalsNow.paid }
+  await query("UPDATE wallet_cursor SET healthy_at = now() - interval '2 minutes'")
+  await walletTick(pool, p, healthyRpc, signer)
+  expect(await walletReady(pool, p)).toBe(true)
+  signer.getTx.mockResolvedValue({ code: 0, height: 110 })
+  await query("UPDATE wallet_cursor SET healthy_at = now() - interval '2 minutes'")
+  await walletTick(pool, p, { ...healthyRpc, getHeight: async () => 111 }, signer)
+  expect(await walletReady(pool, p)).toBe(true)
+  expect(await recoverPayment(pool, signer, p, 112, async () => {})).toBe(true)
+  expect(await recoverPayment(pool, signer, p, 115, async () => {})).toBe(true)
+  const totals = await walletTotals(pool)
+  expect(totals.paid).toBeGreaterThan(0n)
+  expect(balanced(totals, totals.received - totals.paid)).toBe(true)
+  expect(balanced(totals, totals.received - totals.paid - 1n)).toBe(false)
+})
+it('requires expiry plus sequence proof for a new attempt and never treats RPC failure as absence', async () => {
+  signer.getTx.mockResolvedValue(null)
+  signer.getSequenceAt.mockResolvedValue(10)
+  const outcome = () => paymentOutcome(signer, 'X', 9n, 130n, 140, 3)
+  expect(await outcome()).toBe('review')
+  signer.getSequenceAt.mockResolvedValue(9)
+  expect(await outcome()).toBe('expired')
+  expect(signer.getSequenceAt).toHaveBeenCalledWith(131)
+  signer.getTx.mockRejectedValueOnce(new Error('offline'))
+  await expect(outcome()).rejects.toThrow('offline')
+  signer.getTx.mockResolvedValue({ code: 4, height: 129 })
+  expect(await outcome()).toBe('failed')
+})
+
+it('cancels the unpaid chess draft immediately on Keplr rejection and returns a late deposit', async () => {
+  const app = Fastify()
+  await app.register(chessRoutes, { pool, wallet: p })
+  await app.register(walletRoutes, { pool })
+  await query('UPDATE wallet_cursor SET healthy_at=now()')
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/chess',
+      payload: { buyInAtom: '0.000101', timeControl: { initialTimeMs: 60000, incrementMs: 0 } },
+    })
+    expect(response.statusCode).toBe(201)
+    const { id, ticket: t } = response.json()
+    expect((await app.inject({ method: 'DELETE', url: '/api/wallet/' + t.memo })).statusCode).toBe(200)
+    expect((await chess.getMatch(pool, id))?.status).toBe('cancelled')
+    await ingestWalletTx(pool, p, tx(t.memo, 1), 100)
+    expect((await payouts(id)).map((r: any) => r.amount)).toEqual(['101'])
+  } finally {
+    await app.close()
+  }
+})
+it('checks sponsored gas against expiration, denomination, remaining allowance and permitted message type', async () => {
+  const { coversSend } = await import('../../chain/src/wallet-rpc.js')
+  const { BasicAllowance, AllowedMsgAllowance } = types('cosmjs-types/cosmos/feegrant/v1beta1/feegrant.js')
+  const basic = (amount = '2500', denom = 'uatom', seconds = 11n) => ({
+    typeUrl: BasicAllowance.typeUrl,
+    value: BasicAllowance.encode(
+      BasicAllowance.fromPartial({ spendLimit: [{ denom, amount }], expiration: { seconds } }),
+    ).finish(),
+  })
+  expect(coversSend(basic(), p, 10n)).toBe(true)
+  expect(coversSend(basic('2499'), p, 10n)).toBe(false)
+  expect(coversSend(basic('2500', 'other'), p, 10n)).toBe(false)
+  expect(coversSend(basic(), p, 11n)).toBe(false)
+  expect(
+    coversSend(
+      {
+        typeUrl: AllowedMsgAllowance.typeUrl,
+        value: AllowedMsgAllowance.encode({
+          allowance: basic(),
+          allowedMessages: ['different'],
+        }).finish(),
+      },
+      p,
+      10n,
+    ),
+  ).toBe(false)
+})
+it('confirms all remaining prizes and refunds exactly once, leaving only quarantined funds', async () => {
+  let sequence = 10
+  const queue = await count('wallet_payments')
+  const initial = await walletTotals(pool)
+  let balance = initial.received - initial.paid
+  const sent = vi.fn()
+  const mockSigner = {
+    ...signer,
+    getAccountInfo: async () => ({ chainId: p.chainId, height: 120, accountNumber: 1, sequence }),
+    buildTxBytes: async (to: string, amount: bigint, _fee: bigint, data: any, timeout: bigint) =>
+      bytes(to, amount, p.sponsor, BigInt(data.sequence), timeout),
+    broadcastSync: sent,
+    getTx: async () => ({ code: 0, height: 121 }),
+  }
+  const chain = {
+    ...rpc,
+    getHeight: async () => 123,
+    getBalanceAt: async (address: string, height: number) => {
+      expect([address, height]).toEqual([p.address, 121])
+      return balance
+    },
+  }
+  for (let i = 0; i < queue; i++) {
+    await walletTick(pool, p, chain, mockSigner)
+    const {
+      rows: [a],
+    } = await query(
+      "SELECT p.amount::text FROM wallet_attempts a JOIN wallet_payments p ON p.id=a.payment_id WHERE a.status='signed'",
+    )
+    if (a) {
+      balance -= BigInt(a.amount)
+      sequence++
+    }
+  }
+  await walletTick(pool, p, chain, mockSigner)
+  expect(sent).toHaveBeenCalledTimes(queue - 1)
+  const totals = await walletTotals(pool)
+  expect(totals.owed).toBe(0n)
+  expect(totals.held).toBe(0n)
+  expect(balance).toBe(101n)
+  expect(totals.received).toBe(totals.paid + totals.review)
+  expect(await count('ledger_entries')).toBe(0)
+})
+
+it('enforces fee reserve before new buy-ins, warns early, keeps draining owed payouts, and clears alerts on top-up', async () => {
+  const { allowanceLimit, coversSend } = await import('../../chain/src/wallet-rpc.js')
+  const { BasicAllowance, PeriodicAllowance } = types('cosmjs-types/cosmos/feegrant/v1beta1/feegrant.js')
+  const limited = {
+    typeUrl: BasicAllowance.typeUrl,
+    value: BasicAllowance.encode(
+      BasicAllowance.fromPartial({ spendLimit: [{ denom: 'uatom', amount: '50000' }], expiration: { seconds: 99n } }),
+    ).finish(),
+  }
+  const unlimited = {
+    typeUrl: BasicAllowance.typeUrl,
+    value: BasicAllowance.encode(BasicAllowance.fromPartial({ spendLimit: [] })).finish(),
+  }
+  const periodic = {
+    typeUrl: PeriodicAllowance.typeUrl,
+    value: PeriodicAllowance.encode(
+      PeriodicAllowance.fromPartial({
+        basic: { spendLimit: [{ denom: 'uatom', amount: '100000' }], expiration: { seconds: 99n } },
+        periodSpendLimit: [{ denom: 'uatom', amount: '20000' }],
+        periodCanSpend: [{ denom: 'uatom', amount: '7500' }],
+        periodReset: { seconds: 50n },
+      }),
+    ).finish(),
+  }
+  expect(allowanceLimit(limited, p, 10n)).toEqual({ ok: true, limit: 50000n })
+  expect(coversSend(limited, p, 10n, 50000n)).toBe(true)
+  expect(coversSend(limited, p, 10n, 50001n)).toBe(false)
+  expect(allowanceLimit(unlimited, p, 10n)).toEqual({ ok: true, limit: undefined })
+  expect(allowanceLimit(periodic, p, 10n)).toEqual({ ok: true, limit: 7500n })
+  expect(allowanceLimit(periodic, p, 50n)).toEqual({ ok: true, limit: 20000n })
+
+  // Policy with small thresholds: minReserve=3 txs, warn=6 txs (gasFee=2500)
+  const reservePolicy = walletPolicy({ ...env, WALLET_FEE_MIN_TXS: '3', WALLET_FEE_WARN_TXS: '6' }, net)!
+  expect(reservePolicy.feeMinReserveTxs).toBe(3)
+  expect(reservePolicy.feeWarnTxs).toBe(6)
+
+  // Create 1 owed payout (refund) so openObligations = 1 -> minReserve = (1+3)*2500 = 10000, warn = (1+6)*2500 = 17500
+  const id = await poker()
+  await query('UPDATE wallet_cursor SET healthy_at=now()')
+  await fund('poker', id, 1)
+  await sng.unregister(pool, id, ids[1])
+
+  const openAlerts = async (reason: string) =>
+    (await query('SELECT detail FROM alerts WHERE reason=$1 AND resolved_at IS NULL', [reason])).rows
+
+  const initial = await walletTotals(pool)
+  let balance = initial.received - initial.paid
+  let availableFee = 15000n // between minReserve (10000) and warn (17500)
+  let sequence = 50
+  const sent = vi.fn()
+  const mockSigner = {
+    ...signer,
+    getAccountInfo: async () => ({ chainId: p.chainId, height: 130, accountNumber: 1, sequence }),
+    buildTxBytes: async (to: string, amount: bigint, _fee: bigint, data: any, timeout: bigint) =>
+      bytes(to, amount, p.sponsor, BigInt(data.sequence), timeout),
+    broadcastSync: sent,
+    getTx: async () => ({ code: 0, height: 131 }),
+  }
+  const budgetRpc = {
+    ...rpc,
+    getHeight: async () => 135,
+    getBalanceAt: async () => balance,
+    sponsorBudget: async () => ({ ready: availableFee >= 2500n, availableFee }),
+  }
+
+  // 1) Warning zone: new games stay open (walletReady=true), warning alert raised, owed payout sent
+  await walletTick(pool, reservePolicy, budgetRpc, mockSigner)
+  expect(await walletReady(pool, reservePolicy)).toBe(true)
+  expect(await openAlerts('wallet_fee_low')).toHaveLength(1)
+  expect(await openAlerts('wallet_fee_reserve_low')).toHaveLength(0)
+  expect(sent).toHaveBeenCalledTimes(1)
+
+  // Confirm that payout
+  balance -= 101n
+  sequence++
+  await walletTick(pool, reservePolicy, budgetRpc, mockSigner)
+
+  // 2) Create another owed payout while availableFee drops below minReserve (5000 < (1+3)*2500=10000), still >= 2500
+  const id2 = await poker()
+  await fund('poker', id2, 1)
+  await sng.unregister(pool, id2, ids[1])
+  balance += 101n
+  availableFee = 5000n
+  await walletTick(pool, reservePolicy, budgetRpc, mockSigner)
+  // New paid buy-ins MUST be blocked, reserve alert raised, yet the existing owed payout MUST still be sent!
+  expect(await walletReady(pool, reservePolicy)).toBe(false)
+  expect(await openAlerts('wallet_fee_reserve_low')).toHaveLength(1)
+  expect(sent).toHaveBeenCalledTimes(2)
+  await expect(ticket('poker', await poker(), 2)).rejects.toThrow('pending')
+
+  // Confirm 2nd payout
+  balance -= 101n
+  sequence++
+  await walletTick(pool, reservePolicy, budgetRpc, mockSigner)
+
+  // 3) Completely dry (< 1 tx): worker pauses and throws
+  availableFee = 2499n
+  await expect(walletTick(pool, reservePolicy, budgetRpc, mockSigner)).rejects.toThrow('fee grant')
+  expect(await walletReady(pool, reservePolicy)).toBe(false)
+
+  // 4) Topped up above warn threshold (>= 6*2500=15000 with 0 obligations): alerts auto-resolve & paid games reopen
+  availableFee = 20000n
+  await walletTick(pool, reservePolicy, budgetRpc, mockSigner)
+  expect(await walletReady(pool, reservePolicy)).toBe(true)
+  expect(await openAlerts('wallet_fee_low')).toHaveLength(0)
+  expect(await openAlerts('wallet_fee_reserve_low')).toHaveLength(0)
+})

@@ -3,14 +3,12 @@ import { MotionConfig, motion, useReducedMotion } from 'framer-motion'
 import { useStore } from '../store/index.js'
 import { api } from '../lib/api.js'
 import { formatAtom, ordinal } from '../lib/atoms.js'
-import { Atom, Button } from '../components/ui/kit.js'
 import { medallionGradient } from '../components/table/Seat.js'
+import { Row, Tile } from '../lounge/ui.js'
 import type { SngInfo } from '../types.js'
-import { T } from '../lib/tokens.js'
+import { getCoinDenom } from '../lib/network.js'
 
-const PLACE_COLORS = [T.textAmberBright, T.textSecondary, T.textAmber, T.textMuted, T.textDim, T.textDim]
-
-// Subtle falling gold sparks (transform + opacity only; skipped when reduced-motion is set)
+// Falling gold coins (transform + opacity only; skipped when reduced-motion is set)
 const SPARKS = [
   { left: '16%', size: 4, delay: 0.0, duration: 3.4, drift: 8 },
   { left: '28%', size: 3, delay: 0.9, duration: 3.8, drift: -6 },
@@ -22,7 +20,7 @@ const SPARKS = [
   { left: '60%', size: 3, delay: 0.6, duration: 3.2, drift: -5 },
 ] as const
 
-function GoldSparks() {
+export function GoldSparks() {
   const reduce = useReducedMotion()
   if (reduce) return null
   return (
@@ -37,10 +35,11 @@ function GoldSparks() {
             position: 'absolute',
             left: s.left,
             top: 0,
-            width: s.size,
-            height: s.size,
-            borderRadius: 1,
-            background: i % 2 === 0 ? T.textAmberBright : T.textAmber,
+            width: s.size * 4,
+            height: s.size * 4,
+            borderRadius: '50%',
+            background: 'radial-gradient(circle at 35% 30%, #fff6cf, #f4c04e 45%, #9a6408)',
+            boxShadow: '0 0 10px rgba(244, 192, 78, 0.8), inset 0 0 0 2px rgba(120, 72, 0, 0.6)',
           }}
         />
       ))}
@@ -118,202 +117,52 @@ export function Result() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div
-        className="menu-result"
-        style={{
-          position: 'relative',
-          height: '100%',
-          boxSizing: 'border-box',
-          overflowY: 'auto',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'flex-start',
-          background: won
-            ? [
-                'radial-gradient(ellipse 72% 34% at 50% 0%, rgba(252, 211, 77, 0.30) 0%, rgba(245, 158, 11, 0.10) 44%, transparent 74%)',
-                `radial-gradient(ellipse 90% 55% at 50% 18%, rgba(22, 97, 77, 0.28) 0%, ${T.base} 68%)`,
-              ].join(', ')
-            : `radial-gradient(ellipse 80% 42% at 50% 0%, rgba(22, 97, 77, 0.30) 0%, ${T.base} 58%)`,
-          paddingLeft: 20,
-          paddingRight: 20,
-          paddingBottom: 'max(36px, calc(env(safe-area-inset-bottom) + 20px))',
-        }}
-      >
+      <div className="lg lg-page" data-screen="result">
         {won && <GoldSparks />}
-
-        {/* Top warm brass lamp hairline */}
-        {won && (
-          <div
-            aria-hidden
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: '18%',
-              right: '18%',
-              height: 2,
-              background: 'linear-gradient(90deg, transparent, #fcd34d, transparent)',
-            }}
-          />
-        )}
-
-        {/* Hero outcome — Syne display + exact, unanimated ATOM payout */}
-        <div style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
-          <div style={{
-            fontFamily: T.syne,
-            fontSize: won ? 32 : 26,
-            fontWeight: 800,
-            letterSpacing: '-0.02em',
-            color: won ? T.textAmberBright : T.textPrimary,
-            textAlign: 'center',
-          }}>
-            {won ? 'You won' : myPlace ? `Finished ${ordinal(myPlace)}` : 'Game over'}
-          </div>
-
-          {myExactPayout && (
-            <div style={{
-              display: 'inline-flex',
-              alignItems: 'baseline',
-              gap: 7,
-              padding: '9px 18px',
-              borderRadius: 999,
-              background: T.bgAmber,
-              border: `1px solid ${T.borderBrass}`,
-              boxShadow: `inset 0 1px 0 ${T.highlightEdge}, ${T.shadowPill}`,
-            }}>
-              <Atom uatom={myExactPayout} size={22} free={false} />
-              <span style={{ fontFamily: T.mono, fontSize: 13, fontWeight: 500, color: T.textAmber }}>
-                ATOM
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* Standings list */}
-        <div className="result-measure" style={{ position: 'relative', zIndex: 1, width: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {placements.slice().sort((a, b) => a.place - b.place).map((p) => {
-            const isMe = p.userId === myUserId
-            const playerName = nameMap[p.userId] ?? p.userId.slice(0, 8)
-            const photoUrl = photoMap[p.userId]
-            const initials = playerName.split(/[\s_-]+/).filter(Boolean).map(part => part[0] ?? '').join('').slice(0, 2).toUpperCase()
-            const placePayout = isMe && myExactPayout
-              ? myExactPayout
-              : recordedPayout(p.userId)
-            return (
-              <div
-                key={p.userId}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                  padding: '10px 14px',
-                  background: isMe ? T.bgPurple : T.cardBg,
-                  border: `1px solid ${p.place === 1 ? T.borderBrass : isMe ? T.borderStrong : T.border}`,
-                  boxShadow: `inset 0 1px 0 ${T.highlightEdge}`,
-                  borderRadius: 14,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                  <div style={{
-                    width: 34,
-                    height: 34,
-                    borderRadius: '50%',
-                    flexShrink: 0,
-                    background: isMe ? 'linear-gradient(135deg, #246b48 0%, #113824 100%)' : medallionGradient(p.userId),
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    border: `1px solid ${p.place === 1 ? T.borderBrass : T.highlightEdge}`,
-                    overflow: 'hidden',
-                    fontFamily: T.sans,
-                    fontSize: 12,
-                    fontWeight: 700,
-                    color: T.textPrimary,
-                  }}>
-                    {photoUrl ? <img src={photoUrl} alt={playerName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : initials}
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
-                    <div style={{
-                      fontFamily: T.sans,
-                      fontSize: 14,
-                      fontWeight: 600,
-                      color: isMe ? T.textPrimary : T.textSecondary,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}>
-                      {playerName}
-                    </div>
-                    <div style={{
-                      fontFamily: T.mono,
-                      fontVariantNumeric: 'tabular-nums',
-                      fontSize: 12,
-                      fontWeight: 500,
-                      color: PLACE_COLORS[p.place - 1] ?? T.textDim,
-                    }}>
-                      {ordinal(p.place)}
-                    </div>
-                  </div>
-                </div>
-
-                {placePayout && (
-                  <div style={{
-                    fontFamily: T.mono,
-                    fontVariantNumeric: 'tabular-nums',
-                    fontSize: 13,
-                    fontWeight: 600,
-                    color: T.textAmberBright,
-                    flexShrink: 0,
-                  }}>
-                    +{formatAtom(placePayout)} ATOM
-                  </div>
-                )}
+        <div className="lg-body">
+          <div className="lg-col">
+            <div className="lg-outcome">
+              <h1 data-won={won || undefined}>{won ? 'You won' : myPlace ? `Finished ${ordinal(myPlace)}` : 'Game over'}</h1>
+              <div className="lg-chips">
+                {myExactPayout && <span className="lg-chip lg-chip--sun">+{formatAtom(myExactPayout)} {getCoinDenom()}</span>}
+                <span className="lg-chip" role="status">{statusLabel(sng?.status)}</span>
               </div>
-            )
-          })}
-        </div>
+            </div>
 
-        {/* Exact settlement status in words + Back button */}
-        <div className="result-measure result-footer" style={{
-          position: 'relative',
-          zIndex: 1,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 10,
-          width: '100%',
-        }}>
-          <div style={{
-            fontFamily: T.sans,
-            fontSize: 12,
-            fontWeight: 600,
-            color: sng?.status === 'finished' ? T.textGreen : sng?.status === 'needs_review' ? T.textAmber : T.textMuted,
-          }}>
-            {statusLabel(sng?.status)}
+            <ol className="lg-lines">
+              {placements.slice().sort((a, b) => a.place - b.place).map((p) => {
+                const isMe = p.userId === myUserId
+                const playerName = nameMap[p.userId] ?? p.userId.slice(0, 8)
+                const photoUrl = photoMap[p.userId]
+                const initials = playerName.split(/[\s_-]+/).filter(Boolean).map(part => part[0] ?? '').join('').slice(0, 2).toUpperCase()
+                // My own payout is already the big chip above.
+                const placePayout = isMe && myExactPayout ? null : recordedPayout(p.userId)
+                return (
+                  <li key={p.userId} data-me={isMe || undefined}>
+                    <span className="lg-place" data-place={p.place} aria-label={ordinal(p.place)}>{p.place}</span>
+                    <span className="lg-avatar" style={{ background: medallionGradient(p.userId), color: '#fff8ec' }} aria-hidden>
+                      {photoUrl ? <img src={photoUrl} alt="" /> : initials}
+                    </span>
+                    <span className="lg-name">{playerName}</span>
+                    {placePayout && <span className="lg-amount">+{formatAtom(placePayout)} {getCoinDenom()}</span>}
+                  </li>
+                )
+              })}
+            </ol>
+
+            <div className="lg-foot">
+              {sng?.status === 'finished' && (
+                <Row title="Hand history" lead={<Tile icon="clock" />} onClick={() => setScreen('hand-history')} />
+              )}
+              <Row
+                title={settlementComplete ? 'Back to lobby' : 'Finalizing…'}
+                lead={<Tile icon="check" />}
+                tone="main"
+                disabled={!settlementComplete}
+                onClick={handleBackToLobby}
+              />
+            </div>
           </div>
-          <Button onClick={handleBackToLobby} disabled={!settlementComplete}>
-            {settlementComplete ? 'Back to lobby' : 'Finalizing…'}
-          </Button>
-          {sng?.status === 'finished' && (
-            <button
-              onClick={() => setScreen('hand-history')}
-              style={{
-                background: 'none',
-                border: 'none',
-                cursor: 'pointer',
-                fontFamily: T.sans,
-                fontSize: 13,
-                fontWeight: 600,
-                color: T.textMuted,
-                padding: '4px 8px',
-                textDecoration: 'underline',
-                textUnderlineOffset: 3,
-              }}
-            >
-              View hand history
-            </button>
-          )}
         </div>
       </div>
     </MotionConfig>

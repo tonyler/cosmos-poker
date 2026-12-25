@@ -436,7 +436,7 @@ export class Room {
     this.lastLoggedSeq = this.state.events.length
     for (const e of newEvents) {
       this.log.info(
-        { tableId: this.tableId, sngId: this.sngId, hand: this.state.handNumber, seq: e.seq, userId: e.userId ?? null, ...e.payload },
+        { tableId: this.tableId, sngId: this.sngId, hand: this.state.handNumber, seq: e.seq, userId: e.userId ?? null, ...sanitizeEventForLog(e) },
         e.type,
       )
     }
@@ -478,6 +478,18 @@ export class Room {
   }
 }
 
+export function sanitizeEventForLog(event: GameEvent): Record<string, unknown> {
+  if (event.type === 'cards_dealt') {
+    const cards = event.payload.cards
+    return { cardCount: Array.isArray(cards) ? cards.length : 0 }
+  }
+  if (event.type === 'seed_reveal') {
+    return { seedRedacted: true }
+  }
+  const { cards: _cards, seed: _seed, ...safePayload } = event.payload
+  return safePayload
+}
+
 export function filterEventFor(event: GameEvent, userId: string, state: TableState): GameEvent | null {
   if (event.type === 'cards_dealt') {
     if (event.userId === userId) return event
@@ -486,13 +498,9 @@ export function filterEventFor(event: GameEvent, userId: string, state: TableSta
     return { ...event, payload: { cardCount: cards.length } }
   }
   if (event.type === 'seed_reveal') {
-    // Belt: street must be at hand-end
-    const streetOk = state.street === 'showdown' || state.street === 'finished'
-    // Braces: a pot_awarded exists in the current hand (after the last hand_start)
-    const evts = state.events; const lastHandStart = evts[evts.map(e => e.type).lastIndexOf('hand_start')]
-    const hasPotAwarded = lastHandStart != null &&
-      state.events.some(e => e.type === 'pot_awarded' && e.seq > lastHandStart.seq)
-    if (!streetOk && !hasPotAwarded) return null
+    // Never stream shuffle seeds over live WebSockets: a seed reconstructs every
+    // dealt card in that hand, including folded/mucked hands.
+    return null
   }
   return event
 }

@@ -234,13 +234,13 @@ export async function getAvailableBalance(
          JOIN sngs s ON s.id = r.sng_id
          JOIN sng_templates t ON t.id = s.template_id
          WHERE r.user_id = $1 AND r.unregistered_at IS NULL
-           AND s.status = 'registering'
+           AND s.status = 'registering' AND s.wallet_creator IS NULL AND s.escrow_contract IS NULL
        ), 0)::bigint
        - COALESCE((
          SELECT SUM(buyin_uatom)
          FROM chess_matches
          WHERE (creator_id = $1 OR joiner_id = $1)
-           AND status = 'open'
+           AND status = 'open' AND NOT wallet_escrow AND escrow_contract IS NULL
        ), 0)::bigint AS available`,
     [userId],
   )
@@ -461,3 +461,5 @@ export async function checkSolvency(): Promise<{
   }
   return { totalLedger, byReason }
 }
+
+export * from './wallet.js'

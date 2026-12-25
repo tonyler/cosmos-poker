@@ -5,20 +5,13 @@ import { chessApi } from '../lib/chessApi.js'
 import { api } from '../lib/api.js'
 import { formatAtom } from '../lib/atoms.js'
 import type { ChessMatchInfo } from '../types/chess.js'
-import { T } from '../lib/tokens.js'
-import { Button } from '../components/ui/kit.js'
-
-const REASON_LABEL: Record<string, string> = {
-  checkmate: 'by checkmate',
-  stalemate: 'Draw — stalemate',
-  resignation: 'by resignation',
-  timeout: 'on time',
-  timeout_insufficient_material: 'Draw — timeout with insufficient mating material',
-  draw_agreement: 'Draw — agreed',
-  insufficient_material: 'Draw — insufficient material',
-  fifty_move: 'Draw — 50-move rule',
-  threefold_repetition: 'Draw — threefold repetition',
-}
+import { getCoinDenom } from '../lib/network.js'
+import { Row, Tile } from '../lounge/ui.js'
+import { Piece } from '../components/chess/Piece.js'
+import '../components/chess/chess.css'
+import { GoldSparks } from './Result.js'
+import { pgnMoves } from '../lib/pgn.js'
+import { REASON_LABEL } from '../lib/chessReason.js'
 
 export function ChessResult() {
   const matchId = useStore((s) => s.chessMatchId)
@@ -41,13 +34,19 @@ export function ChessResult() {
   useEffect(() => {
     if (!matchId) return
     let active = true
+    let timer: ReturnType<typeof setTimeout>
     setError(null)
-    chessApi.match(token, matchId).then(
-      current => { if (active) setMatch(current) },
+    const load = () => chessApi.match(token, matchId).then(
+      current => {
+        if (!active) return
+        setMatch(current)
+        if (!current.result) timer = setTimeout(load, 2_000)
+        else void api.me(token).then(me => { if (active) setMe(me) }).catch(() => {})
+      },
       err => { if (active) setError(err.message) },
     )
-    void api.me(token).then(me => { if (active) setMe(me) }).catch(() => {})
-    return () => { active = false }
+    void load()
+    return () => { active = false; clearTimeout(timer) }
   }, [matchId, token, setMe, attempt])
 
   const loadMoves = async () => {
@@ -62,12 +61,20 @@ export function ChessResult() {
     }
   }
 
+  const back = <Row title="Back to lobby" lead={<Tile icon="check" />} tone="main" onClick={handleBack} />
+
   if (!match?.result) {
     return (
-      <div style={{ height: '100%', display: 'grid', placeContent: 'center', gap: 12, background: T.base }}>
-        {matchId && <p role="status" style={{ color: T.textPrimary }}>{error ?? 'Loading result…'}</p>}
-        {error && <Button onClick={() => setAttempt(n => n + 1)}>Retry</Button>}
-        <Button variant="secondary" onClick={handleBack}>Back to lobby</Button>
+      <div className="lg lg-page" data-screen="chess-result">
+        <div className="lg-body">
+          <div className="lg-col">
+            {matchId && <p role="status" className="lg-status lg-outcome">{error ?? 'Loading result…'}</p>}
+            <div className="lg-foot">
+              {error && <Row title="Retry" lead={<Tile icon="refresh" />} onClick={() => setAttempt(n => n + 1)} />}
+              {back}
+            </div>
+          </div>
+        </div>
       </div>
     )
   }
@@ -76,117 +83,70 @@ export function ChessResult() {
   const myColor = userId === match.whiteUserId ? 'white' : 'black'
   const isDraw = result === 'draw'
   const iWon = result === myColor
-  const reasonLabel = resultReason ? REASON_LABEL[resultReason] ?? resultReason : ''
+  const reason = resultReason ? REASON_LABEL[resultReason] ?? resultReason : ''
   const playerNames = {
     white: match.playerNames?.[match.whiteUserId ?? ''] ?? 'White',
     black: match.playerNames?.[match.blackUserId ?? ''] ?? 'Black',
   }
   const pool = BigInt(match.prizePoolUatom)
   const award = isDraw ? pool / 2n : iWon ? pool : 0n
-
-  const title = isDraw ? 'Draw' : iWon ? 'You win!' : 'You lose'
-  const titleColor = isDraw ? T.textSecondary : iWon ? T.textAmberBright : T.textMuted
+  const moves = pgn === null ? [] : pgnMoves(pgn)
 
   return (
     <MotionConfig reducedMotion="user">
-      <div style={{
-        height: '100%',
-        overflowY: 'auto',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: 20,
-        padding: '32px 20px',
-        paddingBottom: 'max(36px, calc(env(safe-area-inset-bottom) + 20px))',
-        background: iWon
-          ? [
-              'radial-gradient(ellipse 72% 34% at 50% 0%, rgba(252,211,77,0.28) 0%, rgba(245,158,11,0.09) 44%, transparent 74%)',
-              `radial-gradient(ellipse 90% 55% at 50% 18%, rgba(22,97,77,0.28) 0%, ${T.base} 68%)`,
-            ].join(', ')
-          : `radial-gradient(ellipse 80% 42% at 50% 0%, rgba(22,97,77,0.28) 0%, ${T.base} 58%)`,
-      }}>
-        {/* Hero chess symbol */}
-        <motion.div
-          initial={{ scale: 0.7, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ type: 'spring', stiffness: 200, damping: 20 }}
-          style={{ fontSize: 56, lineHeight: 1 }}
-          aria-hidden
-        >
-          {isDraw ? '🤝' : iWon ? '♔' : '♚'}
-        </motion.div>
-
-        {/* Title */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-          <div style={{
-            fontFamily: T.syne,
-            fontSize: iWon ? 34 : 28,
-            fontWeight: 800,
-            letterSpacing: '-0.02em',
-            color: titleColor,
-          }}>
-            {title}
-          </div>
-          {reasonLabel && (
-            <div style={{ fontFamily: T.sans, fontSize: 14, color: T.textMuted }}>
-              {reasonLabel}
-            </div>
-          )}
-        </div>
-
-        {/* Players */}
-        <div style={{
-          width: '100%',
-          maxWidth: 360,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 8,
-        }}>
-          {([
-            { color: 'white' as const, name: playerNames.white },
-            { color: 'black' as const, name: playerNames.black },
-          ]).map(({ color, name }) => {
-            const isMe = color === myColor
-            const won = result === color
-            return (
-              <div key={color} style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                padding: '10px 14px',
-                borderRadius: 14,
-                background: isMe ? T.bgPurple : T.cardBg,
-                border: `1px solid ${won ? T.borderBrass : isMe ? T.borderStrong : T.border}`,
-              }}>
-                <span style={{ fontSize: 20 }} aria-hidden>{color === 'white' ? '♔' : '♚'}</span>
-                <span style={{ flex: 1, fontFamily: T.sans, fontSize: 14, fontWeight: 600, color: T.textPrimary }}>
-                  {name}{isMe ? ' (you)' : ''}
-                </span>
-                <span style={{
-                  fontFamily: T.mono,
-                  fontSize: 13,
-                  fontWeight: 700,
-                  color: won ? T.textAmberBright : isDraw ? T.textMuted : T.textDim,
-                }}>
-                  {won ? 'Win' : isDraw ? 'Draw' : 'Loss'}
-                </span>
+      <div className="lg lg-page" data-screen="chess-result">
+        {iWon && <GoldSparks />}
+        <div className="lg-body">
+          <div className="lg-col">
+            <div className="lg-outcome">
+              <motion.div
+                initial={{ scale: 0.6, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ type: 'spring', stiffness: 220, damping: 18 }}
+                aria-hidden
+              >
+                <div className="lg-mark" data-tone={isDraw ? undefined : iWon ? 'sun' : 'coral'}>
+                  {isDraw ? '½' : <span><Piece type="king" color={myColor} /></span>}
+                </div>
+              </motion.div>
+              <h1 data-won={iWon || undefined}>{isDraw ? 'Draw' : iWon ? 'You win!' : 'You lose'}</h1>
+              <div className="lg-chips">
+                {reason && <span className="lg-chip">{reason}</span>}
+                {award > 0n && <span className="lg-chip lg-chip--sun">+{formatAtom(String(award))} {getCoinDenom()}</span>}
               </div>
-            )
-          })}
-        </div>
+            </div>
 
-        {award > 0n && <p style={{ color: T.textAmberBright, margin: 0 }}>
-          {formatAtom(String(award))} ATOM credited to your balance
-        </p>}
-        {error && <p role="status" style={{ color: T.textRed }}>{error}</p>}
-        <Button variant="secondary" onClick={() => {
-          if (pgn !== null) setShowMoves(show => !show)
-          else void loadMoves()
-        }}>{showMoves ? 'Hide moves' : 'View moves'}</Button>
-        {showMoves && <pre style={{ width: '100%', maxWidth: 360, whiteSpace: 'pre-wrap', color: T.textPrimary }}>{pgn}</pre>}
-        <Button onClick={handleBack} style={{ marginTop: 8 }}>
-          Back to lobby
-        </Button>
+            <ul className="lg-lines">
+              {(['white', 'black'] as const).map((color) => {
+                const won = result === color
+                return (
+                  <li key={color} data-me={color === myColor || undefined}>
+                    <span className="cb-side" role="img" aria-label={color}><Piece type="king" color={color} /></span>
+                    <span className="lg-name">{playerNames[color]}</span>
+                    <span className="lg-amount" data-tone={won ? undefined : 'muted'}>{won ? 'Win' : isDraw ? '½' : 'Loss'}</span>
+                  </li>
+                )
+              })}
+            </ul>
+
+            {error && <p role="alert" className="lg-error">{error}</p>}
+            {showMoves && (moves.length === 0 ? <p className="lg-status">No moves</p> : (
+              <ol className="lg-record">
+                {Array.from({ length: Math.ceil(moves.length / 2) }, (_, i) => (
+                  <li key={i}><i>{i + 1}.</i><span>{moves[i * 2]}</span><span>{moves[i * 2 + 1]}</span></li>
+                ))}
+              </ol>
+            ))}
+
+            <div className="lg-foot">
+              <Row title={showMoves ? 'Hide moves' : 'View moves'} lead={<Tile icon="eye" />} pressed={showMoves} onClick={() => {
+                if (pgn !== null) setShowMoves(show => !show)
+                else void loadMoves()
+              }} />
+              {back}
+            </div>
+          </div>
+        </div>
       </div>
     </MotionConfig>
   )

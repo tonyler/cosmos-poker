@@ -2,17 +2,17 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { inject } from 'vitest'
 import pg from 'pg'
 import { buildApp } from '../src/app.js'
-import { makeConfig, login, testWallet, userOf } from './helpers.js'
+import { makeConfig, login, testWallet } from './helpers.js'
 
 pg.types.setTypeParser(20, BigInt)
 
 // Fixed UUIDs scoped to this test file — chosen to not collide with misc.test.ts
-const TEMPLATE_ID = 'aaaaaaaa-0000-0000-0000-000000000001'
-const SNG_ID      = 'aaaaaaaa-0000-0000-0000-000000000002'
-const BUYIN       = 1_000_000n
-const FEE         =    50_000n
-const TG_A        = 8_881_001
-const TG_B        = 8_881_002
+const FREE_TEMPLATE_ID = 'aaaaaaaa-0000-0000-0000-000000000001'
+const FREE_SNG_ID      = 'aaaaaaaa-0000-0000-0000-000000000002'
+const LEGACY_TPL_ID    = 'aaaaaaaa-0000-0000-0000-000000000003'
+const LEGACY_SNG_ID    = 'aaaaaaaa-0000-0000-0000-000000000004'
+const TG_A             = 8_881_001
+const TG_B             = 8_881_002
 
 let pool: pg.Pool
 let databaseUrl: string
@@ -23,25 +23,26 @@ beforeAll(async () => {
   redisUrl = inject('redisUrl')
   pool = new pg.Pool({ connectionString: databaseUrl })
 
-  // Seed the template (idempotent)
+  // Seed free & legacy fee-bearing templates (idempotent)
   await pool.query(`
     INSERT INTO sng_templates (id, name, buyin_uatom, fee_uatom, max_players, starting_chips, blind_structure)
-    VALUES ($1, 'LaunchRoom Failure Test', $2, $3, 2, 1000, '[{"level":0,"smallBlind":10,"bigBlind":20,"ante":0,"durationMs":600000}]')
+    VALUES
+      ($1, 'LaunchRoom Failure Test (Free)', 0, 0, 2, 1000, '[{"level":0,"smallBlind":10,"bigBlind":20,"ante":0,"durationMs":600000}]'),
+      ($2, 'Legacy Fee Template', 1000000, 50000, 2, 1000, '[{"level":0,"smallBlind":10,"bigBlind":20,"ante":0,"durationMs":600000}]')
     ON CONFLICT (id) DO NOTHING
-  `, [TEMPLATE_ID, String(BUYIN), String(FEE)])
+  `, [FREE_TEMPLATE_ID, LEGACY_TPL_ID])
 })
 
 afterAll(async () => {
   await pool.end()
 })
 
-describe('POST /api/sngs/:id/register — gateway unreachable', () => {
-  it('the game stays running and its room stays recorded, for the gateway to start', async () => {
-    // Reset state for this test
-    await pool.query(`DELETE FROM sng_registrations WHERE sng_id = $1`, [SNG_ID])
-    await pool.query(`DELETE FROM room_registry WHERE table_id = $1`, [SNG_ID])
-    await pool.query(`DELETE FROM sngs WHERE id = $1`, [SNG_ID])
-    await pool.query(`INSERT INTO sngs (id, template_id, status) VALUES ($1, $2, 'registering')`, [SNG_ID, TEMPLATE_ID])
+describe('POST /api/sngs/:id/register — gateway unreachable & legacy rejection', () => {
+  it('the free game stays running and its room stays recorded, for the gateway to start', async () => {
+    await pool.query(`DELETE FROM sng_registrations WHERE sng_id = $1`, [FREE_SNG_ID])
+    await pool.query(`DELETE FROM room_registry WHERE table_id = $1`, [FREE_SNG_ID])
+    await pool.query(`DELETE FROM sngs WHERE id = $1`, [FREE_SNG_ID])
+    await pool.query(`INSERT INTO sngs (id, template_id, status) VALUES ($1, $2, 'registering')`, [FREE_SNG_ID, FREE_TEMPLATE_ID])
     const wallets = [(await testWallet(TG_A)).address, (await testWallet(TG_B)).address]
     await pool.query(`DELETE FROM ledger_entries WHERE user_id IN (SELECT id FROM users WHERE wallet_address = ANY($1))`, [wallets])
     await pool.query(`DELETE FROM users WHERE wallet_address = ANY($1)`, [wallets])
@@ -52,58 +53,61 @@ describe('POST /api/sngs/:id/register — gateway unreachable', () => {
       turnTimeoutMs: 30_000,
     })
 
-    const tokenA = await login(app, TG_A)
-    const tokenB = await login(app, TG_B)
+    try {
+      const tokenA = await login(app, TG_A)
+      const tokenB = await login(app, TG_B)
 
-    // Fund both users directly (bypasses API since there is no funding endpoint in tests)
-    const { rows: [{ id: houseId }] } = await pool.query(`SELECT id FROM users WHERE telegram_id = 0`)
-    const userAId = (await userOf(TG_A))!.id
-    const userBId = (await userOf(TG_B))!.id
-    const fund = BUYIN + FEE + 1_000_000n  // buffer above buyin+fee
+      // Register user A — SNG stays 'registering'
+      const r1 = await app.inject({
+        method: 'POST',
+        url: `/api/sngs/${FREE_SNG_ID}/register`,
+        headers: { authorization: `Bearer ${tokenA}` },
+      })
+      expect(r1.statusCode).toBe(200)
 
-    for (const [uid, key] of [[userAId, 'lf:a'], [userBId, 'lf:b']] as const) {
-      await pool.query(
-        `INSERT INTO ledger_entries (user_id, amount_uatom, reason, idempotency_key) VALUES ($1, $2, 'deposit', $3)`,
-        [uid, String(fund), key],
+      // Register user B — fills the SNG and launches it; the gateway call fails.
+      // Registration itself succeeded, so the endpoint still returns 200.
+      const r2 = await app.inject({
+        method: 'POST',
+        url: `/api/sngs/${FREE_SNG_ID}/register`,
+        headers: { authorization: `Bearer ${tokenB}` },
+      })
+      expect(r2.statusCode).toBe(200)
+      expect(JSON.parse(r2.payload).started).toBe(true)
+
+      // Nothing is paused: the room is recorded, and the gateway starts every
+      // recorded room it isn't running.
+      const { rows: [sngRow] } = await pool.query(`SELECT status FROM sngs WHERE id = $1`, [FREE_SNG_ID])
+      expect(sngRow.status).toBe('running')
+      const { rows: regRows } = await pool.query(`SELECT status FROM room_registry WHERE table_id = $1`, [FREE_SNG_ID])
+      expect(regRows.map(r => r.status)).toEqual(['running'])
+
+      const { rows: regs } = await pool.query(
+        `SELECT * FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL`,
+        [FREE_SNG_ID],
       )
-      await pool.query(
-        `INSERT INTO ledger_entries (user_id, amount_uatom, reason, idempotency_key) VALUES ($1, $2, 'deposit', $3)`,
-        [houseId, String(-fund), `${key}:house`],
-      )
+      expect(regs).toHaveLength(2)
+    } finally {
+      await app.close()
     }
+  })
 
-    // Register user A — SNG stays 'registering'
-    const r1 = await app.inject({
-      method: 'POST',
-      url: `/api/sngs/${SNG_ID}/register`,
-      headers: { authorization: `Bearer ${tokenA}` },
-    })
-    expect(r1.statusCode).toBe(200)
+  it('rejects registration on legacy fee-bearing templates with 409', async () => {
+    await pool.query(`DELETE FROM sng_registrations WHERE sng_id = $1`, [LEGACY_SNG_ID])
+    await pool.query(`DELETE FROM sngs WHERE id = $1`, [LEGACY_SNG_ID])
+    await pool.query(`INSERT INTO sngs (id, template_id, status) VALUES ($1, $2, 'registering')`, [LEGACY_SNG_ID, LEGACY_TPL_ID])
 
-    // Register user B — fills the SNG and launches it; the gateway call fails.
-    // Registration itself succeeded, so the endpoint still returns 200.
-    const r2 = await app.inject({
-      method: 'POST',
-      url: `/api/sngs/${SNG_ID}/register`,
-      headers: { authorization: `Bearer ${tokenB}` },
-    })
-    expect(r2.statusCode).toBe(200)
-    expect(JSON.parse(r2.payload).started).toBe(true)
-
-    // Nothing is paused: the room is recorded, and the gateway starts every
-    // recorded room it isn't running (see startMissingRooms).
-    const { rows: [sngRow] } = await pool.query(`SELECT status FROM sngs WHERE id = $1`, [SNG_ID])
-    expect(sngRow.status).toBe('running')
-    const { rows: regRows } = await pool.query(`SELECT status FROM room_registry WHERE table_id = $1`, [SNG_ID])
-    expect(regRows.map(r => r.status)).toEqual(['running'])
-
-    // Both players are in, charged once.
-    const { rows: regs } = await pool.query(
-      `SELECT * FROM sng_registrations WHERE sng_id = $1 AND unregistered_at IS NULL`,
-      [SNG_ID],
-    )
-    expect(regs).toHaveLength(2)
-
-    await app.close()
+    const app = await buildApp(makeConfig(databaseUrl, redisUrl))
+    try {
+      const tokenA = await login(app, TG_A)
+      const res = await app.inject({
+        method: 'POST',
+        url: `/api/sngs/${LEGACY_SNG_ID}/register`,
+        headers: { authorization: `Bearer ${tokenA}` },
+      })
+      expect(res.statusCode).toBe(409)
+    } finally {
+      await app.close()
+    }
   })
 })

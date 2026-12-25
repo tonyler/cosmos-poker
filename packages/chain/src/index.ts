@@ -21,8 +21,8 @@ export type { WatcherHealth } from './cursor.js'
 export type { Deposit, TxData, WatcherConfig, WithdrawalRow, WithdrawalStatus, BalanceAdapter, Logger } from './types.js'
 export type { SolvencyReport } from './reconcile.js'
 export type { SigningAdapter, SignerData } from './signing.js'
-export { createEscrowClient } from './escrow.js'
-export type { EscrowClient, ExecParams, GameResponse, ClaimableResponse, PayoutEntry } from './escrow.js'
+export { BroadcastRejectedError, createCosmosSigningAdapter, txHashFromBytes } from './signing.js'
+export { RedisLock } from './lock.js'
 
 function makeSharedResources(config: ReturnType<typeof loadConfig>) {
   pg.types.setTypeParser(20, BigInt)
@@ -43,8 +43,9 @@ function makeSharedResources(config: ReturnType<typeof loadConfig>) {
 }
 
 export async function startWatcher(): Promise<never> {
+  if (process.env.WALLET_ESCROW_ENABLED === 'true') throw new Error('Use the dedicated wallet worker')
   const config = loadConfig()
-  const rpc = await createRpcAdapter(config.RPC_URL)
+  const rpc = await createRpcAdapter(config.RPC_URL, config.CHAIN_ID, config.DENOM)
   const { pool, redis, log } = makeSharedResources(config)
   const lock = new RedisLock(redis, `chain-watcher:${randomUUID()}`, 'chain:watcher:lock')
 
@@ -64,6 +65,9 @@ export async function startWatcher(): Promise<never> {
 }
 
 export async function startWithdrawalWorker(): Promise<void> {
+  if (process.env.LEGACY_SETTLEMENT_ENABLED !== 'true' || process.env.WALLET_ESCROW_ENABLED === 'true') {
+    throw new Error('Legacy withdrawals disabled')
+  }
   const config = loadConfig()
   if (!config.WITHDRAWAL_MNEMONIC) {
     console.error('WITHDRAWAL_MNEMONIC is required to run the withdrawal worker')
@@ -71,7 +75,11 @@ export async function startWithdrawalWorker(): Promise<void> {
   }
   const signing = await createCosmosSigningAdapter(config.RPC_URL, config.WITHDRAWAL_MNEMONIC, {
     gasLimit: config.GAS_LIMIT,
+    chainId: config.CHAIN_ID,
+    bech32Prefix: config.BECH32_PREFIX,
+    denom: config.DENOM,
   })
+  if (signing.fromAddress !== config.DEPOSIT_ADDRESS) throw new Error('Wrong legacy withdrawal signer')
   const { pool, redis, log } = makeSharedResources(config)
   const lock = new RedisLock(redis, `chain-withdrawal-worker:${randomUUID()}`, 'chain:withdrawal-worker:lock')
 
@@ -88,3 +96,23 @@ export async function startWithdrawalWorker(): Promise<void> {
     log,
   })
 }
+
+export { validAccount, walletPolicy, inspectReceipt, receiptAction } from './wallet.js'
+export type { WalletPolicy } from './wallet.js'
+export { balanced, walletTotals, recoverPayment, sendNextPayment } from './wallet-payments.js'
+export { allowanceLimit, coversSend, createWalletRpc } from './wallet-rpc.js'
+export {
+  MSG_SEND_TYPE_URL,
+  MSG_GRANT_ALLOWANCE_TYPE_URL,
+  MSG_REVOKE_ALLOWANCE_TYPE_URL,
+  MAX_PLAYER_GRANT_TTL_SEC,
+  validateGrantTarget,
+  buildAllowedSendAllowance,
+  buildFeegrantMessages,
+  isStrictEscrowSendAllowance,
+  isStrictPlayerSendAllowance,
+  ensureEscrowGrant,
+  queryFeegrantAllowance,
+  createCosmosFeegrantAdapter,
+} from './wallet-feegrant.js'
+export type { FeegrantAdapter, FeegrantAllowance, GrantSendParams } from './wallet-feegrant.js'

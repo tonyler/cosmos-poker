@@ -86,6 +86,19 @@ function getSeatForUser(players: PlayerState[], userId: string): number {
   return players.find(p => p.userId === userId)!.seatIndex
 }
 
+/** Order simultaneous busts worst-place first: smallest starting stack finishes lowest (tie: higher seatIndex first). */
+function sortBustingPlayers(busting: PlayerState[]): PlayerState[] {
+  return [...busting].sort(
+    (a, b) => (a.bustStartingStack ?? 0) - (b.bustStartingStack ?? 0) || b.seatIndex - a.seatIndex,
+  )
+}
+
+/** Whether `userId` may raise on the current street (false if they already acted on the last full bet/raise). */
+export function canPlayerRaise(state: TableState, userId: string): boolean {
+  const acted = state.actedOnFullBet ?? []
+  return !acted.includes(userId)
+}
+
 // ---------------------------------------------------------------------------
 // Chip conservation invariant
 // ---------------------------------------------------------------------------
@@ -185,6 +198,8 @@ function advanceStreet(state: TableState, now: number): TableState {
       deck, communityCards, players, pots, street,
       currentBet: 0,
       minRaise: blind.bigBlind,
+      fullBetLevel: 0,
+      actedOnFullBet: [],
       actingQueue: queue,
       actingUserId: null,
       actingDeadline: null,
@@ -202,6 +217,8 @@ function advanceStreet(state: TableState, now: number): TableState {
     street,
     currentBet: 0,
     minRaise: blind.bigBlind,
+    fullBetLevel: 0,
+    actedOnFullBet: [],
     actingQueue: queue.slice(1),
     actingUserId,
     actingDeadline: actingUserId ? now + state.turnTimeoutMs : null,
@@ -220,9 +237,11 @@ function resolveShowdown(state: TableState, now: number, extraHoldMs = 0): Table
     communityCards: state.communityCards,
   }, now)
 
-  // Reveal the shuffle seed so players can verify the deal was fair.
-  // They already have sha256(seed) from the hand_start event.
-  events = addEvent(events, 'seed_reveal', { seed: state.shuffleSeed }, now)
+  // Only emit seed_reveal when every dealt player reached showdown (no mucked
+  // hands to expose). Live streams and hand-history still suppress seed_reveal.
+  if (!state.players.some(p => p.status === 'folded')) {
+    events = addEvent(events, 'seed_reveal', { seed: state.shuffleSeed }, now)
+  }
 
   // Award pots
   const buttonSeat = state.buttonSeat
@@ -261,10 +280,8 @@ function resolveShowdown(state: TableState, now: number, extraHoldMs = 0): Table
   ).length
   const bustCount = bustingPlayers.length
 
-  // Sort busting players: larger bustStartingStack gets higher finish place
-  const sortedBusting = [...bustingPlayers].sort(
-    (a, b) => (b.bustStartingStack ?? 0) - (a.bustStartingStack ?? 0),
-  )
+  // Sort busting players worst-place first so larger bustStartingStack finishes higher (lower place number)
+  const sortedBusting = sortBustingPlayers(bustingPlayers)
 
   let finishPlacements = [...state.finishPlacements]
   const totalRemaining = currentlyActive + bustCount
@@ -503,6 +520,7 @@ function startNextHand(state: TableState, now: number): TableState {
 
   const actingUserId = preflopQueue[0] ?? null
 
+  const initialCurrentBet = Math.max(0, ...players.map(p => p.currentBet))
   const nextHand: TableState = {
     ...state,
     handNumber: newHandNumber,
@@ -515,8 +533,10 @@ function startNextHand(state: TableState, now: number): TableState {
     street: 'preflop',
     // A short or ante-all-in BB may post less than the SB (or zero). The live
     // amount to call is always the largest current-street contribution.
-    currentBet: Math.max(0, ...players.map(p => p.currentBet)),
+    currentBet: initialCurrentBet,
     minRaise: blind.bigBlind,
+    fullBetLevel: initialCurrentBet,
+    actedOnFullBet: [],
     actingQueue: preflopQueue.slice(1),
     actingUserId,
     actingDeadline: actingUserId ? now + state.turnTimeoutMs : null,
@@ -695,6 +715,7 @@ export function createTable(
 
   const initialChipTotal = config.seats.reduce((sum, s) => sum + s.startingChips, 0)
 
+  const initialCurrentBet = Math.max(0, ...players.map(p => p.currentBet))
   const initialHand: TableState = {
     sngId: config.sngId,
     handNumber: 1,
@@ -713,8 +734,10 @@ export function createTable(
     street: 'preflop',
     // A short or ante-all-in BB may post less than the SB (or zero). The live
     // amount to call is always the largest current-street contribution.
-    currentBet: Math.max(0, ...players.map(p => p.currentBet)),
+    currentBet: initialCurrentBet,
     minRaise: blind.bigBlind,
+    fullBetLevel: initialCurrentBet,
+    actedOnFullBet: [],
     actingQueue: preflopQueue.slice(1),
     actingUserId,
     actingDeadline: actingUserId ? now + config.turnTimeoutMs : null,
@@ -859,6 +882,9 @@ function applyTurn(
       if (state.currentBet === 0) {
         return { ok: false, reason: 'Cannot raise: no bet to raise. Use bet.' }
       }
+      if (!canPlayerRaise(state, action.userId)) {
+        return { ok: false, reason: 'Cannot raise: betting was not reopened' }
+      }
       const minRaiseTotal = state.currentBet + state.minRaise
       const minRaiseNet = minRaiseTotal - player.currentBet
       if (!action.amount) {
@@ -882,6 +908,9 @@ function applyTurn(
       if (player.stack === 0) {
         return { ok: false, reason: 'No chips to go all-in with' }
       }
+      if (!canPlayerRaise(state, action.userId) && player.currentBet + player.stack > state.currentBet) {
+        return { ok: false, reason: 'Cannot raise: betting was not reopened' }
+      }
       break
     default:
       return { ok: false, reason: `Unknown action: ${action.action}` }
@@ -891,6 +920,8 @@ function applyTurn(
   let players = state.players
   let currentBet = state.currentBet
   let minRaise = state.minRaise
+  let fullBetLevel = state.fullBetLevel ?? state.currentBet
+  let actedOnFullBet = state.actedOnFullBet ?? []
   let actingQueue = state.actingQueue
   let events = state.events
 
@@ -908,7 +939,8 @@ function applyTurn(
     })
   }
 
-  let isAggressive = false  // Did this action open/reopen betting?
+  let didIncreaseBet = false    // Did this action raise currentBet (requiring others to call/fold)?
+  let didReopenBetting = false  // Did this action meet/exceed a full bet/raise (reopening raises)?
 
   switch (action.action) {
     case 'fold': {
@@ -931,10 +963,16 @@ function applyTurn(
     case 'bet': {
       const betAmt = action.amount!
       players = applyChips(action.userId, betAmt, betAmt === player.stack)
-      const prevBet = currentBet
-      currentBet = player.currentBet + betAmt  // new total bet
-      minRaise = currentBet - prevBet
-      isAggressive = true
+      const newTotalBet = player.currentBet + betAmt
+      if (newTotalBet > currentBet) {
+        didIncreaseBet = true
+        if (newTotalBet >= fullBetLevel + minRaise) {
+          minRaise = newTotalBet - fullBetLevel
+          fullBetLevel = newTotalBet
+          didReopenBetting = true
+        }
+        currentBet = newTotalBet
+      }
       events = addEvent(events, 'action', { action: 'bet', amount: betAmt }, now, action.userId)
       break
     }
@@ -944,14 +982,13 @@ function applyTurn(
       const oldCurrentBet = currentBet
       const newCurrentBet = player.currentBet + raiseAmt
       if (newCurrentBet > currentBet) {
-        // Full raise or all-in for more than current bet
-        const isFullRaise = newCurrentBet >= oldCurrentBet + minRaise
+        didIncreaseBet = true
+        // Full raise reopens betting; partial all-in raise requires others to call/fold without reopening raises
+        const isFullRaise = newCurrentBet >= fullBetLevel + minRaise
         if (isFullRaise) {
-          minRaise = newCurrentBet - oldCurrentBet
-          isAggressive = true
-        } else {
-          // Partial all-in raise — doesn't reopen betting
-          isAggressive = false
+          minRaise = Math.max(minRaise, newCurrentBet - oldCurrentBet)
+          fullBetLevel = newCurrentBet
+          didReopenBetting = true
         }
         currentBet = newCurrentBet
       }
@@ -966,13 +1003,13 @@ function applyTurn(
       players = applyChips(action.userId, allInAmt, true)
 
       if (newTotalBet > currentBet) {
-        // All-in for more than current bet — it's a raise
-        const isFullRaise = newTotalBet >= oldCurrentBet + minRaise
+        didIncreaseBet = true
+        // All-in for more than current bet: full raise reopens betting; partial all-in still requires call/fold
+        const isFullRaise = newTotalBet >= fullBetLevel + minRaise
         if (isFullRaise) {
-          minRaise = newTotalBet - oldCurrentBet
-          isAggressive = true
-        } else {
-          isAggressive = false
+          minRaise = Math.max(minRaise, newTotalBet - oldCurrentBet)
+          fullBetLevel = newTotalBet
+          didReopenBetting = true
         }
         currentBet = newTotalBet
       }
@@ -982,9 +1019,15 @@ function applyTurn(
     }
   }
 
-  // Build new acting queue
-  if (isAggressive) {
-    // Reopen betting: everyone except the aggressor who hasn't folded/allin gets to act
+  if (didReopenBetting) {
+    actedOnFullBet = [action.userId]
+  } else if (!actedOnFullBet.includes(action.userId)) {
+    actedOnFullBet = [...actedOnFullBet, action.userId]
+  }
+
+  // Build new acting queue: any increase to currentBet means every other active
+  // player now owes chips and must get a turn in clockwise order.
+  if (didIncreaseBet) {
     const updatedPlayers = players
     actingQueue = buildActingQueue(updatedPlayers, getSeatForUser(updatedPlayers, action.userId), action.userId)
   } else {
@@ -1005,6 +1048,8 @@ function applyTurn(
     players,
     currentBet,
     minRaise,
+    fullBetLevel,
+    actedOnFullBet,
     actingQueue,
     actingUserId: null,
     actingDeadline: null,
@@ -1060,9 +1105,9 @@ function awardUncontestedPot(state: TableState, now: number): TableState {
   const { players: resetPlayers, pots } = finalizeStreetBets(state.players)
   const totalPot = pots.reduce((s, p) => s + p.amount, 0)
 
-  // Reveal seed at hand-end regardless of how the hand ended, so every hand is verifiable.
-  let events = addEvent(state.events, 'seed_reveal', { seed: state.shuffleSeed }, now)
-  events = addEvent(events, 'pot_awarded', {
+  // Never emit seed_reveal on an uncontested (fold-end) hand: revealing the
+  // shuffle seed would expose mucked and unshown hole cards.
+  let events = addEvent(state.events, 'pot_awarded', {
     amount: totalPot,
     potIndex: 0,
     reason: 'all_other_players_folded',
@@ -1081,7 +1126,7 @@ function awardUncontestedPot(state: TableState, now: number): TableState {
   let finishPlacements = [...state.finishPlacements]
 
   const totalPlayers = surviving.length + busting.length
-  const sortedBusting = [...busting].sort((a, b) => (b.bustStartingStack ?? 0) - (a.bustStartingStack ?? 0))
+  const sortedBusting = sortBustingPlayers(busting)
 
   for (let i = 0; i < sortedBusting.length; i++) {
     const place = totalPlayers - i

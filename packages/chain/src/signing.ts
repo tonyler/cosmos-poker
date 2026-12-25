@@ -42,7 +42,7 @@ export interface SigningAdapter {
    */
   broadcastSync(txBytes: Uint8Array): Promise<void>
   /** Look up a confirmed tx by hash. Returns null if not yet included. */
-  getTx(hash: string): Promise<{ code: number } | null>
+  getTx(hash: string): Promise<{ code: number; height?: number } | null>
   /**
    * The hot wallet's account sequence in the state committed at exactly this
    * height. Throws if the node can't answer for that height.
@@ -55,18 +55,21 @@ export function txHashFromBytes(txBytes: Uint8Array): string {
   return toHex(sha256(txBytes)).toUpperCase()
 }
 
+export class BroadcastRejectedError extends Error {}
+
 /** Production signing adapter backed by CosmJS + JSON-RPC. */
 export async function createCosmosSigningAdapter(
   rpcUrl: string,
   mnemonic: string,
-  opts: { gasLimit?: number } = {},
+  opts: { gasLimit?: number; chainId?: string; bech32Prefix?: string; denom?: string; feeGranter?: string } = {},
 ): Promise<SigningAdapter> {
+  const { chainId = COSMOS_HUB_CHAIN_ID, bech32Prefix = COSMOS_ADDRESS_PREFIX, denom = ATOM_DENOM } = opts
   const gasLimit = String(opts.gasLimit ?? 100_000)
-  const wallet = await DirectSecp256k1HdWallet.fromMnemonic(mnemonic, { prefix: COSMOS_ADDRESS_PREFIX })
+  const wallet = await DirectSecp256k1HdWallet.fromMnemonic(mnemonic, { prefix: bech32Prefix })
   const [account] = await wallet.getAccounts()
   const fromAddress = account.address
 
-  const queryClient = await connectCosmosHub(rpcUrl, COSMOS_HUB_CHAIN_ID)
+  const queryClient = await connectCosmosHub(rpcUrl, chainId)
   const signingClient = await SigningStargateClient.connectWithSigner(rpcUrl, wallet)
   const abci = new QueryClient(await connectComet(rpcUrl))
 
@@ -77,7 +80,7 @@ export async function createCosmosSigningAdapter(
       const acc = await queryClient.getAccount(fromAddress)
       if (!acc) throw new Error(`Account ${fromAddress} not found on chain`)
       const height = await queryClient.getHeight()
-      return { accountNumber: acc.accountNumber, sequence: acc.sequence, chainId: COSMOS_HUB_CHAIN_ID, height }
+      return { accountNumber: acc.accountNumber, sequence: acc.sequence, chainId, height }
     },
 
     async buildTxBytes(to, amountUatom, feeUatom, signerData, timeoutHeight) {
@@ -86,15 +89,16 @@ export async function createCosmosSigningAdapter(
         value: {
           fromAddress,
           toAddress: to,
-          amount: [{ denom: ATOM_DENOM, amount: String(amountUatom) }],
+          amount: [{ denom, amount: String(amountUatom) }],
         },
       }
       const fee = {
-        amount: [{ denom: ATOM_DENOM, amount: String(feeUatom) }],
+        amount: [{ denom, amount: String(feeUatom) }],
         gas: gasLimit,
+        granter: opts.feeGranter,
       }
       const { accountNumber, sequence } = signerData
-      const txRaw = await signingClient.sign(fromAddress, [msg], fee, '', { accountNumber, sequence, chainId: COSMOS_HUB_CHAIN_ID }, timeoutHeight)
+      const txRaw = await signingClient.sign(fromAddress, [msg], fee, '', { accountNumber, sequence, chainId }, timeoutHeight)
       return TxRaw.encode(txRaw).finish()
     },
 
@@ -104,6 +108,7 @@ export async function createCosmosSigningAdapter(
       const b64 = Buffer.from(txBytes).toString('base64')
       const res = await fetch(rpcUrl, {
         method: 'POST',
+        signal: AbortSignal.timeout(10_000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           jsonrpc: '2.0',
@@ -118,15 +123,17 @@ export async function createCosmosSigningAdapter(
         error?: unknown
       }
       if (json.error) throw new Error(`RPC error: ${JSON.stringify(json.error)}`)
-      if ((json.result?.code ?? 0) !== 0) {
-        throw new Error(`Mempool rejected (code ${json.result?.code}): ${json.result?.log ?? ''}`)
+      if (json.result?.hash?.toUpperCase() !== txHashFromBytes(txBytes)) throw new Error('RPC returned an invalid broadcast hash')
+      if ((json.result.code ?? 0) !== 0) {
+        throw new BroadcastRejectedError(`Mempool rejected (code ${json.result.code}): ${json.result.log ?? ''}`)
       }
     },
 
     async getTx(hash) {
       const tx = await queryClient.getTx(hash)
       if (!tx) return null
-      return { code: tx.code }
+      if (tx.hash !== hash.toUpperCase() || txHashFromBytes(tx.tx) !== tx.hash) throw new Error('RPC transaction mismatch')
+      return { code: tx.code, height: tx.height }
     },
 
     async getSequenceAt(height) {

@@ -26,11 +26,12 @@ let app: FastifyInstance
 let pool: pg.Pool
 
 const SAMPLE_EVENTS = [
-  { seq: 0, type: 'hand_start', payload: { handNumber: 1 }, at: 0 },
+  { seq: 0, type: 'hand_start', payload: { handNumber: 1, seedCommitment: 'a'.repeat(64) }, at: 0 },
   { seq: 1, type: 'cards_dealt', payload: { cards: ['Ah', 'Kd'] }, userId: 'p1', at: 1 },
   { seq: 2, type: 'cards_dealt', payload: { cards: ['2c', '3s'] }, userId: 'p2', at: 2 },
-  { seq: 3, type: 'pot_awarded', payload: { amount: 40, reason: 'showdown' }, userId: 'p1', at: 3 },
-  { seq: 4, type: 'table_finished', payload: { placements: [] }, at: 4 },
+  { seq: 3, type: 'seed_reveal', payload: { seed: 'deadbeef'.repeat(8) }, at: 3 },
+  { seq: 4, type: 'pot_awarded', payload: { amount: 40, reason: 'all_other_players_folded' }, userId: 'p1', at: 4 },
+  { seq: 5, type: 'table_finished', payload: { placements: [] }, at: 5 },
 ]
 
 const SAMPLE_PLACEMENTS = [{ userId: 'p1', place: 1 }, { userId: 'p2', place: 2 }]
@@ -202,5 +203,29 @@ describe('GET /api/sngs/:id/hand-history', () => {
       headers: { authorization: `Bearer ${p2.token}` },
     })
     expect(res.statusCode).toBe(200)
+  })
+
+  it('redacts opponent hole cards AND strips seed_reveal so mucked hands cannot be reconstructed', async () => {
+    const { p1, p2 } = await seedFinishedSng()
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/sngs/${SNG_ID}/hand-history`,
+      headers: { authorization: `Bearer ${p1.token}` },
+    })
+    expect(res.statusCode).toBe(200)
+    const body = JSON.parse(res.payload) as { events: Array<{ type: string; userId?: string; payload: Record<string, unknown> }> }
+
+    // Own cards stay visible
+    const ownDeal = body.events.find(e => e.type === 'cards_dealt' && e.userId === p1.userId)
+    expect(ownDeal?.payload.cards).toEqual(['Ah', 'Kd'])
+
+    // Opponent cards are redacted
+    const oppDeal = body.events.find(e => e.type === 'cards_dealt' && e.userId === p2.userId)
+    expect(oppDeal?.payload.cards).toBeUndefined()
+    expect(oppDeal?.payload.cardCount).toBe(2)
+
+    // seed_reveal must NOT be returned (otherwise shuffleWithSeed reveals opponent mucked cards)
+    expect(body.events.some(e => e.type === 'seed_reveal')).toBe(false)
+    expect(res.payload).not.toContain('deadbeef')
   })
 })

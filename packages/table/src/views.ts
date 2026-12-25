@@ -1,6 +1,6 @@
 // @ts-ignore - pokersolver has no great types
 import pokersolver from 'pokersolver'
-import { SIT_OUT_AFTER } from './table.js'
+import { SIT_OUT_AFTER, canPlayerRaise } from './table.js'
 // @ts-ignore
 const { Hand } = pokersolver
 
@@ -72,11 +72,14 @@ export function getViewFor(state: TableState, userId: string): ClientView {
   // Only score players dealt into *this* hand: mixing an old eliminated hand
   // with the current board can produce duplicate cards and crash pokersolver.
   let revealedHands: RevealedHand[] | undefined
-  if (state.street === 'showdown' || state.street === 'finished') {
-    const lastHandStart = state.events.map(e => e.type).lastIndexOf('hand_start')
+  const lastHandStart = state.events.map(e => e.type).lastIndexOf('hand_start')
+  const currentHandEvents = state.events.slice(lastHandStart + 1)
+  const endedByFold = currentHandEvents.some(
+    e => e.type === 'pot_awarded' && e.payload.reason === 'all_other_players_folded',
+  )
+  if ((state.street === 'showdown' || state.street === 'finished') && !endedByFold) {
     const currentHandPlayers = new Set(
-      state.events
-        .slice(lastHandStart + 1)
+      currentHandEvents
         .filter(e => e.type === 'cards_dealt' && e.userId)
         .map(e => e.userId!),
     )
@@ -106,9 +109,7 @@ export function getViewFor(state: TableState, userId: string): ClientView {
 
   const currentBlindLevel = state.blindStructure[Math.min(state.blindLevel, state.blindStructure.length - 1)]
   const levelEndsAt = state.levelStartedAt + currentBlindLevel.durationMs
-  const lastHandStart = state.events.map(e => e.type).lastIndexOf('hand_start')
-  const roundAwards = state.events
-    .slice(lastHandStart + 1)
+  const roundAwards = currentHandEvents
     .filter(e => e.type === 'pot_awarded' && e.userId)
     .map(e => ({
       userId: e.userId!,
@@ -179,8 +180,10 @@ function getLegalActions(state: TableState, userId: string): LegalAction[] {
     actions.push({ action: 'bet', minAmount: minBet, maxAmount: player.stack })
   }
 
-  // raise: if there's a current bet
-  if (state.currentBet > 0 && player.stack > 0) {
+  const mayRaise = canPlayerRaise(state, userId)
+
+  // raise: if there's a current bet and betting is open for this player
+  if (state.currentBet > 0 && player.stack > 0 && mayRaise) {
     const minRaiseTotal = state.currentBet + state.minRaise
     const minRaiseNet = minRaiseTotal - player.currentBet  // what the player needs to add
     if (minRaiseNet < player.stack) {
@@ -189,8 +192,8 @@ function getLegalActions(state: TableState, userId: string): LegalAction[] {
     }
   }
 
-  // allin: always available if not already all-in
-  if (player.stack > 0) {
+  // allin: allowed when player may raise, or when all-in is a short/exact call (<= callAmount)
+  if (player.stack > 0 && (mayRaise || player.stack <= callAmount)) {
     actions.push({ action: 'allin', minAmount: player.stack, maxAmount: player.stack })
   }
 

@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { inject } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import * as ledger from '@poker/ledger'
-import { buildTestApp, login, TEST_DEPOSIT_ADDRESS, userOf, testWallet } from './helpers.js'
+import { buildTestApp, login, testWallet } from './helpers.js'
 
 let app: FastifyInstance
 let tid = 300_000
@@ -13,7 +12,7 @@ beforeAll(async () => {
 })
 afterAll(() => app.close())
 
-describe('GET /api/me', () => {
+describe('GET & PATCH /api/me', () => {
   it('returns 401 without a token', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/me' })
     expect(res.statusCode).toBe(401)
@@ -28,7 +27,7 @@ describe('GET /api/me', () => {
     expect(res.statusCode).toBe(401)
   })
 
-  it('returns user info with balance as a STRING', async () => {
+  it('returns wallet identity and active game pointers without custodial balances', async () => {
     const id = nextTid()
     const token = await login(app, id)
 
@@ -41,51 +40,49 @@ describe('GET /api/me', () => {
     expect(res.statusCode).toBe(200)
     const body = JSON.parse(res.payload)
 
-    expect(body.walletAddress).toBe((await testWallet(id)).address)
-    expect(body.memoCode).toHaveLength(6)
-    expect(body.depositAddress).toBe(TEST_DEPOSIT_ADDRESS)
-
-    // Critical: balanceUatom must be a string, never a JSON number
-    expect(typeof body.balanceUatom).toBe('string')
-    expect(body.balanceUatom).toBe('0')
+    expect(body).toMatchObject({
+      walletAddress: (await testWallet(id)).address,
+      telegramId: null,
+      isAdmin: false,
+      activeGameId: null,
+      activeChessMatchId: null,
+    })
+    expect(typeof body.id).toBe('string')
+    expect(body).not.toHaveProperty('balanceUatom')
+    expect(body).not.toHaveProperty('depositAddress')
   })
 
-  it('balance reflects ledger entries', async () => {
+  it('updates displayName and customPhoto via PATCH /api/me and rejects invalid values', async () => {
     const id = nextTid()
     const token = await login(app, id)
+    const headers = { Authorization: `Bearer ${token}` }
 
-    // Get the UUID for this user (buildApp already called ledger.init)
-    const user = await userOf(id)
-    const houseId = await ledger.getHouseUserId()
-
-    await ledger.post([
-      { user_id: user!.id, amount_uatom: 500_000n, reason: 'deposit', idempotency_key: `me-dep-${id}` },
-      { user_id: houseId, amount_uatom: -500_000n, reason: 'deposit', idempotency_key: `me-dep-${id}-h` },
-    ])
-
-    const res = await app.inject({
-      method: 'GET',
+    const updated = await app.inject({
+      method: 'PATCH',
       url: '/api/me',
-      headers: { Authorization: `Bearer ${token}` },
+      headers,
+      payload: { displayName: 'Alice', customPhoto: 'https://example.com/avatar.png' },
+    })
+    expect(updated.statusCode).toBe(200)
+    expect(JSON.parse(updated.payload)).toEqual({
+      displayName: 'Alice',
+      customPhoto: 'https://example.com/avatar.png',
     })
 
-    const body = JSON.parse(res.payload)
-    expect(body.balanceUatom).toBe('500000')
-    expect(typeof body.balanceUatom).toBe('string')
-  })
-
-  it('raw JSON contains no numeric amount fields', async () => {
-    const id = nextTid()
-    const token = await login(app, id)
-
-    const res = await app.inject({
-      method: 'GET',
+    const badPhoto = await app.inject({
+      method: 'PATCH',
       url: '/api/me',
-      headers: { Authorization: `Bearer ${token}` },
+      headers,
+      payload: { customPhoto: 'javascript:alert(1)' },
     })
+    expect(badPhoto.statusCode).toBe(400)
 
-    // Check the raw JSON string — balanceUatom must be quoted (string), not bare number
-    expect(res.payload).toMatch(/"balanceUatom"\s*:\s*"/)
-    expect(res.payload).not.toMatch(/"balanceUatom"\s*:\s*\d/)
+    const tooLongName = await app.inject({
+      method: 'PATCH',
+      url: '/api/me',
+      headers,
+      payload: { displayName: 'x'.repeat(33) },
+    })
+    expect(tooLongName.statusCode).toBe(400)
   })
 })
