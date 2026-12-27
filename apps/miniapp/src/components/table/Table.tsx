@@ -156,6 +156,7 @@ export function Table({ view, wsStatus, nameMap, photoMap, onAction, onExitAfter
         <div style={{ height: 'var(--safe-top, 0px)', flexShrink: 0 }} />
 
         <TableMenu
+          myHandName={view.myHandName}
           blindLevel={view.blindLevel}
           levelEndsAt={view.levelEndsAt}
           view3d={table.view3d}

@@ -84,16 +84,87 @@ describe('ActionBar', () => {
     expect(screen.queryByTestId('action-check')).not.toBeInTheDocument()
   })
 
-  it('does not offer actions when it is another player’s turn', () => {
-    const view = makeView(
-      [{ action: 'fold' }, { action: 'check' }],
-      'usr_002', // someone else's turn
-    )
-    const onAction = vi.fn()
-    render(<ActionBar view={view} wsStatus="connected" onAction={onAction} seq={1} />)
+  function preActions() {
+    const onAction = vi.fn(() => true)
+    const waiting = makeView([], 'usr_002')
+    const turn = makeView([{ action: 'fold' }, { action: 'check' }])
+    const bar = (view: ClientView, seq: number, status: WsStatus = 'connected') =>
+      <ActionBar view={view} wsStatus={status} onAction={onAction} seq={seq} />
+    const { rerender } = render(bar(waiting, 1))
+    return { onAction, waiting, turn, update: (view: ClientView, seq: number, status?: WsStatus) => rerender(bar(view, seq, status)) }
+  }
 
-    expect(screen.queryByTestId('pre-action-bar')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('action-fold')).not.toBeInTheDocument()
+  it('sends a queued fold exactly once, on the next legal turn even after a raise', () => {
+    const { onAction, waiting, turn, update } = preActions()
+    fireEvent.click(screen.getByRole('button', { name: 'Fold' }))
+    expect(screen.getByRole('button', { name: 'Fold' })).toHaveAttribute('aria-pressed', 'true')
+    update({ ...waiting, currentBet: 200 }, 2)
+    expect(onAction).not.toHaveBeenCalled()
+    update({ ...turn, currentBet: 200 }, 3)
+    expect(screen.getByText('Action sent…')).toBeInTheDocument()
+    update(turn, 4)
+    expect(onAction.mock.calls).toEqual([['fold', undefined]])
+  })
+
+  it('can change or cancel a preselection with a second tap', () => {
+    const { onAction, turn, update } = preActions()
+    fireEvent.click(screen.getByRole('button', { name: 'Fold' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }))
+    expect(screen.getByRole('button', { name: 'Fold' })).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }))
+    update(turn, 2)
+    expect(onAction).not.toHaveBeenCalled()
+  })
+
+  it('returns to manual controls if a queued check cannot be sent', () => {
+    const { onAction, turn, update } = preActions()
+    onAction.mockReturnValue(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }))
+    update(turn, 2)
+    expect(screen.getByTestId('action-check')).toBeInTheDocument()
+    update(turn, 3)
+    expect(onAction.mock.calls).toEqual([['check', undefined]])
+  })
+
+  it('never sends a call when the legal amount has changed', () => {
+    const { onAction, waiting, turn, update } = preActions()
+    update({ ...waiting, currentBet: 50 }, 2)
+    fireEvent.click(screen.getByRole('button', { name: 'Call 50' }))
+    update({ ...turn, currentBet: 100, legalActions: [{ action: 'call', minAmount: 100 }] }, 3)
+    expect(onAction).not.toHaveBeenCalled()
+    expect(screen.getByTestId('action-call')).toHaveTextContent('Call 100')
+  })
+
+  it('only sends a call at the selected price', () => {
+    const { onAction, waiting, turn, update } = preActions()
+    update({ ...waiting, currentBet: 50 }, 2)
+    fireEvent.click(screen.getByRole('button', { name: 'Call 50' }))
+    update({ ...turn, currentBet: 50, legalActions: [{ action: 'call', minAmount: 50 }] }, 3)
+    expect(onAction.mock.calls).toEqual([['call', 50]])
+  })
+
+  it.each([
+    ['new hand', { handNumber: 2 }],
+    ['new street', { street: 'flop' }],
+    ['new table', { sngId: 'another' }],
+    ['sit out', { sittingOut: true }],
+    ['increased price', { currentBet: 100 }],
+    ['missing legal action', { legalActions: [{ action: 'fold' }] }],
+    ['expired turn', { actingDeadline: 1 }],
+  ] as const)('drops a queued check on %s', (_, change) => {
+    const { onAction, turn, update } = preActions()
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }))
+    update({ ...turn, ...change } as ClientView, 2)
+    update(turn, 3)
+    expect(onAction).not.toHaveBeenCalled()
+  })
+
+  it('drops the selection on disconnect and never retries it on reconnect', () => {
+    const { onAction, waiting, turn, update } = preActions()
+    fireEvent.click(screen.getByRole('button', { name: 'Fold' }))
+    update(waiting, 2, 'reconnecting')
+    update(turn, 3)
+    expect(onAction).not.toHaveBeenCalled()
   })
 
   it('renders all-in button with amount', () => {

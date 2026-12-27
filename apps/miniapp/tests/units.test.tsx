@@ -267,7 +267,7 @@ describe('Table components - no ATOM branding', () => {
     expect(hasAtomBranding(container)).toBe(false)
   })
 
-  it('ActionBar shows no buttons when not my turn - no ATOM', () => {
+  it('Preselected actions use chips without ATOM branding', () => {
     const view = makeView({ actingUserId: 'usr_002' })
     const onAction = vi.fn()
     const { container } = render(

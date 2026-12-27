@@ -7,6 +7,7 @@ import type { BlindLevel } from '../../types.js'
 import './table3d.css'
 
 interface TableMenuProps {
+  myHandName?: string
   blindLevel: BlindLevel
   levelEndsAt: number
   /** Hidden when this device cannot draw the 3D table. */
@@ -23,7 +24,7 @@ interface TableMenuProps {
   onOpen?: () => void
 }
 
-export function TableMenu({ blindLevel, levelEndsAt, view3d, onToggleView, onLog, onSoundPreferenceChange, onEndGame, endGameDisabled, locked, onOpen }: TableMenuProps) {
+export function TableMenu({ myHandName, blindLevel, levelEndsAt, view3d, onToggleView, onLog, onSoundPreferenceChange, onEndGame, endGameDisabled, locked, onOpen }: TableMenuProps) {
   const [wanted, setOpen] = useState(false)
   const open = wanted && !locked
   if (wanted && locked) setOpen(false)
@@ -34,9 +35,13 @@ export function TableMenu({ blindLevel, levelEndsAt, view3d, onToggleView, onLog
     <div className="t3-menu" data-open={open} onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false) }}>
       <button type="button" className="t3-top" aria-label="Table menu" aria-expanded={open} disabled={locked} onClick={toggle}>
         <Icon path="M4 7h16M4 12h16M4 17h16" />
-        <BlindIndicator blindLevel={blindLevel} levelEndsAt={levelEndsAt} />
+        <span className="t3-table-info">
+          <BlindIndicator blindLevel={blindLevel} levelEndsAt={levelEndsAt} />
+          {myHandName && <span className="t3-hand-name">Your hand · {myHandName}</span>}
+        </span>
         <Icon path={open ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'} />
       </button>
+      <span className="t3-sr" role="status">{myHandName && `Your hand: ${myHandName}`}</span>
       {open && (
         <div className="t3-drop">
           {view3d !== null && (

@@ -43,6 +43,9 @@
   color: var(--t3-ivory);
 }
 
+.t3-table-info { display: grid; justify-items: center; padding: 2px 0; }
+.t3-hand-name { color: var(--t3-violet); font: 700 13px/1.2 var(--t3-body); }
+
 .t3-blinds { display: flex; align-items: baseline; gap: 12px; font: 600 22px var(--t3-font); font-variant-numeric: tabular-nums; }
 .t3-blinds time { font-size: 14px; color: var(--t3-muted); }
 
@@ -360,6 +363,8 @@
 @keyframes t3-shine { 0%, 55% { translate: -160% 0; } 85%, 100% { translate: 440% 0; } }
 @keyframes t3-breathe { 50% { filter: brightness(1.12); } }
 
+.t3-preaction-label { text-align: center; color: var(--t3-muted); font: 700 13px var(--t3-body); }
+.t3-preactions .t3-seg button { min-height: 44px; }
 .t3-seg { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--t3-line); border-radius: 999px; background: #1a1430; }
 .t3-seg button { flex: 1; min-height: 40px; border-radius: 999px; background: none; color: var(--t3-muted); font-size: 18px; font-weight: 500; }
 .t3-seg button[aria-pressed='true'] { background: var(--t3-violet); color: #170d33; }

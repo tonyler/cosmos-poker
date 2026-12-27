@@ -6,6 +6,18 @@ const { Hand } = pokersolver
 
 import type { TableState, ClientView, ClientPlayerView, LegalAction, Card, RevealedHand, ActionType } from './types.js'
 
+/** Use the showdown evaluator with only the cards visible to this player. */
+function currentHandName(hole: Card[], board: Card[]): string | undefined {
+  const cards = [...hole, ...board]
+  if (hole.length !== 2 || new Set(cards).size !== cards.length) return undefined
+  try {
+    return Hand.solve(cards).descr
+  } catch {
+    // Older recovered snapshots may contain an invalid card.
+    return undefined
+  }
+}
+
 export function getViewFor(state: TableState, userId: string): ClientView {
   const player = state.players.find(p => p.userId === userId)
 
@@ -123,6 +135,9 @@ export function getViewFor(state: TableState, userId: string): ClientView {
     handNumber: state.handNumber,
     myUserId: userId,
     myHoleCards: player?.holeCards ?? [],
+    myHandName: player && (player.status === 'active' || player.status === 'allin')
+      ? currentHandName(player.holeCards, state.communityCards)
+      : revealedHands?.find(hand => hand.userId === userId)?.handName,
     communityCards: state.communityCards,
     players,
     pots: state.pots,

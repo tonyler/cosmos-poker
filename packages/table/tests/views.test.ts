@@ -26,6 +26,31 @@ describe('ClientView', () => {
     expect(viewJson).not.toContain('"deck"')
   })
 
+  it.each<[string[], string[], string]>([
+    [['Ah', 'Kd'], [], 'A High'],
+    [['Qh', 'Qd'], [], "Pair, Q's"],
+    [['Ah', 'Kd'], ['As', 'Ks', '2h'], "Two Pair, A's & K's"],
+    [['Ah', 'Kd'], ['2h', '3s', '4c', '5d'], 'Straight, 5 High'],
+    [['2h', '3d'], ['Th', 'Jh', 'Qh', 'Kh', 'Ah'], 'Royal Flush'],
+  ])('scores only the private cards %j and the visible board %j', (hole, board, name) => {
+    const state = createTable(makeConfig(3), 0)
+    state.players[0]!.holeCards = hole
+    state.communityCards = board
+    const view = getViewFor(state, state.players[0]!.userId)
+    expect(view.myHandName).toBe(name)
+    expect(view.players.every(p => !('myHandName' in p))).toBe(true)
+    expect(getViewFor(state, 'spectator').myHandName).toBeUndefined()
+  })
+
+  it('keeps the live hand label for all-in players and clears it after folding', () => {
+    const state = createTable(makeConfig(3), 0)
+    const player = state.players[0]!
+    player.status = 'allin'
+    expect(getViewFor(state, player.userId).myHandName).toBeTruthy()
+    player.status = 'folded'
+    expect(getViewFor(state, player.userId).myHandName).toBeUndefined()
+  })
+
   it('myHoleCards shows own cards', () => {
     const config = makeConfig(3)
     const state = createTable(config, 0)

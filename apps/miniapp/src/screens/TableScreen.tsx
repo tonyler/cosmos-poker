@@ -90,17 +90,12 @@ export function TableScreen() {
   const [nameMap, setNameMap] = useState<Record<string, string>>(() => useStore.getState().nameMap)
   const [photoMap, setPhotoMap] = useState<Record<string, string | null>>({})
   const socketRef = useRef<SocketManager | null>(null)
-  const lastSeqRef = useRef(lastSeq)
   // Refs so handleMessage closure always sees latest values without socket reconnect
   const nameMapRef = useRef(nameMap)
   const currentHandNumberRef = useRef<number>(0)
   const missingTableSinceRef = useRef<number | null>(null)
 
   useEffect(() => { nameMapRef.current = nameMap }, [nameMap])
-
-  useEffect(() => {
-    lastSeqRef.current = lastSeq
-  }, [lastSeq])
 
   const handleMessage = useCallback(
     (raw: unknown) => {
@@ -249,14 +244,14 @@ export function TableScreen() {
         tableId,
         action,
         amount,
-        seq: lastSeqRef.current,
+        seq: lastSeq,
       })
       if (!sent) {
         showToast('Not connected')
       }
       return Boolean(sent)
     },
-    [tableId, showToast],
+    [tableId, showToast, lastSeq],
   )
 
   const sendWs = useCallback(

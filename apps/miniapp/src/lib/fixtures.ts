@@ -16,6 +16,7 @@ export const MOCK_VIEW: ClientView = {
   handNumber: 7,
   myUserId: 'usr_001',
   myHoleCards: ['Ah', 'Kd'],
+  myHandName: 'A High',
   communityCards: ['2h', '7d', 'Qc', '9s', '3h'],
   players: [
     {

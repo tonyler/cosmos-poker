@@ -132,6 +132,7 @@ export interface ClientView {
   handNumber: number
   myUserId: string
   myHoleCards: Card[]
+  myHandName?: string
   communityCards: Card[]
   players: ClientPlayerView[]
   pots: Pot[]
